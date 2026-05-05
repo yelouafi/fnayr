@@ -1,7 +1,7 @@
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
 import type { GLTF } from "three/addons/loaders/GLTFLoader.js";
-import type { AssetLoader } from "../../assets/types";
+import type { AssetLoader } from "@fnayr/assets";
 
 export type GltfAsset = { gltf: GLTF };
 

@@ -1,6 +1,5 @@
 import { s, defineSchema } from "../schema";
-import { assetRef } from "../asset";
-import { MeshRenderer, Transform3D } from "@fnayr/three-engine";
+import { MeshRenderer, ModelRenderer, Transform3D } from "@fnayr/three-engine";
 
 /** RGBA color tuple with default opaque light gray [0.8, 0.8, 0.8, 1.0] */
 export const colorTuple = defineSchema({
@@ -22,12 +21,6 @@ export const colorRgbTuple = defineSchema({
   ]),
   meta: { kind: "color" },
 });
-
-export const ModelVisual = defineSchema(
-  s.object({
-    asset: assetRef("glb", { hidden: ["sub", "options"] }),
-  })
-);
 
 export const Spin = defineSchema(
   s.object({
@@ -103,7 +96,7 @@ export const renderingRegistry = {
   Meta,
   Transform3D,
   MeshRenderer,
-  ModelVisual,
+  ModelRenderer,
   Spin,
   DirectionalLight,
   AmbientLight,

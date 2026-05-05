@@ -177,7 +177,7 @@ export function Viewport({ session }: Props) {
     });
 
     if (type === "glb") {
-      world.setComponent(entity, "ModelVisual", {
+      world.setComponent(entity, "ModelRenderer", {
         asset: { kind: "asset", type: "glb", uri, sub: "", options: {} },
       });
     } else if (type === "texture") {

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { AssetLoader } from "../../assets/types";
+import type { AssetLoader } from "@fnayr/assets";
 
 export type TextureAsset = { texture: THREE.Texture };
 

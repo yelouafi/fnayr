@@ -12,6 +12,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
+    "@fnayr/assets": "workspace:*",
     "@fnayr/ecs": "workspace:*",
     "@fnayr/shared": "workspace:*",
     "@fnayr/three-engine": "workspace:*",

@@ -35,7 +35,7 @@ function deepHasUri(value: unknown, uri: string): boolean {
 /** Return entity names that reference the given asset path. */
 function findUsages(world: EcsWorld<Registry>, assetPath: string): string[] {
   const users: string[] = [];
-  const compTypes = ["MeshRenderer", "ModelVisual"] as const;
+  const compTypes = ["MeshRenderer", "ModelRenderer"] as const;
   world.forEachEntity((entity) => {
     for (const comp of compTypes) {
       if (!world.hasComponent(entity, comp)) continue;

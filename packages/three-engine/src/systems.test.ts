@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { createWorld, CommandBuffer, Hierarchy } from "@fnayr/ecs";
-import { MeshRenderer, threeEngineRegistry, Transform3D } from "./components";
+import {
+  MeshRenderer,
+  ModelRenderer,
+  threeEngineRegistry,
+  Transform3D,
+} from "./components";
 import { RenderRuntime } from "./runtime";
 import {
   createPrimitiveRenderSystem,
+  createRenderSyncSystem,
   createTransformSyncSystem,
+  instantiateGltfModel,
 } from "./systems";
 
 function setup() {
@@ -31,6 +38,8 @@ describe("three-engine primitive rendering", () => {
   it("keeps render schemas serializable data, not Three.js objects", () => {
     expect(Transform3D.type).toBe("object");
     expect(MeshRenderer.type).toBe("object");
+    expect(ModelRenderer.type).toBe("object");
+    expect(ModelRenderer.properties.asset.meta?.kind).toBe("assetRef");
     expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
     expect(MeshRenderer.properties.material.type).toBe("object");
     expect(
@@ -286,5 +295,78 @@ describe("three-engine primitive rendering", () => {
     expect(runtime.get(second)).toBeUndefined();
     expect(runtime.scene.children).toHaveLength(0);
     expect(firstDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("creates model placeholders and preserves mesh/model variant transitions", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const renderSync = createRenderSyncSystem(runtime);
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      renderSync(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    const entity = world.createEntity();
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer");
+    });
+    expect(runtime.get(entity)).toBeInstanceOf(THREE.Mesh);
+
+    frame(() => {
+      world.removeComponent(entity, "MeshRenderer");
+      world.setComponent(entity, "ModelRenderer", {
+        asset: { kind: "asset", type: "glb", uri: "robot.glb" },
+      });
+    });
+    expect(runtime.get(entity)).toBeInstanceOf(THREE.Group);
+    expect(runtime.get(entity)).not.toBeInstanceOf(THREE.Mesh);
+
+    frame(() => {
+      world.removeComponent(entity, "ModelRenderer");
+      world.setComponent(entity, "MeshRenderer");
+    });
+    expect(runtime.get(entity)).toBeInstanceOf(THREE.Mesh);
+  });
+
+  it("instantiates glTF clones with sub-selection and transform data", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const entity = world.createEntity();
+    const source = new THREE.Group();
+    source.name = "root";
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    arm.name = "arm";
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    head.name = "head";
+    source.add(arm, head);
+
+    world.setComponent(entity, "Transform3D", {
+      position: [1, 2, 3],
+      rotation: [0, 0, 0, 1],
+      scale: [2, 2, 2],
+    });
+
+    const clone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity, world, runtime, sub: "arm" }
+    );
+
+    expect(clone).not.toBe(source);
+    expect(runtime.get(entity)).toBe(clone);
+    expect(clone.position.toArray()).toEqual([1, 2, 3]);
+    expect(clone.scale.toArray()).toEqual([2, 2, 2]);
+    expect(clone.getObjectByName("arm")?.visible).toBe(true);
+    expect(clone.getObjectByName("head")?.visible).toBe(false);
   });
 });

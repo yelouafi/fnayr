@@ -15,8 +15,8 @@ import {
 } from "./systems";
 import type { SlotEntry } from "./systems";
 import { createLightSyncSystem } from "./lights";
-import { AssetManager } from "../assets/manager";
-import type { AssetLoader } from "../assets/types";
+import { AssetManager } from "@fnayr/assets";
+import type { AssetLoader } from "@fnayr/assets";
 
 const GLB_TYPE = "glb";
 const ALT_TYPE = "vox";
@@ -164,7 +164,7 @@ type Action =
   | { kind: "settleFail"; uri: string }
   | { kind: "frameOnly" };
 
-function toModelVisual(ref: AssetRefInput) {
+function toModelRenderer(ref: AssetRefInput) {
   return {
     asset: {
       kind: "asset",
@@ -200,7 +200,7 @@ function assertCrossSystemInvariants(
 
     const entity = Number(sk.split(":")[0]);
     expect(world.isAlive(entity)).toBe(true);
-    expect(world.hasComponent(entity, "ModelVisual" as any)).toBe(true);
+    expect(world.hasComponent(entity, "ModelRenderer" as any)).toBe(true);
 
     if (slot.key === "") {
       expect(slot.status).toBe("failed");
@@ -218,9 +218,9 @@ function assertCrossSystemInvariants(
     if (!slots.has(sk)) perSlotLastVersion.delete(sk);
   }
 
-  // No bound object without ModelVisual in this test setup.
+  // No bound object without ModelRenderer in this test setup.
   for (const entity of entities) {
-    const hasModel = world.hasComponent(entity, "ModelVisual" as any);
+    const hasModel = world.hasComponent(entity, "ModelRenderer" as any);
     if (!hasModel) {
       expect(binding.has(entity)).toBe(false);
     }
@@ -285,10 +285,10 @@ function assertCrossSystemInvariants(
   const stats = assetManager.getStats();
   expect(stats.total).toBe(stats.loading + stats.ready + stats.error);
 
-  // In this setup, binding size cannot exceed live ModelVisual count.
+  // In this setup, binding size cannot exceed live ModelRenderer count.
   let modelCount = 0;
   for (const entity of entities) {
-    if (world.hasComponent(entity, "ModelVisual" as any)) modelCount++;
+    if (world.hasComponent(entity, "ModelRenderer" as any)) modelCount++;
   }
   expect(countBindingEntries(binding)).toBeLessThanOrEqual(modelCount);
 }
@@ -300,24 +300,24 @@ async function applyAction(ctx: Setup, action: Action) {
   switch (action.kind) {
     case "set":
       frame(() => {
-        world.setComponent(entity(action.entityIndex), "ModelVisual" as any, toModelVisual(action.ref));
+        world.setComponent(entity(action.entityIndex), "ModelRenderer" as any, toModelRenderer(action.ref));
       });
       break;
 
     case "mutate":
       frame(() => {
         const e = entity(action.entityIndex);
-        if (!world.hasComponent(e, "ModelVisual" as any)) return;
-        const mr = world.getMut(e, "ModelVisual" as any) as any;
-        mr.asset = toModelVisual(action.ref).asset;
+        if (!world.hasComponent(e, "ModelRenderer" as any)) return;
+        const mr = world.getMut(e, "ModelRenderer" as any) as any;
+        mr.asset = toModelRenderer(action.ref).asset;
       });
       break;
 
     case "remove":
       frame(() => {
         const e = entity(action.entityIndex);
-        if (world.hasComponent(e, "ModelVisual" as any)) {
-          world.removeComponent(e, "ModelVisual" as any);
+        if (world.hasComponent(e, "ModelRenderer" as any)) {
+          world.removeComponent(e, "ModelRenderer" as any);
         }
       });
       break;
@@ -325,9 +325,9 @@ async function applyAction(ctx: Setup, action: Action) {
     case "multiWrite":
       frame(() => {
         const e = entity(action.entityIndex);
-        world.setComponent(e, "ModelVisual" as any, toModelVisual(action.first));
-        const mr = world.getMut(e, "ModelVisual" as any) as any;
-        if (mr) mr.asset = toModelVisual(action.second).asset;
+        world.setComponent(e, "ModelRenderer" as any, toModelRenderer(action.first));
+        const mr = world.getMut(e, "ModelRenderer" as any) as any;
+        if (mr) mr.asset = toModelRenderer(action.second).asset;
       });
       break;
 

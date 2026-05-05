@@ -77,7 +77,7 @@ const PRESETS: Preset[] = [
     name: "Model",
     icon: <Package {...iconProps} />,
     components: {
-      ModelVisual: {
+      ModelRenderer: {
         asset: { kind: "asset", type: "glb", uri: "" },
       },
     },

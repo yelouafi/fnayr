@@ -1,36 +1,34 @@
-import * as THREE from "three";
-import type { ComponentRegistry, ComponentType, World } from "../ecs/types";
+import type { ComponentRegistry, World } from "../ecs/types";
 import type { Commands } from "../ecs/commands";
 import type { System } from "../ecs/systems";
 import type { ThreeBinding } from "./binding";
 import type { renderingRegistry, renderingResources } from "./components";
 import {
-  applyTransform,
-  createPrimitiveRenderSystem,
+  createRenderSyncSystem as createEngineRenderSyncSystem,
   createTransformSyncSystem as createEngineTransformSyncSystem,
 } from "@fnayr/three-engine";
-import { AssetManager } from "../assets/manager";
+import { AssetManager } from "@fnayr/assets";
 import type { SchemaLike } from "../schema";
 import {
   createAssetRequestSystem as createGenericAssetRequestSystem,
   createAssetResolveSystem as createGenericAssetResolveSystem,
   AssetResolver as AssetResolverImpl,
-} from "../assets/systems";
-import type { SlotEntry } from "../assets/systems";
+} from "@fnayr/assets";
+import type { SlotEntry } from "@fnayr/assets";
 
 // Re-export types from the generic asset systems for backward compatibility
-export type { SlotEntry } from "../assets/systems";
+export type { SlotEntry } from "@fnayr/assets";
 export {
   AssetResolver,
   findAssetRefPaths,
   getNestedValue,
-} from "../assets/systems";
+} from "@fnayr/assets";
 export type {
   AssetTypeHandler,
   AssetReadyHandler,
   AssetClearHandler,
   ComponentSyncHandler,
-} from "../assets/systems";
+} from "@fnayr/assets";
 
 // Re-export handlers from asset-handlers
 export { createModelHandler, createTextureHandler } from "./asset-handlers";
@@ -39,38 +37,14 @@ export { applyTransform } from "@fnayr/three-engine";
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;
 type RenderResources = typeof renderingResources;
 
-// Concrete data shapes for typed assertions (mirrors schema-derived values)
-type Transform3DData = {
-  position: [number, number, number];
-  rotation: [number, number, number, number];
-  scale: [number, number, number];
-};
-
 /**
- * Creates a system that synchronizes ECS MeshRenderer and ModelVisual
+ * Creates a system that synchronizes ECS MeshRenderer and ModelRenderer
  * components into the Three.js scene graph managed by the given binding.
  */
 export function createRenderSyncSystem<R extends RenderRegistry>(
   binding: ThreeBinding<R>,
 ): System<R> {
-  const primitiveSync = createPrimitiveRenderSystem(binding);
-
-  return (world: World<R>, dt: number, commands: Commands<R>) => {
-    for (const entity of world.getRemoved("ModelVisual" as ComponentType<R>)) {
-      binding.delete(entity);
-    }
-
-    primitiveSync(world, dt, commands);
-
-    for (const entity of world.getAdded("ModelVisual" as ComponentType<R>)) {
-      const placeholder = new THREE.Group();
-      placeholder.userData.entityId = entity;
-      const transform = world.getComponent(entity, "Transform3D" as ComponentType<R>) as Transform3DData | undefined;
-      if (transform) applyTransform(placeholder, transform);
-      binding.set(entity, placeholder);
-      binding.scene.add(placeholder);
-    }
-  };
+  return createEngineRenderSyncSystem(binding);
 }
 
 /**

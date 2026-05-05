@@ -8,7 +8,7 @@ import { createRenderSyncSystem, createTransformSyncSystem, createAssetRequestSy
 import type { SlotEntry } from "../engine/rendering/systems";
 import { createLightSyncSystem, createBackgroundSyncSystem } from "../engine/rendering/lights";
 import { GltfAssetLoader, TextureAssetLoader } from "../engine/rendering/loaders";
-import { AssetManager } from "../engine/assets";
+import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
 import { EditorStore } from "./EditorStore";
 import { GizmoManager } from "./GizmoManager";

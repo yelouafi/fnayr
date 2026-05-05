@@ -9,9 +9,9 @@ ECS data is the source of truth.
 Three.js objects are runtime projections.
 ```
 
-You author serializable components like `Transform3D` and `MeshRenderer`. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
+You author serializable components like `Transform3D`, `MeshRenderer`, and `ModelRenderer`. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, standard material data with optional base-color texture refs, transform sync, hierarchy sync, and cleanup. GLBs, asset manifests, TSL material graphs, physics, cameras, and lights come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, transform sync, hierarchy sync, glTF instantiation helpers, and cleanup. Asset manifests, TSL material graphs, physics, cameras, and lights come later.
 
 ## Install
 
@@ -20,7 +20,7 @@ Inside this monorepo, use it as a workspace package:
 ```ts
 import {
   RenderRuntime,
-  createPrimitiveRenderSystem,
+  createRenderSyncSystem,
   createTransformSyncSystem,
   threeEngineRegistry,
 } from "@fnayr/three-engine";
@@ -35,7 +35,7 @@ import * as THREE from "three";
 import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import {
   RenderRuntime,
-  createPrimitiveRenderSystem,
+  createRenderSyncSystem,
   createTransformSyncSystem,
   threeEngineRegistry,
 } from "@fnayr/three-engine";
@@ -48,7 +48,7 @@ camera.position.set(3, 3, 5);
 camera.lookAt(0, 0, 0);
 
 const runtime = new RenderRuntime(world);
-const renderSync = createPrimitiveRenderSystem(runtime);
+const renderSync = createRenderSyncSystem(runtime);
 const transformSync = createTransformSyncSystem(runtime);
 ```
 
@@ -108,6 +108,7 @@ The built-in registry contains:
 threeEngineRegistry = {
   Transform3D,
   MeshRenderer,
+  ModelRenderer,
 }
 ```
 
@@ -141,6 +142,14 @@ MeshRenderer {
 }
 ```
 
+`ModelRenderer` stores a GLB asset reference:
+
+```ts
+ModelRenderer {
+  asset: { kind: "asset", type: "glb", uri, sub?, options? },
+}
+```
+
 These are plain schema-defined values, so they can be validated, edited in an inspector, and serialized through `@fnayr/ecs`.
 
 ## Runtime Boundary
@@ -160,6 +169,8 @@ runtime.dispose();
 When an entity is destroyed, `RenderRuntime` removes and disposes its tracked `THREE.Object3D`.
 
 When a `MeshRenderer` is removed, the primitive render system deletes the matching object.
+
+When a `ModelRenderer` is added, the render sync system creates a placeholder `THREE.Group`. When the referenced GLB is ready, a host asset pipeline can replace that placeholder with a cloned glTF scene by calling `instantiateGltfModel`.
 
 When a mesh geometry changes, the old geometry is disposed before the new one is attached.
 
@@ -195,6 +206,25 @@ On the next frame:
 - `createTransformSyncSystem` copies `Transform3D` into the `Object3D`.
 - `createPrimitiveRenderSystem` rebuilds primitive geometry and updates material fields.
 - A host asset pipeline can resolve `baseColorTexture` and assign the runtime `THREE.Texture`.
+
+## GLB Assets
+
+`ModelRenderer` deliberately stores only serializable asset data. The package does not fetch files by itself; the host app owns loading, caching, retries, and URI resolution.
+
+When a GLB asset is ready, project it into the runtime:
+
+```ts
+import { instantiateGltfModel } from "@fnayr/three-engine";
+
+instantiateGltfModel(gltfAsset, {
+  entity,
+  world,
+  runtime,
+  sub: slot.sub,
+});
+```
+
+The helper clones the glTF scene, applies optional sub-object visibility, applies `Transform3D` if present, and stores the clone in `RenderRuntime`.
 
 ## Hierarchy
 
@@ -244,7 +274,7 @@ Prefer authoring `MeshRenderer` directly once the migration has landed.
 
 This package does not yet own:
 
-- GLB loading or sub-asset manifests
+- GLB file loading, caching, or asset manifests
 - TSL / NodeMaterial graph compilation
 - full material asset graphs beyond `baseColorTexture`
 - WebGPU renderer setup

@@ -5,7 +5,7 @@ import { CommandBuffer } from "../ecs/commands";
 import { renderingRegistry } from "./components";
 import { ThreeBinding } from "./binding";
 import { createRenderSyncSystem, createTransformSyncSystem, createAssetResolveSystem, AssetResolver, createTextureHandler } from "./systems";
-import { AssetManager } from "../assets/manager";
+import { AssetManager } from "@fnayr/assets";
 
 describe("Rendering bridge", () => {
   function setup() {

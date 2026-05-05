@@ -1,71 +1,16 @@
 import * as THREE from "three";
-import { clone as skeletonClone } from "three/addons/utils/SkeletonUtils.js";
-import type { ComponentRegistry, World } from "../ecs/types";
+import type { ComponentRegistry } from "../ecs/types";
 import type { ThreeBinding } from "./binding";
 import type { renderingRegistry } from "./components";
-import type { AssetTypeHandler, SlotEntry } from "../assets/systems";
-import { applyTransform } from "./systems";
+import type { AssetTypeHandler } from "@fnayr/assets";
 import type { TextureAsset } from "./loaders/texture-loader";
-import type { MeshRendererData } from "@fnayr/three-engine";
+import {
+  instantiateGltfModel,
+  type GltfAsset,
+  type MeshRendererData,
+} from "@fnayr/three-engine";
 
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;
-
-// Concrete data shapes for typed assertions (mirrors schema-derived values)
-type Transform3DData = {
-  position: [number, number, number];
-  rotation: [number, number, number, number];
-  scale: [number, number, number];
-};
-
-type GltfAsset = { gltf: { scene: THREE.Object3D } };
-
-/* ------------------------------------------------------------------ */
-/*  instantiateGltf                                                   */
-/* ------------------------------------------------------------------ */
-
-function instantiateGltf(
-  gltfAsset: GltfAsset,
-  sub: string | undefined,
-  entity: number,
-  world: World<RenderRegistry>,
-  binding: ThreeBinding<RenderRegistry>,
-): void {
-  const clone = skeletonClone(gltfAsset.gltf.scene);
-
-  if (sub) {
-    const subNode = clone.getObjectByName(sub);
-    if (subNode) {
-      // Hide everything
-      clone.traverse((n) => {
-        n.visible = false;
-      });
-      // Show the sub-node and its descendants
-      subNode.traverse((n) => {
-        n.visible = true;
-      });
-      // Walk up from subNode.parent to root setting visible
-      let parent = subNode.parent;
-      while (parent) {
-        parent.visible = true;
-        parent = parent.parent;
-      }
-    } else {
-      console.warn(
-        `Sub-object "${sub}" not found in glTF scene for entity ${entity}; showing full clone.`,
-      );
-    }
-  }
-
-  // Apply Transform3D if present
-  const transform = world.getComponent(entity, "Transform3D") as Transform3DData | undefined;
-  if (transform) {
-    applyTransform(clone, transform);
-  }
-
-  clone.userData.entityId = entity;
-  binding.set(entity, clone);
-  binding.scene.add(clone);
-}
 
 /* ------------------------------------------------------------------ */
 /*  Default asset type handlers                                        */
@@ -73,9 +18,14 @@ function instantiateGltf(
 
 export function createModelHandler(): AssetTypeHandler<RenderRegistry, ThreeBinding<RenderRegistry>> {
   return {
-    componentType: "ModelVisual",
+    componentType: "ModelRenderer",
     onReady: (entity, asset, slot, world, binding) => {
-      instantiateGltf(asset as GltfAsset, slot.sub, entity, world, binding);
+      instantiateGltfModel(asset as GltfAsset, {
+        entity,
+        world,
+        runtime: binding,
+        sub: slot.sub,
+      });
     },
     onClear: (entity, _world, binding) => {
       binding.delete(entity);

@@ -3,6 +3,7 @@
   "references": [
     { "path": "./apps/demo" },
     { "path": "./apps/server" },
+    { "path": "./packages/assets" },
     { "path": "./packages/ecs" },
     { "path": "./packages/three-engine" },
     { "path": "./packages/shared" }

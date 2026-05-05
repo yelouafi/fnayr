@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { clone as skeletonClone } from "three/addons/utils/SkeletonUtils.js";
 import type {
   Commands,
   ComponentRegistry,
@@ -7,6 +8,7 @@ import type {
   World,
 } from "@fnayr/ecs";
 import type {
+  GlbAssetRefData,
   MeshRendererData,
   PrimitiveGeometryData,
   StandardMaterialData,
@@ -21,6 +23,10 @@ export type MeshRendererLike = {
   receiveShadow?: boolean;
 };
 
+export type ModelRendererLike = {
+  asset?: GlbAssetRefData;
+};
+
 export type PrimitiveRenderSystemOptions<R extends ComponentRegistry> = {
   meshComponent?: ComponentType<R>;
   transformComponent?: ComponentType<R>;
@@ -31,9 +37,26 @@ export type PrimitiveRenderSystemOptions<R extends ComponentRegistry> = {
   ) => MeshRendererLike | undefined;
 };
 
+export type ModelRenderSystemOptions<R extends ComponentRegistry> = {
+  modelComponent?: ComponentType<R>;
+  transformComponent?: ComponentType<R>;
+};
+
 export type TransformSyncOptions = {
   shouldSkipTransform?: (entity: number) => boolean;
   hierarchy?: { getParent(entity: number): number | undefined };
+};
+
+export type GltfAsset = {
+  gltf: { scene: THREE.Object3D };
+};
+
+export type InstantiateGltfModelOptions<R extends ComponentRegistry> = {
+  entity: number;
+  world: World<R>;
+  runtime: RenderRuntime<R>;
+  sub?: string;
+  transformComponent?: ComponentType<R>;
 };
 
 const defaultGeometry: PrimitiveGeometryData = {
@@ -123,6 +146,60 @@ export function applyTransform(
   obj.scale.set(data.scale[0], data.scale[1], data.scale[2]);
 }
 
+function applyModelSubSelection(
+  clone: THREE.Object3D,
+  sub: string | undefined,
+  entity: number
+): void {
+  if (!sub) {
+    return;
+  }
+
+  const subNode = clone.getObjectByName(sub);
+  if (!subNode) {
+    console.warn(
+      `Sub-object "${sub}" not found in glTF scene for entity ${entity}; showing full clone.`
+    );
+    return;
+  }
+
+  clone.traverse((node) => {
+    node.visible = false;
+  });
+  subNode.traverse((node) => {
+    node.visible = true;
+  });
+
+  let parent = subNode.parent;
+  while (parent) {
+    parent.visible = true;
+    parent = parent.parent;
+  }
+}
+
+export function instantiateGltfModel<R extends ComponentRegistry>(
+  gltfAsset: GltfAsset,
+  options: InstantiateGltfModelOptions<R>
+): THREE.Object3D {
+  const transformComponent = (options.transformComponent ??
+    "Transform3D") as ComponentType<R>;
+  const clone = skeletonClone(gltfAsset.gltf.scene);
+  applyModelSubSelection(clone, options.sub, options.entity);
+
+  const transform = options.world.getComponent(
+    options.entity,
+    transformComponent
+  ) as Transform3DData | undefined;
+  if (transform) {
+    applyTransform(clone, transform);
+  }
+
+  clone.userData.entityId = options.entity;
+  options.runtime.set(options.entity, clone);
+  options.runtime.scene.add(clone);
+  return clone;
+}
+
 const identityMeshRenderer = (
   value: unknown
 ): MeshRendererLike | undefined => value as MeshRendererData | undefined;
@@ -196,6 +273,64 @@ export function createPrimitiveRenderSystem<R extends ComponentRegistry>(
       obj.material = applyStandardMaterial(obj.material, data.material);
       obj.castShadow = data.castShadow ?? false;
       obj.receiveShadow = data.receiveShadow ?? false;
+    }
+  };
+}
+
+function createModelPlaceholder<R extends ComponentRegistry>(
+  entity: number,
+  world: World<R>,
+  runtime: RenderRuntime<R>,
+  transformComponent: ComponentType<R>
+): void {
+  const placeholder = new THREE.Group();
+  placeholder.userData.entityId = entity;
+  const transform = world.getComponent(entity, transformComponent) as
+    | Transform3DData
+    | undefined;
+  if (transform) {
+    applyTransform(placeholder, transform);
+  }
+  runtime.set(entity, placeholder);
+  runtime.scene.add(placeholder);
+}
+
+export function createModelRenderSystem<R extends ComponentRegistry>(
+  runtime: RenderRuntime<R>,
+  options: ModelRenderSystemOptions<R> = {}
+): System<R> {
+  const modelComponent = (options.modelComponent ??
+    "ModelRenderer") as ComponentType<R>;
+  const transformComponent = (options.transformComponent ??
+    "Transform3D") as ComponentType<R>;
+
+  return (world: World<R>, _dt: number, _commands: Commands<R>) => {
+    for (const entity of world.getRemoved(modelComponent)) {
+      runtime.delete(entity);
+    }
+
+    for (const entity of world.getAdded(modelComponent)) {
+      createModelPlaceholder(entity, world, runtime, transformComponent);
+    }
+  };
+}
+
+export function createRenderSyncSystem<R extends ComponentRegistry>(
+  runtime: RenderRuntime<R>
+): System<R> {
+  const primitiveSync = createPrimitiveRenderSystem(runtime);
+  const transformComponent = "Transform3D" as ComponentType<R>;
+  const modelComponent = "ModelRenderer" as ComponentType<R>;
+
+  return (world: World<R>, dt: number, commands: Commands<R>) => {
+    for (const entity of world.getRemoved(modelComponent)) {
+      runtime.delete(entity);
+    }
+
+    primitiveSync(world, dt, commands);
+
+    for (const entity of world.getAdded(modelComponent)) {
+      createModelPlaceholder(entity, world, runtime, transformComponent);
     }
   };
 }

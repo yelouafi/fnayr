@@ -1,5 +1,6 @@
 import type {
   MeshRendererData,
+  ModelRendererData,
   PrimitiveGeometryData,
   TextureAssetRefData,
 } from "@fnayr/three-engine";
@@ -74,20 +75,54 @@ export function legacyMeshVisualToMeshRenderer(
   };
 }
 
+export function legacyModelVisualToModelRenderer(
+  value: unknown
+): ModelRendererData | undefined {
+  if (!isObject(value) || !isObject(value.asset)) {
+    return undefined;
+  }
+  if (value.asset.type !== "glb" || typeof value.asset.uri !== "string") {
+    return undefined;
+  }
+
+  const asset: ModelRendererData["asset"] = {
+    kind: "asset",
+    type: "glb",
+    uri: value.asset.uri,
+  };
+  if (typeof value.asset.sub === "string") {
+    asset.sub = value.asset.sub;
+  }
+  if (isObject(value.asset.options)) {
+    asset.options = value.asset.options;
+  }
+
+  return { asset };
+}
+
 export function migrateLoadedComponents(
   components: ComponentMap,
   unknownComponents?: ComponentMap
 ): ComponentMap {
   const migrated: ComponentMap = { ...components };
-  if (migrated.MeshRenderer !== undefined) {
-    return migrated;
+
+  if (migrated.MeshRenderer === undefined) {
+    const legacyMesh = unknownComponents?.MeshVisual ?? components.MeshVisual;
+    const meshRenderer = legacyMeshVisualToMeshRenderer(legacyMesh);
+    if (meshRenderer) {
+      migrated.MeshRenderer = meshRenderer;
+    }
   }
 
-  const legacyMesh = unknownComponents?.MeshVisual ?? components.MeshVisual;
-  const meshRenderer = legacyMeshVisualToMeshRenderer(legacyMesh);
-  if (meshRenderer) {
-    migrated.MeshRenderer = meshRenderer;
+  if (migrated.ModelRenderer === undefined) {
+    const legacyModel = unknownComponents?.ModelVisual ?? components.ModelVisual;
+    const modelRenderer = legacyModelVisualToModelRenderer(legacyModel);
+    if (modelRenderer) {
+      migrated.ModelRenderer = modelRenderer;
+    }
   }
+
   delete migrated.MeshVisual;
+  delete migrated.ModelVisual;
   return migrated;
 }
