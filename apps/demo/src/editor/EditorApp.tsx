@@ -36,10 +36,25 @@ export function EditorApp() {
   useEffect(() => {
     const canvas = document.createElement("canvas");
     canvasRef.current = canvas;
-    const s = createEditorSession(canvas);
-    setSession(s);
+    let cancelled = false;
+    let activeSession: EditorSession | null = null;
+
+    createEditorSession(canvas)
+      .then((s) => {
+        if (cancelled) {
+          s.dispose();
+          return;
+        }
+        activeSession = s;
+        setSession(s);
+      })
+      .catch((error) => {
+        console.error("Failed to create editor session:", error);
+      });
+
     return () => {
-      s.dispose();
+      cancelled = true;
+      activeSession?.dispose();
     };
   }, []);
 

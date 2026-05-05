@@ -8,7 +8,12 @@ import { createRenderSyncSystem, createTransformSyncSystem, createAssetRequestSy
 import type { SlotEntry } from "../engine/rendering/systems";
 import { createLightSyncSystem, createBackgroundSyncSystem } from "../engine/rendering/lights";
 import { createCameraSyncSystem } from "../engine/rendering/cameras";
-import { RenderSurface } from "../engine/rendering/render-surface";
+import {
+  createRenderSurface,
+  normalizeRendererSettings,
+  type RenderSurface,
+  type RenderSurfaceRenderer,
+} from "../engine/rendering/render-surface";
 import { GltfAssetLoader, TextureAssetLoader } from "../engine/rendering/loaders";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
@@ -28,7 +33,7 @@ export type EditorSession = {
   store: EditorStore<Registry>;
   gizmo: GizmoManager;
   controls: EditorCameraControls;
-  renderer: THREE.WebGLRenderer;
+  renderer: RenderSurfaceRenderer & { domElement: HTMLCanvasElement };
   camera: THREE.PerspectiveCamera;
   surface: RenderSurface<Registry>;
   editorCameraEntity: number;
@@ -38,9 +43,7 @@ export type EditorSession = {
   dispose: () => void;
 };
 
-export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-
+export async function createEditorSession(canvas: HTMLCanvasElement): Promise<EditorSession> {
   const world = createWorld(renderingRegistry, { resources: renderingResources });
   const binding = new ThreeBinding(world);
   const hierarchy = new Hierarchy(world);
@@ -48,9 +51,20 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
   const commands = new CommandBuffer(world);
   const cameraSync = createCameraSyncSystem(binding);
 
-  const surface = new RenderSurface(binding, renderer, {
-    pixelRatio: () => window.devicePixelRatio,
+  const rendererSettings = normalizeRendererSettings({
+    backend: "webgl",
+    antialias: true,
+    pixelRatio: { mode: "device" },
   });
+  world.setResource("RendererSettings", rendererSettings);
+
+  const surface = await createRenderSurface(binding, {
+    canvas,
+    settings: rendererSettings,
+  });
+  const renderer = surface.renderer as RenderSurfaceRenderer & {
+    domElement: HTMLCanvasElement;
+  };
 
   world.beginFrame();
   const editorCameraEntity = world.createEntity();

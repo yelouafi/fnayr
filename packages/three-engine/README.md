@@ -11,7 +11,7 @@ Three.js objects are runtime projections.
 
 You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, cameras, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, camera sync, render-surface helpers, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, and WebGPU renderer setup come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, camera sync, renderer settings, render-surface helpers with WebGL/WebGPU backend selection, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, and physics come later.
 
 ## Install
 
@@ -24,6 +24,7 @@ import {
   RenderRuntime,
   createBackgroundSyncSystem,
   createCameraSyncSystem,
+  createRenderSurface,
   createLightSyncSystem,
   createRenderSyncSystem,
   createModelHandler,
@@ -38,10 +39,10 @@ import {
 Create an ECS world with the built-in Three engine registry:
 
 ```ts
-import * as THREE from "three";
 import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import {
   RenderRuntime,
+  createRenderSurface,
   createRenderSyncSystem,
   createTransformSyncSystem,
   threeEngineRegistry,
@@ -49,10 +50,13 @@ import {
 
 const world = createWorld(threeEngineRegistry);
 
-const renderer = new THREE.WebGLRenderer({ antialias: true });
 const runtime = new RenderRuntime(world);
-const surface = new RenderSurface(runtime, renderer, {
-  pixelRatio: () => window.devicePixelRatio,
+const surface = await createRenderSurface(runtime, {
+  settings: {
+    backend: "webgl",
+    antialias: true,
+    pixelRatio: { mode: "device" },
+  },
 });
 const renderSync = createRenderSyncSystem(runtime);
 const cameraSync = createCameraSyncSystem(runtime);
@@ -316,18 +320,44 @@ world.setComponent(cameraEntity, "PerspectiveCamera", {
 world.setComponent(cameraEntity, "ActiveCamera");
 ```
 
-`RenderSurface` wraps a renderer-like object. It owns resize, pixel ratio, active camera aspect updates, and the final render call:
+`RendererSettings` is resource-shaped schema data for backend and output choices:
 
 ```ts
-const surface = new RenderSurface(runtime, renderer, {
-  pixelRatio: () => window.devicePixelRatio,
+RendererSettings {
+  backend: "webgl" | "webgpu",
+  antialias,
+  alpha,
+  depth,
+  stencil,
+  powerPreference,
+  shadows,
+  shadowMapType,
+  outputColorSpace,
+  toneMapping,
+  toneMappingExposure,
+  pixelRatio: { mode: "device" | "fixed" | "none", value },
+  fallbackToWebGL,
+}
+```
+
+Use `createRenderSurface` to build a configured surface:
+
+```ts
+const surface = await createRenderSurface(runtime, {
+  canvas,
+  settings: {
+    backend: "webgpu",
+    fallbackToWebGL: true,
+    shadows: true,
+    toneMapping: "aces",
+  },
 });
 
 surface.resize(width, height);
 surface.render();
 ```
 
-This keeps renderer setup swappable: the current helper works with `THREE.WebGLRenderer`, and the same boundary can later host WebGPU.
+`RenderSurface` remains renderer-agnostic. The factory creates a WebGL renderer now, can create and initialize a WebGPU renderer when available, and falls back to WebGL when `fallbackToWebGL` is true.
 
 ## Lights And Background
 
@@ -447,7 +477,6 @@ This package does not yet own:
 - asset manifests, URI resolution, retry policy, or editor import workflows
 - TSL / NodeMaterial graph compilation
 - full material asset graphs beyond `baseColorTexture`
-- WebGPU renderer setup
 - physics bodies and colliders
 - editor commands or undo/redo
 

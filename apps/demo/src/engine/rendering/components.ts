@@ -9,6 +9,7 @@ import {
   OrthographicCamera,
   PointLight,
   PerspectiveCamera,
+  RendererSettings,
   SpotLight,
   Transform3D,
 } from "@fnayr/three-engine";
@@ -23,6 +24,7 @@ export {
   OrthographicCamera,
   PointLight,
   PerspectiveCamera,
+  RendererSettings,
   SpotLight,
   Transform3D,
   colorRgbTuple,
@@ -47,6 +49,7 @@ export const LoadingState = defineSchema(
 
 export const renderingResources = {
   LoadingState,
+  RendererSettings,
 } as const;
 
 export const Meta = defineSchema(

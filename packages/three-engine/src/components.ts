@@ -204,6 +204,41 @@ export const OrthographicCamera = defineSchema(
 
 export const ActiveCamera = defineSchema(s.tag());
 
+export const RendererPixelRatio = defineSchema(
+  s.object({
+    mode: s.enum(["device", "fixed", "none"] as const, { default: "device" }),
+    value: s.number({ finite: true, min: 0.1, max: 8, default: 1 }),
+  })
+);
+
+export const RendererSettings = defineSchema(
+  s.object({
+    backend: s.enum(["webgl", "webgpu"] as const, { default: "webgl" }),
+    antialias: s.boolean({ default: true }),
+    alpha: s.boolean({ default: false }),
+    depth: s.boolean({ default: true }),
+    stencil: s.boolean({ default: false }),
+    powerPreference: s.enum(
+      ["default", "high-performance", "low-power"] as const,
+      { default: "high-performance" },
+    ),
+    shadows: s.boolean({ default: false }),
+    shadowMapType: s.enum(["basic", "pcf", "pcf-soft", "vsm"] as const, {
+      default: "pcf",
+    }),
+    outputColorSpace: s.enum(["srgb", "linear"] as const, {
+      default: "srgb",
+    }),
+    toneMapping: s.enum(
+      ["none", "linear", "reinhard", "cineon", "aces", "agx", "neutral"] as const,
+      { default: "none" },
+    ),
+    toneMappingExposure: s.number({ finite: true, min: 0, default: 1 }),
+    pixelRatio: RendererPixelRatio,
+    fallbackToWebGL: s.boolean({ default: true }),
+  })
+);
+
 export const threeEngineRegistry = {
   Transform3D,
   MeshRenderer,
@@ -216,6 +251,10 @@ export const threeEngineRegistry = {
   PerspectiveCamera,
   OrthographicCamera,
   ActiveCamera,
+} as const;
+
+export const threeEngineResources = {
+  RendererSettings,
 } as const;
 
 export type Vec3 = InferSchema<typeof vec3Schema>;
@@ -237,3 +276,5 @@ export type BackgroundData = InferSchema<typeof Background>;
 export type PerspectiveCameraData = InferSchema<typeof PerspectiveCamera>;
 export type OrthographicCameraData = InferSchema<typeof OrthographicCamera>;
 export type ActiveCameraData = InferSchema<typeof ActiveCamera>;
+export type RendererPixelRatioData = InferSchema<typeof RendererPixelRatio>;
+export type RendererSettingsData = InferSchema<typeof RendererSettings>;
