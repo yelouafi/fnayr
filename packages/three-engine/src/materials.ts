@@ -134,7 +134,7 @@ export function resolveMaterialGraph(
   return cloneStandardMaterialData(defaultStandardMaterial);
 }
 
-function resolveMaterialGraphIfAvailable(
+export function resolveMaterialGraphIfAvailable(
   material: MaterialGraphData | undefined,
   resolver?: MaterialResolver
 ): StandardMaterialData | undefined {

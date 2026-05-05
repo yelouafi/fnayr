@@ -17,6 +17,8 @@ import type {
 import {
   applyMaterial,
   createMaterial,
+  createStandardMaterial,
+  resolveMaterialGraphIfAvailable,
   type MaterialResolver,
 } from "./materials";
 import type { RenderRuntime } from "./runtime";
@@ -31,6 +33,7 @@ export {
   isMaterialAssetRefData,
   isStandardMaterialData,
   resolveMaterialGraph,
+  resolveMaterialGraphIfAvailable,
 } from "./materials";
 export type { MaterialResolver } from "./materials";
 
@@ -59,6 +62,7 @@ export type PrimitiveRenderSystemOptions<R extends ComponentRegistry> = {
 export type ModelRenderSystemOptions<R extends ComponentRegistry> = {
   modelComponent?: ComponentType<R>;
   transformComponent?: ComponentType<R>;
+  materialResolver?: MaterialResolver;
 };
 
 export type TransformSyncOptions = {
@@ -75,6 +79,8 @@ export type InstantiateGltfModelOptions<R extends ComponentRegistry> = {
   world: World<R>;
   runtime: RenderRuntime<R>;
   sub?: string;
+  materialOverrides?: Record<string, MaterialGraphData>;
+  materialResolver?: MaterialResolver;
   transformComponent?: ComponentType<R>;
 };
 
@@ -246,6 +252,97 @@ function findModelSubNode(
   return clone.getObjectByName(sub);
 }
 
+function findModelSubMesh(
+  clone: THREE.Object3D,
+  sub: string
+): THREE.Mesh | undefined {
+  const meshIndex = parseSubAssetIndex(sub, "mesh");
+  if (meshIndex !== undefined) {
+    const mesh = collectCandidateNodes(clone, "mesh")[meshIndex];
+    return (mesh as THREE.Mesh | undefined)?.isMesh
+      ? (mesh as THREE.Mesh)
+      : undefined;
+  }
+
+  const meshByStableName = findSubAssetByName(clone, "mesh", sub);
+  if ((meshByStableName as THREE.Mesh | undefined)?.isMesh) {
+    return meshByStableName as THREE.Mesh;
+  }
+
+  const legacy = clone.getObjectByName(sub);
+  return (legacy as THREE.Mesh | undefined)?.isMesh
+    ? (legacy as THREE.Mesh)
+    : undefined;
+}
+
+const originalMaterialKey = "__fnayrOriginalMaterial";
+const overrideMaterialKey = "__fnayrOverrideMaterial";
+
+function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
+  if (Array.isArray(material)) {
+    material.forEach((entry) => entry.dispose());
+    return;
+  }
+  material.dispose();
+}
+
+function ensureOriginalMaterial(mesh: THREE.Mesh): void {
+  if (!(originalMaterialKey in mesh.userData)) {
+    mesh.userData[originalMaterialKey] = mesh.material;
+  }
+}
+
+function restoreOriginalMaterial(mesh: THREE.Mesh): void {
+  const override = mesh.userData[overrideMaterialKey] as
+    | THREE.Material
+    | THREE.Material[]
+    | undefined;
+  if (override) {
+    disposeMaterial(override);
+    delete mesh.userData[overrideMaterialKey];
+  }
+
+  if (originalMaterialKey in mesh.userData) {
+    mesh.material = mesh.userData[originalMaterialKey] as
+      | THREE.Material
+      | THREE.Material[];
+  }
+}
+
+export function applyGltfMaterialOverrides(
+  clone: THREE.Object3D,
+  materialOverrides: Record<string, MaterialGraphData> | undefined,
+  materialResolver?: MaterialResolver
+): void {
+  clone.traverse((node) => {
+    if ((node as THREE.Mesh).isMesh) {
+      restoreOriginalMaterial(node as THREE.Mesh);
+    }
+  });
+
+  if (!materialOverrides) {
+    return;
+  }
+
+  for (const [target, material] of Object.entries(materialOverrides)) {
+    const mesh = findModelSubMesh(clone, target);
+    if (!mesh) {
+      console.warn(`Material override target "${target}" not found in glTF scene.`);
+      continue;
+    }
+
+    const resolved = resolveMaterialGraphIfAvailable(material, materialResolver);
+    if (!resolved) {
+      continue;
+    }
+
+    ensureOriginalMaterial(mesh);
+    const overrideMaterial = createStandardMaterial(resolved);
+    mesh.material = overrideMaterial;
+    mesh.userData[overrideMaterialKey] = overrideMaterial;
+  }
+}
+
 function applyModelSubSelection(
   clone: THREE.Object3D,
   sub: string | undefined,
@@ -285,6 +382,11 @@ export function instantiateGltfModel<R extends ComponentRegistry>(
     "Transform3D") as ComponentType<R>;
   const clone = skeletonClone(gltfAsset.gltf.scene);
   applyModelSubSelection(clone, options.sub, options.entity);
+  applyGltfMaterialOverrides(
+    clone,
+    options.materialOverrides,
+    options.materialResolver
+  );
 
   const transform = options.world.getComponent(
     options.entity,

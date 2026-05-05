@@ -11,8 +11,10 @@ import {
   createAssetResolveSystem,
   AssetResolver,
   createMaterialAssetDependencySystem,
+  createModelMaterialOverrideDependencySystem,
   createMaterialHandler,
   createModelHandler,
+  createModelMaterialOverrideHandler,
   createTextureHandler,
 } from "../engine/rendering/systems";
 import type { SlotEntry } from "../engine/rendering/systems";
@@ -30,6 +32,10 @@ import {
   TextureAssetLoader,
 } from "../engine/rendering/loaders";
 import { AssetManager } from "@fnayr/assets";
+import {
+  isMaterialAsset,
+  type MaterialResolver,
+} from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
 import { EditorStore } from "./EditorStore";
 import { GizmoManager } from "./GizmoManager";
@@ -136,6 +142,14 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   assetManager.registerLoader("glb", new GltfAssetLoader());
   assetManager.registerLoader("material", new MaterialAssetLoader());
   assetManager.registerLoader("texture", new TextureAssetLoader());
+  const materialResolver: MaterialResolver = {
+    get(uri, _sub) {
+      const entry = assetManager.peek(AssetManager.cacheKey("material", uri));
+      return entry?.status === "ready" && isMaterialAsset(entry.asset)
+        ? entry.asset.material
+        : undefined;
+    },
+  };
   const assetManifestStore = new AssetManifestStore(
     projectFolder,
     assetManager,
@@ -153,8 +167,13 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetManager,
     slots
   );
+  const modelMaterialOverrideDependencySync =
+    createModelMaterialOverrideDependencySystem(assetManager, slots);
   const assetResolver = new AssetResolver<Registry, ThreeBinding<Registry>>();
-  assetResolver.register(createModelHandler() as any);
+  assetResolver.register(createModelHandler({ materialResolver }) as any);
+  assetResolver.register(
+    createModelMaterialOverrideHandler({ materialResolver }) as any
+  );
   assetResolver.register(createMaterialHandler() as any);
   assetResolver.register(createTextureHandler() as any);
   const assetResolveSync = createAssetResolveSystem(assetManager, binding as any, slots, assetResolver as any);
@@ -240,6 +259,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   cameraSync(world, 0, commands);
   assetRequestSync(world as any, 0, commands as any);
   materialAssetDependencySync(world as any, 0, commands as any);
+  modelMaterialOverrideDependencySync(world as any, 0, commands as any);
   assetResolveSync(world as any, 0, commands as any);
   lightSync(world, 0, commands);
   backgroundSync(world, 0, commands);
@@ -263,6 +283,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     cameraSync(world, 0, commands);
     assetRequestSync(world as any, 0, commands as any);
     materialAssetDependencySync(world as any, 0, commands as any);
+    modelMaterialOverrideDependencySync(world as any, 0, commands as any);
     assetResolveSync(world as any, 0, commands as any);
     lightSync(world, 0, commands);
     backgroundSync(world, 0, commands);

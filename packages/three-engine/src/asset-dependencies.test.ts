@@ -12,6 +12,7 @@ import {
 import type { AssetLoader } from "@fnayr/assets";
 import {
   createMaterialAssetDependencySystem,
+  createModelMaterialOverrideDependencySystem,
 } from "./asset-dependencies";
 import { threeEngineRegistry } from "./components";
 import type { MaterialAsset } from "./materials";
@@ -49,6 +50,13 @@ const materialSlotKey = (entity: number) =>
   assetSlotKey(entity, "MeshRenderer", ["material"]);
 const materialAssetTextureSlotKey = (entity: number, textureName: string) =>
   assetSlotKey(entity, "MeshRenderer", ["materialAsset", textureName]);
+const modelMaterialOverrideSlotKey = (entity: number, target: string) =>
+  assetSlotKey(entity, "ModelRenderer", [
+    "asset",
+    "options",
+    "materialOverrides",
+    target,
+  ]);
 
 describe("material asset dependency system", () => {
   it("projects loaded material texture refs into synthetic texture slots", async () => {
@@ -228,6 +236,87 @@ describe("material asset dependency system", () => {
       assetManager.peek(
         AssetManager.cacheKey("texture", "textures/albedo.png")
       )
+    ).toBeUndefined();
+  });
+});
+
+describe("model material override dependency system", () => {
+  it("requests and clears material asset refs from glTF material overrides", () => {
+    const world = createWorld(threeEngineRegistry);
+    const assetManager = new AssetManager();
+    const materialLoader = createMockLoader<MaterialAsset>();
+    assetManager.registerLoader("material", materialLoader.loader);
+    const slots = new Map<string, SlotEntry>();
+    const dependencies = createModelMaterialOverrideDependencySystem<
+      typeof threeEngineRegistry
+    >(assetManager, slots);
+    const entity = world.createEntity();
+    const slotKey = modelMaterialOverrideSlotKey(entity, "mesh/RobotMesh");
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      dependencies(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    frame(() => {
+      world.setComponent(entity, "ModelRenderer", {
+        asset: {
+          kind: "asset",
+          type: "glb",
+          uri: "models/robot.glb",
+          options: {
+            materialOverrides: {
+              "mesh/RobotMesh": {
+                kind: "material",
+                type: "material",
+                uri: "materials/paint.json",
+              },
+            },
+          },
+        },
+      });
+    });
+
+    expect(slots.get(slotKey)).toMatchObject({
+      componentType: "ModelRenderer",
+      path: [
+        "asset",
+        "options",
+        "materialOverrides",
+        "mesh/RobotMesh",
+      ],
+      type: "material",
+      uri: "materials/paint.json",
+      status: "pending",
+    });
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "materials/paint.json"))
+        ?.refCount
+    ).toBe(1);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "ModelRenderer");
+      if (renderer) {
+        renderer.asset.options = {
+          materialOverrides: {
+            "mesh/RobotMesh": {
+              kind: "standard",
+              color: [0.2, 0.3, 0.4, 1],
+              roughness: 0.5,
+              metalness: 0,
+            },
+          },
+        };
+      }
+    });
+
+    expect(slots.get(slotKey)?.status).toBe("cleared");
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "materials/paint.json"))
     ).toBeUndefined();
   });
 });

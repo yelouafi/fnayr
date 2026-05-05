@@ -30,12 +30,32 @@ const robotGlb = createGlb({
   animations: [{ name: "Idle", channels: [{}], samplers: [{}] }],
 });
 
+const paintedMaterialJson = Buffer.from(
+  JSON.stringify({
+    material: {
+      kind: "standard",
+      color: [0.2, 0.4, 0.8, 1],
+      roughness: 0.25,
+      metalness: 0.75,
+    },
+  }),
+  "utf8"
+);
+
 async function waitForEditor(page: Page) {
   await page.goto("/");
   await page.waitForFunction(() => {
     const editor = (window as any).__editor;
     return Boolean(editor?.projectFolder?.isOpen);
   });
+}
+
+async function openModelRenderer(page: Page) {
+  const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
+  if (!(await glbDropzone.isVisible().catch(() => false))) {
+    await page.getByText("ModelRenderer", { exact: true }).last().click();
+  }
+  await expect(glbDropzone).toBeVisible();
 }
 
 test("imports assets through the editor catalog and authors stable asset refs", async ({
@@ -235,9 +255,68 @@ test("indexes GLB sub-assets into the asset manifest", async ({
       sub: "node/RobotRoot",
     });
 
+  const materialChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const materialChooser = await materialChooserPromise;
+  await materialChooser.setFiles({
+    name: "painted.material.json",
+    mimeType: "application/json",
+    buffer: paintedMaterialJson,
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+        if (!res.ok()) {
+          return null;
+        }
+        const manifest = await res.json();
+        return manifest.assets.find(
+          (entry: { uri?: string }) =>
+            entry.uri === "assets/painted.material.json"
+        );
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      id: "assets-painted-material",
+      type: "material",
+      uri: "assets/painted.material.json",
+    });
+
+  await page.getByTestId("asset-folder-assets").click();
+  const materialEntry = page.getByTestId(
+    "asset-entry-assets-painted-material-json"
+  );
+  await expect(materialEntry).toBeVisible();
+
+  await openModelRenderer(page);
+  const materialOverrideDropzone = page.getByTestId(
+    "model-material-override-dropzone-mesh-RobotMesh"
+  );
+  await expect(materialOverrideDropzone).toBeVisible();
+  await materialEntry.dragTo(materialOverrideDropzone);
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const asset =
+          editor.world.getComponent(entity, "ModelRenderer")?.asset;
+        return asset?.options?.materialOverrides?.["mesh/RobotMesh"];
+      })
+    )
+    .toMatchObject({
+      kind: "material",
+      type: "material",
+      uri: "asset:assets-painted-material",
+    });
+
   await page.getByTitle("Add entity").click();
   await page.getByRole("button", { name: "Model", exact: true }).click();
-  await page.getByText("ModelRenderer", { exact: true }).click();
+  await openModelRenderer(page);
 
   const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
   await glbDropzone.scrollIntoViewIfNeeded();

@@ -65,23 +65,6 @@ export const TextureAssetRef = defineSchema({
   meta: { kind: "assetRef" },
 });
 
-export const GlbAssetRef = defineSchema({
-  ...s.object({
-    kind: s.literal("asset"),
-    type: s.literal("glb"),
-    uri: s.string(),
-    sub: {
-      ...s.optional(s.string()),
-      meta: { hidden: true },
-    },
-    options: {
-      ...s.optional(s.object({}, { allowUnknown: true })),
-      meta: { hidden: true },
-    },
-  }),
-  meta: { kind: "assetRef" },
-});
-
 export const Transform3D = defineSchema(
   s.object({
     position: vec3Schema,
@@ -149,6 +132,32 @@ export const MaterialGraph = defineSchema(
     material: MaterialAssetRef,
   })
 );
+
+export const GlbAssetOptions = defineSchema(
+  s.object(
+    {
+      materialOverrides: s.optional(s.map(MaterialGraph)),
+    },
+    { allowUnknown: true }
+  )
+);
+
+export const GlbAssetRef = defineSchema({
+  ...s.object({
+    kind: s.literal("asset"),
+    type: s.literal("glb"),
+    uri: s.string(),
+    sub: {
+      ...s.optional(s.string()),
+      meta: { hidden: true },
+    },
+    options: {
+      ...s.optional(GlbAssetOptions),
+      meta: { hidden: true },
+    },
+  }),
+  meta: { kind: "assetRef" },
+});
 
 export const MeshRenderer = defineSchema(
   s.object({
@@ -290,6 +299,7 @@ export type Quat = InferSchema<typeof quatIdentitySchema>;
 export type ColorRgba = InferSchema<typeof colorTuple>;
 export type ColorRgb = InferSchema<typeof colorRgbTuple>;
 export type TextureAssetRefData = InferSchema<typeof TextureAssetRef>;
+export type GlbAssetOptionsData = InferSchema<typeof GlbAssetOptions>;
 export type GlbAssetRefData = InferSchema<typeof GlbAssetRef>;
 export type Transform3DData = InferSchema<typeof Transform3D>;
 export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;

@@ -9,6 +9,7 @@ import {
 } from "./components";
 import { RenderRuntime } from "./runtime";
 import {
+  applyGltfMaterialOverrides,
   createPrimitiveRenderSystem,
   createRenderSyncSystem,
   createTransformSyncSystem,
@@ -562,5 +563,156 @@ describe("three-engine primitive rendering", () => {
 
     expect(clonedFirstArm.visible).toBe(false);
     expect(clonedSecondArm.visible).toBe(true);
+  });
+
+  it("applies glTF material overrides to named, duplicate, and indexed mesh targets", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    body.name = "Body Mesh";
+    const firstWheel = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    firstWheel.name = "Wheel";
+    const secondWheel = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    secondWheel.name = "Wheel";
+    source.add(body, firstWheel, secondWheel);
+
+    const clone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      {
+        entity: world.createEntity(),
+        world,
+        runtime,
+        materialOverrides: {
+          "mesh/Body%20Mesh": {
+            kind: "standard",
+            color: [0.2, 0.4, 0.6, 1],
+            roughness: 0.25,
+            metalness: 0.75,
+          },
+          "mesh/Wheel-2": {
+            kind: "standard",
+            color: [0.8, 0.1, 0.1, 1],
+            roughness: 0.5,
+            metalness: 0,
+          },
+        },
+      }
+    );
+    const [clonedBody, clonedFirstWheel, clonedSecondWheel] =
+      clone.children as THREE.Mesh[];
+
+    expect(clonedBody.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((clonedBody.material as THREE.MeshStandardMaterial).metalness).toBe(
+      0.75
+    );
+    expect((clonedBody.material as THREE.MeshStandardMaterial).color.b).toBeCloseTo(
+      0.6
+    );
+    expect(clonedFirstWheel.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+    expect(clonedSecondWheel.material).toBeInstanceOf(
+      THREE.MeshStandardMaterial
+    );
+
+    const indexedClone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      {
+        entity: world.createEntity(),
+        world,
+        runtime,
+        materialOverrides: {
+          "mesh/0": {
+            kind: "standard",
+            color: [0.1, 0.9, 0.1, 1],
+            roughness: 0.4,
+            metalness: 0.2,
+          },
+        },
+      }
+    );
+    const indexedBody = indexedClone.children[0] as THREE.Mesh;
+    expect(indexedBody.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((indexedBody.material as THREE.MeshStandardMaterial).color.g).toBeCloseTo(
+      0.9
+    );
+  });
+
+  it("applies and clears glTF material overrides in place", () => {
+    const source = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    mesh.name = "Panel";
+    source.add(mesh);
+    const clone = source.clone(true);
+    const clonedMesh = clone.getObjectByName("Panel") as THREE.Mesh;
+    const originalMaterial = clonedMesh.material;
+
+    applyGltfMaterialOverrides(clone, {
+      "mesh/Panel": {
+        kind: "standard",
+        color: [0.1, 0.2, 0.3, 1],
+        roughness: 0.7,
+        metalness: 0.1,
+      },
+    });
+    expect(clonedMesh.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect(clonedMesh.material).not.toBe(originalMaterial);
+
+    applyGltfMaterialOverrides(clone, undefined);
+    expect(clonedMesh.material).toBe(originalMaterial);
+  });
+
+  it("resolves glTF material overrides through material asset refs", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    mesh.name = "Panel";
+    source.add(mesh);
+
+    const clone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      {
+        entity: world.createEntity(),
+        world,
+        runtime,
+        materialResolver: (ref) =>
+          ref.uri === "materials/painted"
+            ? {
+                kind: "standard",
+                color: [0.7, 0.6, 0.5, 1],
+                roughness: 0.15,
+                metalness: 0.85,
+              }
+            : undefined,
+        materialOverrides: {
+          "mesh/Panel": {
+            kind: "material",
+            type: "material",
+            uri: "materials/painted",
+          },
+        },
+      }
+    );
+    const clonedMesh = clone.getObjectByName("Panel") as THREE.Mesh;
+
+    expect(clonedMesh.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((clonedMesh.material as THREE.MeshStandardMaterial).metalness).toBe(
+      0.85
+    );
   });
 });

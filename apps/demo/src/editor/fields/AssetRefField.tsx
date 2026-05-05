@@ -1,5 +1,10 @@
 import { useRef, useState } from "react";
+import { getDefault } from "../../engine/schema";
 import type { ObjectSchema, SchemaLike } from "../../engine/schema";
+import {
+  MaterialGraph,
+  type MaterialGraphData,
+} from "@fnayr/three-engine";
 import { SchemaField } from "./SchemaField";
 import {
   useAssetManifestStore,
@@ -12,6 +17,8 @@ import {
   isTypeCompatible,
 } from "../assetTypeDetection";
 import { upsertImportedFileAsset } from "../importedAssetCatalog";
+import type { GltfSubAsset } from "../gltfManifestIndex";
+import type { AssetManifestStore } from "../AssetManifestStore";
 
 type Props = {
   value: Record<string, unknown>;
@@ -35,6 +42,75 @@ type AssetDragPayload = {
   label?: string;
   type?: AssetType | string | null;
 };
+
+function testIdPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getGltfMeshSubAssets(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): GltfSubAsset[] {
+  const catalogUri = assetManifestStore.resolveCatalogUri(uri);
+  const entry = assetManifestStore.getEntryByUri(catalogUri);
+  const gltf = isRecord(entry?.meta?.gltf) ? entry.meta.gltf : undefined;
+  const subAssets = Array.isArray(gltf?.subAssets) ? gltf.subAssets : [];
+  return subAssets.filter((subAsset): subAsset is GltfSubAsset => {
+    if (!isRecord(subAsset)) {
+      return false;
+    }
+    return (
+      subAsset.kind === "mesh" &&
+      typeof subAsset.id === "string" &&
+      typeof subAsset.label === "string"
+    );
+  });
+}
+
+function getMaterialOverrides(
+  value: Record<string, unknown>
+): Record<string, MaterialGraphData> {
+  const options = isRecord(value.options) ? value.options : {};
+  const overrides = isRecord(options.materialOverrides)
+    ? options.materialOverrides
+    : {};
+  return overrides as Record<string, MaterialGraphData>;
+}
+
+function nextValueWithMaterialOverride(
+  value: Record<string, unknown>,
+  target: string,
+  material: MaterialGraphData | undefined
+): Record<string, unknown> {
+  const options = isRecord(value.options) ? { ...value.options } : {};
+  const overrides = { ...getMaterialOverrides(value) };
+  if (material) {
+    overrides[target] = material;
+  } else {
+    delete overrides[target];
+  }
+
+  if (Object.keys(overrides).length > 0) {
+    options.materialOverrides = overrides;
+  } else {
+    delete options.materialOverrides;
+  }
+
+  if (Object.keys(options).length === 0) {
+    const { options: _options, ...rest } = value;
+    return rest;
+  }
+
+  return { ...value, options };
+}
+
+function defaultMaterialGraph(): MaterialGraphData {
+  return getDefault(MaterialGraph) as MaterialGraphData;
+}
 
 export function AssetRefField({ value, schema, onChange }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -169,6 +245,53 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     thumbnailUri && projectFolder.isOpen
       ? thumbnailCache.getThumbnail(thumbnailUri)
       : null;
+  const gltfMeshSubAssets =
+    assetType === "glb" && uri
+      ? getGltfMeshSubAssets(assetManifestStore, uri)
+      : [];
+  const materialOverrides = getMaterialOverrides(value);
+
+  function setMaterialOverride(
+    target: string,
+    material: MaterialGraphData | undefined
+  ): void {
+    onChange(nextValueWithMaterialOverride(value, target, material));
+  }
+
+  function handleMaterialOverrideDrop(
+    e: React.DragEvent,
+    target: string
+  ): void {
+    e.preventDefault();
+    e.stopPropagation();
+    const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
+    if (!assetData) {
+      return;
+    }
+
+    try {
+      const payload = JSON.parse(assetData) as AssetDragPayload;
+      const inferred =
+        payload.type ?? (payload.path ? inferAssetType(payload.path) : null);
+      if (!isTypeCompatible("material", inferred)) {
+        setTypeWarning(`Expected material, got ${inferred}`);
+        return;
+      }
+      setTypeWarning(null);
+      setMaterialOverride(target, {
+        kind: "material",
+        type: "material",
+        uri: payload.uri ?? payload.path ?? "",
+      });
+    } catch {}
+  }
+
+  function handleMaterialOverrideDragOver(e: React.DragEvent): void {
+    if (e.dataTransfer.types.includes("application/x-fnayr-asset")) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    }
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -222,6 +345,65 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           <div className="text-amber-400 text-label mt-1">{typeWarning}</div>
         )}
       </div>
+
+      {gltfMeshSubAssets.length > 0 && (
+        <div data-testid="model-material-overrides" className="flex flex-col gap-1.5">
+          <div className="text-muted text-label font-medium">
+            material overrides
+          </div>
+          {gltfMeshSubAssets.map((subAsset) => {
+            const override = materialOverrides[subAsset.id];
+            const enabled = override !== undefined;
+            return (
+              <div
+                key={subAsset.id}
+                data-testid={`model-material-override-${testIdPart(subAsset.id)}`}
+                className="border border-subtle rounded bg-surface/40"
+              >
+                <label className="flex items-center gap-2 px-2 py-1.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={enabled}
+                    onChange={(e) =>
+                      setMaterialOverride(
+                        subAsset.id,
+                        e.target.checked ? defaultMaterialGraph() : undefined
+                      )
+                    }
+                  />
+                  <span className="truncate flex-1 text-secondary text-body">
+                    {subAsset.label}
+                  </span>
+                  <span className="font-mono text-muted text-label shrink-0">
+                    {subAsset.id}
+                  </span>
+                </label>
+                <div
+                  data-testid={`model-material-override-dropzone-${testIdPart(subAsset.id)}`}
+                  onDragOver={handleMaterialOverrideDragOver}
+                  onDrop={(e) => handleMaterialOverrideDrop(e, subAsset.id)}
+                  className="border-t border-subtle px-2 py-1.5"
+                >
+                  {enabled ? (
+                    <SchemaField
+                      value={override}
+                      schema={MaterialGraph}
+                      onChange={(next) =>
+                        setMaterialOverride(
+                          subAsset.id,
+                          next as MaterialGraphData
+                        )
+                      }
+                    />
+                  ) : (
+                    <div className="h-6 rounded border border-dashed border-subtle" />
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {/* Remaining fields (skip literal types and hidden fields, same as ObjectField) */}
       {Object.entries(schema.properties)

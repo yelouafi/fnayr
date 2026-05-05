@@ -5,6 +5,7 @@ import type { SlotEntry } from "@fnayr/assets";
 import {
   createMaterialHandler,
   createModelHandler,
+  createModelMaterialOverrideHandler,
   createTextureHandler,
 } from "./asset-handlers";
 import type { TextureAsset } from "./loaders";
@@ -148,6 +149,94 @@ describe("three-engine asset handlers", () => {
 
     handler.onClear?.(entity, world, runtime);
     expect(runtime.get(entity)).toBeUndefined();
+  });
+
+  it("reapplies glTF material overrides when material assets become ready", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const entity = world.createEntity();
+    const source = new THREE.Group();
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    panel.name = "Panel";
+    source.add(panel);
+
+    let resolvedMaterial: StandardMaterialData | undefined;
+    const materialResolver = vi.fn(() => resolvedMaterial);
+    world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "robot.glb",
+        options: {
+          materialOverrides: {
+            "mesh/Panel": {
+              kind: "material",
+              type: "material",
+              uri: "materials/paint",
+            },
+          },
+        },
+      },
+    });
+
+    createModelHandler<typeof threeEngineRegistry>({
+      materialResolver,
+    }).onReady(
+      entity,
+      { gltf: { scene: source } },
+      createSlot({
+        key: "glb::robot.glb",
+        componentType: "ModelRenderer",
+        path: ["asset"],
+        pathKey: "asset",
+        type: "glb",
+        uri: "robot.glb",
+      }),
+      world,
+      runtime
+    );
+    const clone = runtime.get(entity)!;
+    const clonedPanel = clone.getObjectByName("Panel") as THREE.Mesh;
+    expect(clonedPanel.material).toBeInstanceOf(THREE.MeshBasicMaterial);
+
+    resolvedMaterial = {
+      kind: "standard",
+      color: [0.3, 0.4, 0.5, 1],
+      roughness: 0.2,
+      metalness: 0.9,
+    };
+    createModelMaterialOverrideHandler<typeof threeEngineRegistry>({
+      materialResolver,
+    }).onReady(
+      entity,
+      materialAsset([0.3, 0.4, 0.5, 1], {
+        roughness: 0.2,
+        metalness: 0.9,
+      }),
+      createSlot({
+        key: "material::materials/paint",
+        componentType: "ModelRenderer",
+        path: [
+          "asset",
+          "options",
+          "materialOverrides",
+          "mesh/Panel",
+        ],
+        pathKey: "asset.options.materialOverrides.mesh/Panel",
+        type: "material",
+        uri: "materials/paint",
+      }),
+      world,
+      runtime
+    );
+
+    expect(clonedPanel.material).toBeInstanceOf(THREE.MeshStandardMaterial);
+    expect((clonedPanel.material as THREE.MeshStandardMaterial).metalness).toBe(
+      0.9
+    );
   });
 
   it("applies and clears texture assets on standard materials", () => {
