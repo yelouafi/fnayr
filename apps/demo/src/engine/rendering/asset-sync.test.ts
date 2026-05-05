@@ -12,6 +12,7 @@ import {
   createAssetRequestSystem,
   createAssetResolveSystem,
   AssetResolver,
+  createMaterialHandler,
   createModelHandler,
   createTextureHandler,
   findAssetRefPaths,
@@ -191,7 +192,9 @@ function setupTextureMaterials() {
   const assetManager = new AssetManager();
   const slots = new Map<string, SlotEntry>();
   const textureMock = createMockLoader();
+  const materialMock = createMockLoader();
   assetManager.registerLoader("texture", textureMock.loader);
+  assetManager.registerLoader("material", materialMock.loader);
 
   const renderSync = createRenderSyncSystem(binding);
   const assetRequest = createAssetRequestSystem(
@@ -200,6 +203,7 @@ function setupTextureMaterials() {
     renderingRegistry
   );
   const resolver = new AssetResolver();
+  resolver.register(createMaterialHandler() as any);
   resolver.register(createTextureHandler() as any);
   const textureResolve = createAssetResolveSystem(
     assetManager,
@@ -232,7 +236,7 @@ function setupTextureMaterials() {
     world.endFrame();
   }
 
-  return { world, binding, assetManager, slots, textureMock, frame };
+  return { world, binding, assetManager, slots, materialMock, textureMock, frame };
 }
 
 function meshRendererWithTexture(uri: string) {
@@ -263,6 +267,7 @@ const meshTextureSlotKey = (entity: number) =>
   `${entity}:MeshRenderer:material.baseColorTexture`;
 const meshMaterialTextureSlotKey = (entity: number, textureName: string) =>
   `${entity}:MeshRenderer:material.${textureName}`;
+const meshMaterialSlotKey = (entity: number) => `${entity}:MeshRenderer:material`;
 
 /* ------------------------------------------------------------------ */
 /*  Tests                                                              */
@@ -808,6 +813,94 @@ describe("Asset sync", () => {
 
     expect(material.map).toBe(baseMap);
     expect(material.normalMap?.name).toBe("normal-b");
+  });
+
+  it("MeshRenderer material asset refs request and apply standard material assets", async () => {
+    const { world, binding, slots, materialMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer" as any, {
+        geometry: { kind: "plane", width: 1, height: 1 },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "mat-a",
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    const sk = meshMaterialSlotKey(entity);
+    expect(slots.get(sk)?.status).toBe("pending");
+    expect(slots.get(sk)?.uri).toBe("mat-a");
+
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    materialMock.resolve("mat-a", {
+      material: {
+        kind: "standard",
+        color: [0.9, 0.1, 0.2, 1],
+        roughness: 0.2,
+        metalness: 0.7,
+      },
+    });
+    await tick();
+    frame();
+
+    expect(slots.get(sk)?.status).toBe("active");
+    expect(material.color.r).toBe(0.9);
+    expect(material.color.g).toBe(0.1);
+    expect(material.roughness).toBe(0.2);
+    expect(material.metalness).toBe(0.7);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material = {
+        kind: "material",
+        type: "material",
+        uri: "mat-b",
+      };
+    });
+
+    expect(slots.get(sk)?.status).toBe("pending");
+    expect(slots.get(sk)?.uri).toBe("mat-b");
+    expect(material.color.r).toBe(0.8);
+    expect(material.roughness).toBe(0.5);
+
+    materialMock.resolve("mat-b", {
+      material: {
+        kind: "standard",
+        color: [0.1, 0.8, 0.3, 1],
+        roughness: 0.9,
+        metalness: 0.1,
+      },
+    });
+    await tick();
+    frame();
+
+    expect(material.color.r).toBe(0.1);
+    expect(material.color.g).toBe(0.8);
+    expect(material.roughness).toBe(0.9);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material = {
+        kind: "standard",
+        color: [0.2, 0.3, 0.4, 1],
+        roughness: 0.25,
+        metalness: 0.35,
+      };
+    });
+
+    expect(slots.has(sk)).toBe(false);
+    expect(material.color.r).toBe(0.2);
+    expect(material.color.g).toBe(0.3);
+    expect(material.color.b).toBe(0.4);
+    expect(material.roughness).toBe(0.25);
+    expect(material.metalness).toBe(0.35);
   });
 
   it("MeshRenderer baseColorTexture URI changes clear the old map while the new texture is pending", async () => {

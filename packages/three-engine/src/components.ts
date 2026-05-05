@@ -129,6 +129,7 @@ export const StandardMaterial = defineSchema(
 export const MaterialAssetRef = defineSchema({
   ...s.object({
     kind: s.literal("material"),
+    type: s.literal("material"),
     uri: s.string(),
     sub: {
       ...s.optional(s.string()),
@@ -139,7 +140,7 @@ export const MaterialAssetRef = defineSchema({
       meta: { hidden: true },
     },
   }),
-  meta: { kind: "materialRef" },
+  meta: { kind: "assetRef" },
 });
 
 export const MaterialGraph = defineSchema(

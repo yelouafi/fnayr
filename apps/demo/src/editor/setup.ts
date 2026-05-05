@@ -4,7 +4,16 @@ import { CommandBuffer } from "../engine/ecs/commands";
 import { Hierarchy } from "../engine/ecs/hierarchy";
 import { renderingRegistry, renderingResources } from "../engine/rendering/components";
 import { ThreeBinding } from "../engine/rendering/binding";
-import { createRenderSyncSystem, createTransformSyncSystem, createAssetRequestSystem, createAssetResolveSystem, AssetResolver, createModelHandler, createTextureHandler } from "../engine/rendering/systems";
+import {
+  createRenderSyncSystem,
+  createTransformSyncSystem,
+  createAssetRequestSystem,
+  createAssetResolveSystem,
+  AssetResolver,
+  createMaterialHandler,
+  createModelHandler,
+  createTextureHandler,
+} from "../engine/rendering/systems";
 import type { SlotEntry } from "../engine/rendering/systems";
 import { createLightSyncSystem, createBackgroundSyncSystem } from "../engine/rendering/lights";
 import { createCameraSyncSystem } from "../engine/rendering/cameras";
@@ -14,7 +23,11 @@ import {
   type RenderSurface,
   type RenderSurfaceRenderer,
 } from "../engine/rendering/render-surface";
-import { GltfAssetLoader, TextureAssetLoader } from "../engine/rendering/loaders";
+import {
+  GltfAssetLoader,
+  MaterialAssetLoader,
+  TextureAssetLoader,
+} from "../engine/rendering/loaders";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
 import { EditorStore } from "./EditorStore";
@@ -118,6 +131,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   // Asset pipeline
   const assetManager = new AssetManager();
   assetManager.registerLoader("glb", new GltfAssetLoader());
+  assetManager.registerLoader("material", new MaterialAssetLoader());
   assetManager.registerLoader("texture", new TextureAssetLoader());
   assetManager.uriResolver = async (uri) => resolver.resolve(uri);
   const slots: Map<string, SlotEntry> = new Map();
@@ -130,6 +144,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const assetRequestSync = createAssetRequestSystem(assetManager, slots, renderingRegistry);
   const assetResolver = new AssetResolver<Registry, ThreeBinding<Registry>>();
   assetResolver.register(createModelHandler() as any);
+  assetResolver.register(createMaterialHandler() as any);
   assetResolver.register(createTextureHandler() as any);
   const assetResolveSync = createAssetResolveSystem(assetManager, binding as any, slots, assetResolver as any);
   const lightSync = createLightSyncSystem(binding.scene, binding);

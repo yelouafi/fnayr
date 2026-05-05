@@ -22,7 +22,13 @@ describe("three-engine material helpers", () => {
       })
     ).toBe(true);
     expect(isStandardMaterialData({ kind: "material", uri: "x" })).toBe(false);
-    expect(isMaterialAssetRefData({ kind: "material", uri: "x" })).toBe(true);
+    expect(
+      isMaterialAssetRefData({
+        kind: "material",
+        type: "material",
+        uri: "x",
+      })
+    ).toBe(true);
     expect(isMaterialAssetRefData({ kind: "material" })).toBe(false);
   });
 
@@ -43,7 +49,12 @@ describe("three-engine material helpers", () => {
 
     expect(
       resolveMaterialGraph(
-        { kind: "material", uri: "materials/paint", sub: "blue" },
+        {
+          kind: "material",
+          type: "material",
+          uri: "materials/paint",
+          sub: "blue",
+        },
         resolver
       )
     ).toMatchObject({
@@ -53,9 +64,13 @@ describe("three-engine material helpers", () => {
       metalness: 0.6,
     });
 
-    expect(resolveMaterialGraph({ kind: "material", uri: "missing" })).toEqual(
-      defaultStandardMaterial
-    );
+    expect(
+      resolveMaterialGraph({
+        kind: "material",
+        type: "material",
+        uri: "missing",
+      })
+    ).toEqual(defaultStandardMaterial);
   });
 
   it("clones default material data before exposing mutable fallback values", () => {
@@ -86,7 +101,7 @@ describe("three-engine material helpers", () => {
     }));
 
     const material = createMaterial(
-      { kind: "material", uri: "materials/smoke" },
+      { kind: "material", type: "material", uri: "materials/smoke" },
       resolver
     );
 
@@ -97,7 +112,7 @@ describe("three-engine material helpers", () => {
 
     applyMaterial(
       material,
-      { kind: "material", uri: "materials/smoke" },
+      { kind: "material", type: "material", uri: "materials/smoke" },
       () => ({
         kind: "standard",
         color: [0.9, 0.8, 0.7, 1] as [number, number, number, number],

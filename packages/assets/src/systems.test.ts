@@ -227,6 +227,81 @@ describe("asset systems", () => {
     expect(slots.has(left)).toBe(true);
   });
 
+  it("dispatches ready and clear callbacks only to matching slot handlers", async () => {
+    const world = createWorld(registry);
+    const assetManager = new AssetManager();
+    const loader = immediateLoader();
+    assetManager.registerLoader("texture", loader);
+    const slots = new Map<string, SlotEntry>();
+    const request = createAssetRequestSystem<typeof registry>(
+      assetManager,
+      slots,
+      registry
+    );
+    const resolver = new AssetResolver<typeof registry, undefined>();
+    const leftReady = vi.fn();
+    const rightReady = vi.fn();
+    const leftClear = vi.fn();
+    resolver.register({
+      componentType: "MultiAsset",
+      slotFilter: (slot) => slot.pathKey === "left",
+      onReady: leftReady,
+      onClear: leftClear,
+    });
+    resolver.register({
+      componentType: "MultiAsset",
+      slotFilter: (slot) => slot.pathKey === "nested.right",
+      onReady: rightReady,
+    });
+    const resolve = createAssetResolveSystem<typeof registry, undefined>(
+      assetManager,
+      undefined,
+      slots,
+      resolver
+    );
+    const entity = world.createEntity();
+
+    world.beginFrame();
+    world.setComponent(entity, "MultiAsset", {
+      left: { type: "texture", uri: "left.png" },
+      nested: { right: { type: "texture", uri: "right.png" } },
+    });
+    const requestCommands = new CommandBuffer(world);
+    request(world, 0, requestCommands);
+    requestCommands.flush();
+    world.endFrame();
+
+    await new Promise((resolveTick) => setTimeout(resolveTick, 0));
+
+    world.beginFrame();
+    const resolveCommands = new CommandBuffer(world);
+    resolve(world, 0, resolveCommands);
+    resolveCommands.flush();
+    world.endFrame();
+
+    expect(leftReady).toHaveBeenCalledTimes(1);
+    expect(rightReady).toHaveBeenCalledTimes(1);
+    expect(leftReady.mock.calls[0][2].pathKey).toBe("left");
+    expect(rightReady.mock.calls[0][2].pathKey).toBe("nested.right");
+
+    world.beginFrame();
+    const component = world.getMut(entity, "MultiAsset")!;
+    delete component.left;
+    const clearRequestCommands = new CommandBuffer(world);
+    request(world, 0, clearRequestCommands);
+    clearRequestCommands.flush();
+    world.endFrame();
+
+    world.beginFrame();
+    const clearResolveCommands = new CommandBuffer(world);
+    resolve(world, 0, clearResolveCommands);
+    clearResolveCommands.flush();
+    world.endFrame();
+
+    expect(leftClear).toHaveBeenCalledTimes(1);
+    expect(leftClear.mock.calls[0][3].pathKey).toBe("left");
+  });
+
   it("component removal releases every slot for that component", () => {
     const { world, assetManager, slots, requestFrame } = setup();
     const entity = world.createEntity();

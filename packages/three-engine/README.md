@@ -20,6 +20,7 @@ Inside this monorepo, use it as a workspace package:
 ```ts
 import {
   GltfAssetLoader,
+  MaterialAssetLoader,
   RenderSurface,
   RenderRuntime,
   createBackgroundSyncSystem,
@@ -27,6 +28,7 @@ import {
   createRenderSurface,
   createLightSyncSystem,
   createRenderSyncSystem,
+  createMaterialHandler,
   createModelHandler,
   createTextureHandler,
   createTransformSyncSystem,
@@ -182,6 +184,7 @@ MeshRenderer {
       }
     | {
         kind: "material",
+        type: "material",
         uri,
         sub?,
         options?,
@@ -459,6 +462,7 @@ world.setComponent(cube, "MeshRenderer", {
   geometry: { kind: "box", width: 1, height: 1, depth: 1 },
   material: {
     kind: "material",
+    type: "material",
     uri: "materials/painted-metal",
     sub: "blue",
   },
@@ -467,17 +471,39 @@ world.setComponent(cube, "MeshRenderer", {
 });
 ```
 
-Material refs are intentionally separate from texture `assetRef` fields for now. The generic asset request system owns material texture channels, while the primitive render system can resolve material refs through a host-provided resolver:
+Material refs use the same generic asset request system as model and texture refs. Register `MaterialAssetLoader` with `@fnayr/assets`, then register the Three material handler so the loaded asset can update the runtime mesh material:
+
+```ts
+import { MaterialAssetLoader, createMaterialHandler } from "@fnayr/three-engine";
+
+assets.registerLoader("material", new MaterialAssetLoader());
+resolver.register(createMaterialHandler());
+```
+
+`MaterialAssetLoader` reads JSON. The asset shape is deliberately small today:
+
+```ts
+{
+  material: {
+    kind: "standard",
+    color: [0.2, 0.4, 0.9, 1],
+    roughness: 0.35,
+    metalness: 0.1,
+  },
+}
+```
+
+The handler applies that standard material to the `THREE.MeshStandardMaterial` projection. The authored ref stays ECS data, so changing `uri`, `sub`, or `options` goes back through the asset slot lifecycle.
+
+`materialResolver` is still available on the render sync system for direct in-memory libraries or tests:
 
 ```ts
 const renderSync = createPrimitiveRenderSystem(runtime, {
-  materialResolver(ref) {
-    return materialLibrary.get(ref.uri, ref.sub);
-  },
+  materialResolver: (ref) => materialLibrary.get(ref.uri, ref.sub),
 });
 ```
 
-The resolver returns standard material data today. Later slices can let that same authored ref resolve to richer material graphs and TSL-compiled runtime materials without changing the `MeshRenderer` shape.
+The asset-backed path is the default lifecycle path. Later slices can let that same authored ref resolve to richer material graphs and TSL-compiled runtime materials without changing the `MeshRenderer` shape.
 
 ## Hierarchy
 
@@ -530,7 +556,7 @@ This package does not yet own:
 
 - asset manifests, URI resolution, retry policy, or editor import workflows
 - TSL / NodeMaterial graph compilation
-- material asset import, editing, and graph serialization beyond standard material refs
+- material asset import, editor UX, and graph serialization beyond standard material assets
 - physics bodies and colliders
 - editor commands or undo/redo
 

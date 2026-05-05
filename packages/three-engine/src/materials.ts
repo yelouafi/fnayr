@@ -17,6 +17,10 @@ export type MaterialResolver =
       get(uri: string, sub?: string): StandardMaterialData | undefined;
     };
 
+export type MaterialAsset = {
+  material: StandardMaterialData;
+};
+
 export const defaultStandardMaterial: StandardMaterialData = {
   kind: "standard",
   color: [0.8, 0.8, 0.8, 1],
@@ -86,8 +90,13 @@ export function isMaterialAssetRefData(
   return (
     isObject(material) &&
     material.kind === "material" &&
+    material.type === "material" &&
     typeof material.uri === "string"
   );
+}
+
+export function isMaterialAsset(asset: unknown): asset is MaterialAsset {
+  return isObject(asset) && isStandardMaterialData(asset.material);
 }
 
 function callMaterialResolver(
@@ -121,6 +130,19 @@ export function resolveMaterialGraph(
       callMaterialResolver(resolver, material) ??
       cloneStandardMaterialData(defaultStandardMaterial)
     );
+  }
+  return cloneStandardMaterialData(defaultStandardMaterial);
+}
+
+function resolveMaterialGraphIfAvailable(
+  material: MaterialGraphData | undefined,
+  resolver?: MaterialResolver
+): StandardMaterialData | undefined {
+  if (isStandardMaterialData(material)) {
+    return material;
+  }
+  if (isMaterialAssetRefData(material)) {
+    return callMaterialResolver(resolver, material);
   }
   return cloneStandardMaterialData(defaultStandardMaterial);
 }
@@ -201,5 +223,17 @@ export function applyMaterial(
   material?: MaterialGraphData,
   resolver?: MaterialResolver
 ): THREE.MeshStandardMaterial {
-  return applyStandardMaterial(target, resolveMaterialGraph(material, resolver));
+  const resolved = resolveMaterialGraphIfAvailable(material, resolver);
+  if (resolved) {
+    return applyStandardMaterial(target, resolved);
+  }
+  if (Array.isArray(target)) {
+    target.forEach((entry) => entry.dispose());
+    return createStandardMaterial();
+  }
+  if (target instanceof THREE.MeshStandardMaterial) {
+    return target;
+  }
+  target.dispose();
+  return createStandardMaterial();
 }

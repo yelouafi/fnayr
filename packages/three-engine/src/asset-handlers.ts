@@ -4,8 +4,11 @@ import type { AssetTypeHandler } from "@fnayr/assets";
 import type { MeshRendererData } from "./components";
 import type { RenderRuntime } from "./runtime";
 import {
+  applyStandardMaterial,
   clearStandardMaterialTexture,
+  defaultStandardMaterial,
   getStandardMaterialTextureSlot,
+  isMaterialAsset,
   isStandardMaterialData,
   standardMaterialTextureSlots,
 } from "./materials";
@@ -26,6 +29,14 @@ function getStandardMaterial<R extends ComponentRegistry>(
   return obj.material instanceof THREE.MeshStandardMaterial
     ? obj.material
     : undefined;
+}
+
+function getMesh<R extends ComponentRegistry>(
+  entity: number,
+  runtime: RenderRuntime<R>
+): THREE.Mesh | undefined {
+  const obj = runtime.get(entity);
+  return obj instanceof THREE.Mesh ? obj : undefined;
 }
 
 function syncMaterialFields(
@@ -112,6 +123,9 @@ export function createTextureHandler<
 >(): AssetTypeHandler<R, RenderRuntime<R>> {
   return {
     componentType: "MeshRenderer",
+    slotFilter: (slot) =>
+      slot.type === "texture" &&
+      getStandardMaterialTextureSlot(slot.pathKey) !== undefined,
     onReady: (entity, asset, slot, _world, runtime) => {
       const material = getStandardMaterial(entity, runtime);
       if (material) {
@@ -146,6 +160,37 @@ export function createTextureHandler<
       const material = getStandardMaterial(entity, runtime);
       if (material) {
         clearTextureSlot(material, undefined);
+      }
+    },
+  };
+}
+
+export function createMaterialHandler<
+  R extends ComponentRegistry = ComponentRegistry,
+>(): AssetTypeHandler<R, RenderRuntime<R>> {
+  return {
+    componentType: "MeshRenderer",
+    slotFilter: (slot) => slot.type === "material" && slot.pathKey === "material",
+    onReady: (entity, asset, _slot, _world, runtime) => {
+      const mesh = getMesh(entity, runtime);
+      if (!mesh || !isMaterialAsset(asset)) {
+        return;
+      }
+      mesh.material = applyStandardMaterial(mesh.material, asset.material);
+    },
+    onClear: (entity, world, runtime) => {
+      const data = world.getComponent(entity, "MeshRenderer" as any) as
+        | MeshRendererData
+        | undefined;
+      if (data && isStandardMaterialData(data.material)) {
+        return;
+      }
+      const mesh = getMesh(entity, runtime);
+      if (mesh) {
+        mesh.material = applyStandardMaterial(
+          mesh.material,
+          defaultStandardMaterial
+        );
       }
     },
   };

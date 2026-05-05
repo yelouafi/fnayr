@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import type { SlotEntry } from "@fnayr/assets";
-import { createModelHandler, createTextureHandler } from "./asset-handlers";
+import {
+  createMaterialHandler,
+  createModelHandler,
+  createTextureHandler,
+} from "./asset-handlers";
 import type { TextureAsset } from "./loaders";
 import {
   threeEngineRegistry,
@@ -11,6 +15,7 @@ import {
 } from "./components";
 import { RenderRuntime } from "./runtime";
 import { createPrimitiveRenderSystem } from "./systems";
+import type { MaterialAsset } from "./materials";
 
 function createSlot(overrides: Partial<SlotEntry> = {}): SlotEntry {
   return {
@@ -35,6 +40,32 @@ function textureAsset(name: string): TextureAsset {
   const texture = new THREE.Texture();
   texture.name = name;
   return { texture };
+}
+
+function materialAsset(
+  color: [number, number, number, number],
+  overrides: Partial<StandardMaterialData> = {}
+): MaterialAsset {
+  return {
+    material: {
+      kind: "standard",
+      color,
+      roughness: 0.4,
+      metalness: 0.2,
+      ...overrides,
+    },
+  };
+}
+
+function materialSlot(overrides: Partial<SlotEntry> = {}): SlotEntry {
+  return createSlot({
+    key: "material::paint",
+    path: ["material"],
+    pathKey: "material",
+    type: "material",
+    uri: "materials/paint",
+    ...overrides,
+  });
 }
 
 function createRenderedMesh(
@@ -331,5 +362,90 @@ describe("three-engine asset handlers", () => {
     expect(baseDispose).not.toHaveBeenCalled();
     expect(material.normalMap).toBeNull();
     expect(normalDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies and clears material assets on mesh renderers", () => {
+    const { world, runtime, entity, material } = createRenderedMesh();
+    const handler = createMaterialHandler<typeof threeEngineRegistry>();
+
+    handler.onReady(
+      entity,
+      materialAsset([0.1, 0.2, 0.3, 0.6], {
+        roughness: 0.8,
+        metalness: 0.9,
+      }),
+      materialSlot(),
+      world,
+      runtime,
+    );
+
+    expect(material.color.r).toBe(0.1);
+    expect(material.color.g).toBe(0.2);
+    expect(material.color.b).toBe(0.3);
+    expect(material.opacity).toBe(0.6);
+    expect(material.transparent).toBe(true);
+    expect(material.roughness).toBe(0.8);
+    expect(material.metalness).toBe(0.9);
+
+    const meshRenderer = world.getMut(entity, "MeshRenderer")!;
+    meshRenderer.material = {
+      kind: "material",
+      type: "material",
+      uri: "materials/paint",
+    };
+    handler.onClear?.(entity, world, runtime, materialSlot());
+
+    expect(material.color.r).toBe(0.8);
+    expect(material.color.g).toBe(0.8);
+    expect(material.color.b).toBe(0.8);
+    expect(material.opacity).toBe(1);
+    expect(material.transparent).toBe(false);
+    expect(material.roughness).toBe(0.5);
+    expect(material.metalness).toBe(0);
+  });
+
+  it("material handler does not clear when the component switched back inline", () => {
+    const { world, runtime, entity, material } = createRenderedMesh();
+    const handler = createMaterialHandler<typeof threeEngineRegistry>();
+
+    handler.onReady(
+      entity,
+      materialAsset([0.1, 0.2, 0.3, 1]),
+      materialSlot(),
+      world,
+      runtime,
+    );
+
+    const meshRenderer = world.getMut(entity, "MeshRenderer")!;
+    meshRenderer.material = {
+      kind: "standard",
+      color: [0.7, 0.6, 0.5, 1],
+      roughness: 0.2,
+      metalness: 0.1,
+    };
+    material.color.setRGB(0.7, 0.6, 0.5);
+    material.roughness = 0.2;
+    material.metalness = 0.1;
+
+    handler.onClear?.(entity, world, runtime, materialSlot());
+
+    expect(material.color.r).toBe(0.7);
+    expect(material.color.g).toBe(0.6);
+    expect(material.color.b).toBe(0.5);
+    expect(material.roughness).toBe(0.2);
+    expect(material.metalness).toBe(0.1);
+  });
+
+  it("material handler ignores texture slots and invalid assets", () => {
+    const { world, runtime, entity, material } = createRenderedMesh();
+    const handler = createMaterialHandler<typeof threeEngineRegistry>();
+
+    expect(handler.slotFilter?.(createSlot(), entity, world)).toBe(false);
+    expect(handler.slotFilter?.(materialSlot(), entity, world)).toBe(true);
+
+    handler.onReady(entity, textureAsset("wrong"), materialSlot(), world, runtime);
+
+    expect(material.color.r).toBe(1);
+    expect(material.roughness).toBe(0.5);
   });
 });

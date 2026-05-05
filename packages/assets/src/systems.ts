@@ -457,6 +457,7 @@ export interface AssetTypeHandler<R extends ComponentRegistry, Ctx = unknown> {
   onUpdated?: ComponentSyncHandler<R, Ctx>;
   onRemoved?: ComponentSyncHandler<R, Ctx>;
   filter?: (entity: number, world: World<R>) => boolean;
+  slotFilter?: (slot: SlotEntry, entity: number, world: World<R>) => boolean;
 }
 
 export class AssetResolver<R extends ComponentRegistry, Ctx = unknown> {
@@ -487,6 +488,20 @@ export function createAssetResolveSystem<R extends ComponentRegistry, Ctx>(
   return (world: World<R>, _dt: number, _commands: Commands<R>) => {
     const handlers = resolver.getHandlers();
 
+    const shouldRunHandler = (
+      handler: AssetTypeHandler<R, Ctx>,
+      entity: number,
+      slot: SlotEntry,
+    ): boolean => {
+      if (handler.filter && !handler.filter(entity, world)) {
+        return false;
+      }
+      if (handler.slotFilter && !handler.slotFilter(slot, entity, world)) {
+        return false;
+      }
+      return true;
+    };
+
     // 1. Pre-clear pass: slots with clearOnPending or cleared tombstones
     for (const [sk, slot] of slots) {
       const needsClear =
@@ -505,7 +520,7 @@ export function createAssetResolveSystem<R extends ComponentRegistry, Ctx>(
         }
         const matchingHandlers = resolver.getHandlersForComponent(parsed.componentType);
         for (const handler of matchingHandlers) {
-          if (handler.filter && !handler.filter(parsed.entity, world)) continue;
+          if (!shouldRunHandler(handler, parsed.entity, slot)) continue;
           if (handler.onClear) {
             handler.onClear(parsed.entity, world, ctx, slot);
           }
@@ -538,7 +553,7 @@ export function createAssetResolveSystem<R extends ComponentRegistry, Ctx>(
         const matchingHandlers = resolver.getHandlersForComponent(parsed.componentType);
         let handled = false;
         for (const handler of matchingHandlers) {
-          if (handler.filter && !handler.filter(parsed.entity, world)) continue;
+          if (!shouldRunHandler(handler, parsed.entity, slot)) continue;
           handler.onReady(parsed.entity, entry.asset, slot, world, ctx);
           handled = true;
         }

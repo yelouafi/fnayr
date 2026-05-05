@@ -46,7 +46,7 @@ describe("three-engine primitive rendering", () => {
     expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
     expect(MeshRenderer.properties.material.type).toBe("taggedUnion");
     expect(MeshRenderer.properties.material.variants.material.meta?.kind).toBe(
-      "materialRef"
+      "assetRef"
     );
     expect(
       MeshRenderer.properties.material.variants.standard.properties
@@ -114,7 +114,7 @@ describe("three-engine primitive rendering", () => {
     frame(() => {
       world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        material: { kind: "material", uri: "materials/blue" },
+        material: { kind: "material", type: "material", uri: "materials/blue" },
         castShadow: false,
         receiveShadow: false,
       });
@@ -122,6 +122,7 @@ describe("three-engine primitive rendering", () => {
 
     expect(materialResolver).toHaveBeenCalledWith({
       kind: "material",
+      type: "material",
       uri: "materials/blue",
     });
 
@@ -143,7 +144,11 @@ describe("three-engine primitive rendering", () => {
     frame(() => {
       world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        material: { kind: "material", uri: "materials/missing" },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "materials/missing",
+        },
         castShadow: false,
         receiveShadow: false,
       });

@@ -31,7 +31,11 @@ export type {
 } from "@fnayr/assets";
 
 // Re-export handlers from asset-handlers
-export { createModelHandler, createTextureHandler } from "./asset-handlers";
+export {
+  createMaterialHandler,
+  createModelHandler,
+  createTextureHandler,
+} from "./asset-handlers";
 export { applyTransform } from "@fnayr/three-engine";
 
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;

@@ -3,7 +3,9 @@ export * from "./cameras";
 export * from "./components";
 export {
   GltfAssetLoader,
+  MaterialAssetLoader,
   TextureAssetLoader,
+  type MaterialAssetFetch,
   type TextureAsset,
 } from "./loaders";
 export * from "./lights";
