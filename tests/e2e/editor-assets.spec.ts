@@ -5,6 +5,31 @@ const onePixelPng = Buffer.from(
   "base64"
 );
 
+function createGlb(json: unknown): Buffer {
+  const jsonBytes = Buffer.from(JSON.stringify(json), "utf8");
+  const paddedJsonLength = Math.ceil(jsonBytes.length / 4) * 4;
+  const buffer = Buffer.alloc(12 + 8 + paddedJsonLength, 0x20);
+
+  buffer.writeUInt32LE(0x46546c67, 0);
+  buffer.writeUInt32LE(2, 4);
+  buffer.writeUInt32LE(buffer.byteLength, 8);
+  buffer.writeUInt32LE(paddedJsonLength, 12);
+  buffer.writeUInt32LE(0x4e4f534a, 16);
+  jsonBytes.copy(buffer, 20);
+
+  return buffer;
+}
+
+const robotGlb = createGlb({
+  asset: { version: "2.0", generator: "fnayr-e2e" },
+  scene: 0,
+  scenes: [{ name: "Main", nodes: [0] }],
+  nodes: [{ name: "RobotRoot", mesh: 0 }],
+  meshes: [{ name: "RobotMesh", primitives: [{ material: 0 }] }],
+  materials: [{ name: "RobotPaint" }],
+  animations: [{ name: "Idle", channels: [{}], samplers: [{}] }],
+});
+
 async function waitForEditor(page: Page) {
   await page.goto("/");
   await page.waitForFunction(() => {
@@ -98,4 +123,86 @@ test("imports assets through the editor catalog and authors stable asset refs", 
     });
   });
   expect(resolvedUri).toBe("/api/assets/file/textures/albedo.png");
+});
+
+test("indexes GLB sub-assets into the asset manifest", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: "robot.glb",
+    mimeType: "model/gltf-binary",
+    buffer: robotGlb,
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+        if (!res.ok()) {
+          return null;
+        }
+        const manifest = await res.json();
+        return manifest.assets.find(
+          (entry: { uri?: string }) => entry.uri === "models/robot.glb"
+        );
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      id: "models-robot",
+      type: "glb",
+      uri: "models/robot.glb",
+      meta: {
+        gltf: {
+          version: 1,
+          source: "glb",
+          asset: {
+            version: "2.0",
+            generator: "fnayr-e2e",
+          },
+          counts: {
+            scene: 1,
+            node: 1,
+            mesh: 1,
+            material: 1,
+            animation: 1,
+          },
+          subAssets: expect.arrayContaining([
+            expect.objectContaining({
+              id: "node/0",
+              kind: "node",
+              label: "RobotRoot",
+              mesh: 0,
+            }),
+            expect.objectContaining({
+              id: "mesh/0",
+              kind: "mesh",
+              label: "RobotMesh",
+              primitiveCount: 1,
+              materialIndices: [0],
+            }),
+            expect.objectContaining({
+              id: "material/0",
+              kind: "material",
+              label: "RobotPaint",
+            }),
+            expect.objectContaining({
+              id: "animation/0",
+              kind: "animation",
+              label: "Idle",
+              channelCount: 1,
+            }),
+          ]),
+        },
+      },
+    });
+
+  await page.getByTestId("asset-folder-models").click();
+  await expect(page.getByTestId("asset-entry-models-robot-glb")).toBeVisible();
 });

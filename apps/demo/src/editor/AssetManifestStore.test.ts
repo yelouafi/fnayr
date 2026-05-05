@@ -229,6 +229,33 @@ describe("AssetManifestStore", () => {
     );
   });
 
+  it("stores imported asset metadata on catalog entries", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    const entry = store.upsertImportedAsset({
+      uri: "models/Robot.glb",
+      type: "glb",
+      meta: {
+        gltf: {
+          version: 1,
+          counts: { mesh: 1 },
+        },
+      },
+    });
+
+    expect(entry.meta).toEqual({
+      gltf: {
+        version: 1,
+        counts: { mesh: 1 },
+      },
+    });
+  });
+
   it("updates imported assets by uri without duplicating entries", () => {
     const folder = makeProjectFolder();
     const store = new AssetManifestStore(

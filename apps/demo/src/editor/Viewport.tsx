@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback, useState } from "react";
 import type { EditorSession } from "./setup";
 import { pickEntity } from "./viewportRaycast";
 import { inferAssetType } from "./assetTypeDetection";
+import { upsertImportedFileAsset } from "./importedAssetCatalog";
 
 type Props = {
   session: EditorSession;
@@ -162,11 +163,13 @@ export function Viewport({ session }: Props) {
         try {
           const relativePath = await session.projectFolder.importFile(file);
           uri = relativePath;
-          if (type) {
-            const entry = session.assetManifestStore.upsertImportedAsset({
-              uri: relativePath,
-              type,
-            });
+          const entry = await upsertImportedFileAsset(
+            session.assetManifestStore,
+            relativePath,
+            file,
+            type
+          );
+          if (entry) {
             await session.assetManifestStore.save();
             uri = session.assetManifestStore.stableUriForEntry(entry);
           }

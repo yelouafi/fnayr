@@ -11,6 +11,7 @@ import {
   inferAssetType,
   isTypeCompatible,
 } from "../assetTypeDetection";
+import { upsertImportedFileAsset } from "../importedAssetCatalog";
 
 type Props = {
   value: Record<string, unknown>;
@@ -61,16 +62,16 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
   async function importFileToCatalog(file: File): Promise<string> {
     const relativePath = await projectFolder.importFile(file);
-    const inferred = inferAssetType(relativePath) ?? inferAssetType(file.name);
-    const type = inferred ?? assetType;
-    if (!type) {
+    const entry = await upsertImportedFileAsset(
+      assetManifestStore,
+      relativePath,
+      file,
+      assetType
+    );
+    if (!entry) {
       return relativePath;
     }
 
-    const entry = assetManifestStore.upsertImportedAsset({
-      uri: relativePath,
-      type,
-    });
     await assetManifestStore.save();
     return assetManifestStore.stableUriForEntry(entry);
   }

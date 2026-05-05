@@ -25,6 +25,7 @@ import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EcsWorld } from "../engine/ecs/world";
 import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType } from "./assetTypeDetection";
+import { upsertImportedFileAsset } from "./importedAssetCatalog";
 
 type Registry = typeof renderingRegistry;
 
@@ -197,12 +198,12 @@ export function AssetBrowser() {
     for (const file of files) {
       try {
         const relativePath = await projectFolder.importFile(file);
-        const type = inferAssetType(relativePath) ?? inferAssetType(file.name);
-        if (type) {
-          assetManifestStore.upsertImportedAsset({
-            uri: relativePath,
-            type,
-          });
+        const entry = await upsertImportedFileAsset(
+          assetManifestStore,
+          relativePath,
+          file
+        );
+        if (entry) {
           manifestChanged = true;
         }
       } catch (err) {
