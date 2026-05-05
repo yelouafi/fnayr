@@ -1,4 +1,5 @@
 export * from "./asset-handlers";
+export * from "./cameras";
 export * from "./components";
 export {
   GltfAssetLoader,
@@ -6,5 +7,6 @@ export {
   type TextureAsset,
 } from "./loaders";
 export * from "./lights";
+export * from "./render-surface";
 export * from "./runtime";
 export * from "./systems";

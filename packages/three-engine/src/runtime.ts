@@ -30,6 +30,7 @@ export class RenderRuntime<
 > {
   readonly scene: THREE.Scene;
   private readonly objectOf = new Map<EntityId, THREE.Object3D>();
+  private activeCameraEntity: EntityId | undefined;
   private readonly unsubscribe: () => void;
 
   constructor(world: World<R, Res>, scene?: THREE.Scene) {
@@ -43,12 +44,39 @@ export class RenderRuntime<
     return this.objectOf.get(entity);
   }
 
+  getActiveCameraEntity(): EntityId | undefined {
+    return this.activeCameraEntity;
+  }
+
+  getActiveCamera(): THREE.Camera | undefined {
+    if (this.activeCameraEntity === undefined) {
+      return undefined;
+    }
+    const obj = this.objectOf.get(this.activeCameraEntity);
+    return obj instanceof THREE.Camera ? obj : undefined;
+  }
+
+  setActiveCamera(entity: EntityId | undefined): void {
+    if (entity === undefined) {
+      this.activeCameraEntity = undefined;
+      return;
+    }
+    const obj = this.objectOf.get(entity);
+    if (!(obj instanceof THREE.Camera)) {
+      throw new Error(`Entity ${entity} is not a tracked camera`);
+    }
+    this.activeCameraEntity = entity;
+  }
+
   set(entity: EntityId, obj: THREE.Object3D): void {
     const prev = this.objectOf.get(entity);
     if (prev && prev !== obj) {
       disposeObject3D(prev);
     }
     this.objectOf.set(entity, obj);
+    if (this.activeCameraEntity === entity && !(obj instanceof THREE.Camera)) {
+      this.activeCameraEntity = undefined;
+    }
   }
 
   delete(entity: EntityId): boolean {
@@ -59,6 +87,9 @@ export class RenderRuntime<
     this.detachTrackedDescendants(entity, obj);
     disposeObject3D(obj);
     this.objectOf.delete(entity);
+    if (this.activeCameraEntity === entity) {
+      this.activeCameraEntity = undefined;
+    }
     return true;
   }
 

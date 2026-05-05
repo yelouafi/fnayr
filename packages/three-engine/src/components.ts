@@ -181,6 +181,29 @@ export const Background = defineSchema(
   })
 );
 
+export const PerspectiveCamera = defineSchema(
+  s.object({
+    fov: s.number({ finite: true, min: 1, max: 179, default: 60 }),
+    near: s.number({ finite: true, min: 0.0001, default: 0.1 }),
+    far: s.number({ finite: true, min: 0.0001, default: 100 }),
+    zoom: s.number({ finite: true, min: 0.0001, default: 1 }),
+  })
+);
+
+export const OrthographicCamera = defineSchema(
+  s.object({
+    left: s.number({ finite: true, default: -1 }),
+    right: s.number({ finite: true, default: 1 }),
+    top: s.number({ finite: true, default: 1 }),
+    bottom: s.number({ finite: true, default: -1 }),
+    near: s.number({ finite: true, min: 0.0001, default: 0.1 }),
+    far: s.number({ finite: true, min: 0.0001, default: 1000 }),
+    zoom: s.number({ finite: true, min: 0.0001, default: 1 }),
+  })
+);
+
+export const ActiveCamera = defineSchema(s.tag());
+
 export const threeEngineRegistry = {
   Transform3D,
   MeshRenderer,
@@ -190,6 +213,9 @@ export const threeEngineRegistry = {
   PointLight,
   SpotLight,
   Background,
+  PerspectiveCamera,
+  OrthographicCamera,
+  ActiveCamera,
 } as const;
 
 export type Vec3 = InferSchema<typeof vec3Schema>;
@@ -208,3 +234,6 @@ export type AmbientLightData = InferSchema<typeof AmbientLight>;
 export type PointLightData = InferSchema<typeof PointLight>;
 export type SpotLightData = InferSchema<typeof SpotLight>;
 export type BackgroundData = InferSchema<typeof Background>;
+export type PerspectiveCameraData = InferSchema<typeof PerspectiveCamera>;
+export type OrthographicCameraData = InferSchema<typeof OrthographicCamera>;
+export type ActiveCameraData = InferSchema<typeof ActiveCamera>;

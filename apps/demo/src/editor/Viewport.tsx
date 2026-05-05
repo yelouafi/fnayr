@@ -19,10 +19,11 @@ export function Viewport({ session }: Props) {
     if (!container) return;
     const w = container.clientWidth;
     const h = container.clientHeight;
-    session.renderer.setSize(w, h, false);
-    session.camera.aspect = w / h;
-    session.camera.updateProjectionMatrix();
-    session.renderer.render(session.binding.scene, session.camera);
+    session.surface.resize(w, h, {
+      camera: session.camera,
+      updateStyle: false,
+    });
+    session.surface.render(session.camera);
   }, [session]);
 
   useEffect(() => {

@@ -7,6 +7,8 @@ import { ThreeBinding } from "../engine/rendering/binding";
 import { createRenderSyncSystem, createTransformSyncSystem, createAssetRequestSystem, createAssetResolveSystem, AssetResolver, createModelHandler, createTextureHandler } from "../engine/rendering/systems";
 import type { SlotEntry } from "../engine/rendering/systems";
 import { createLightSyncSystem, createBackgroundSyncSystem } from "../engine/rendering/lights";
+import { createCameraSyncSystem } from "../engine/rendering/cameras";
+import { RenderSurface } from "../engine/rendering/render-surface";
 import { GltfAssetLoader, TextureAssetLoader } from "../engine/rendering/loaders";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
@@ -28,6 +30,8 @@ export type EditorSession = {
   controls: EditorCameraControls;
   renderer: THREE.WebGLRenderer;
   camera: THREE.PerspectiveCamera;
+  surface: RenderSurface<Registry>;
+  editorCameraEntity: number;
   projectFolder: ProjectFolder;
   resolver: AssetUriResolver;
   thumbnailCache: ThumbnailCache;
@@ -36,17 +40,61 @@ export type EditorSession = {
 
 export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(window.devicePixelRatio);
-
-  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-  camera.position.set(3, 3, 5);
-  camera.lookAt(0, 0.5, 0);
-  camera.layers.enable(EDITOR_LAYER);
 
   const world = createWorld(renderingRegistry, { resources: renderingResources });
   const binding = new ThreeBinding(world);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
+  const commands = new CommandBuffer(world);
+  const cameraSync = createCameraSyncSystem(binding);
+
+  const surface = new RenderSurface(binding, renderer, {
+    pixelRatio: () => window.devicePixelRatio,
+  });
+
+  world.beginFrame();
+  const editorCameraEntity = world.createEntity();
+  world.setComponent(editorCameraEntity, "Meta", { name: "Editor Camera" });
+  world.setComponent(editorCameraEntity, "Transform3D", {
+    position: [3, 3, 5],
+    rotation: [0, 0, 0, 1],
+    scale: [1, 1, 1],
+  });
+  world.setComponent(editorCameraEntity, "PerspectiveCamera", {
+    fov: 60,
+    near: 0.1,
+    far: 100,
+    zoom: 1,
+  });
+  world.setComponent(editorCameraEntity, "ActiveCamera");
+  cameraSync(world, 0, commands);
+  commands.flush();
+  world.endFrame();
+
+  const activeCamera = binding.getActiveCamera();
+  if (!(activeCamera instanceof THREE.PerspectiveCamera)) {
+    throw new Error("Editor camera was not created");
+  }
+  const camera = activeCamera;
+  camera.lookAt(0, 0.5, 0);
+  camera.layers.enable(EDITOR_LAYER);
+
+  function syncEditorCameraTransform(): void {
+    const transform = world.getMut(editorCameraEntity, "Transform3D");
+    if (!transform) {
+      return;
+    }
+    transform.position = camera.position.toArray() as [number, number, number];
+    transform.rotation = [
+      camera.quaternion.x,
+      camera.quaternion.y,
+      camera.quaternion.z,
+      camera.quaternion.w,
+    ];
+    transform.scale = camera.scale.toArray() as [number, number, number];
+  }
+
+  syncEditorCameraTransform();
 
   // Project folder + URI resolver + thumbnail cache
   const projectFolder = new ProjectFolder();
@@ -77,7 +125,6 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
       gizmo.dragging && entity === gizmo.attachedEntity,
     hierarchy,
   });
-  const commands = new CommandBuffer(world);
 
   // Bootstrap frame — spawn initial entities
   world.beginFrame();
@@ -150,6 +197,7 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
 
   // Run sync systems to build initial scene graph
   renderSync(world, 0, commands);
+  cameraSync(world, 0, commands);
   assetRequestSync(world as any, 0, commands as any);
   assetResolveSync(world as any, 0, commands as any);
   lightSync(world, 0, commands);
@@ -169,7 +217,9 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
 
     world.beginFrame();
     controls.update(dt);
+    syncEditorCameraTransform();
     renderSync(world, 0, commands);
+    cameraSync(world, 0, commands);
     assetRequestSync(world as any, 0, commands as any);
     assetResolveSync(world as any, 0, commands as any);
     lightSync(world, 0, commands);
@@ -178,7 +228,7 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
     commands.flush();
     gizmo.tick();
     world.endFrame();
-    renderer.render(binding.scene, camera);
+    surface.render(camera);
     rafId = requestAnimationFrame(loop);
   }
   rafId = requestAnimationFrame(loop);
@@ -191,14 +241,14 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
     resolver.dispose();
     assetManager.dispose();
     binding.dispose();
-    renderer.dispose();
+    surface.dispose();
   }
 
   // Expose for devtools inspection
-  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, assetManager, slots, projectFolder, resolver, thumbnailCache };
+  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache };
 
   // Restore project folder from IndexedDB (fire and forget)
   projectFolder.restore();
 
-  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, projectFolder, resolver, thumbnailCache, dispose };
+  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, dispose };
 }

@@ -9,9 +9,9 @@ ECS data is the source of truth.
 Three.js objects are runtime projections.
 ```
 
-You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
+You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, cameras, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, and cameras come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, camera sync, render-surface helpers, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, and WebGPU renderer setup come later.
 
 ## Install
 
@@ -20,8 +20,10 @@ Inside this monorepo, use it as a workspace package:
 ```ts
 import {
   GltfAssetLoader,
+  RenderSurface,
   RenderRuntime,
   createBackgroundSyncSystem,
+  createCameraSyncSystem,
   createLightSyncSystem,
   createRenderSyncSystem,
   createModelHandler,
@@ -48,12 +50,12 @@ import {
 const world = createWorld(threeEngineRegistry);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
-camera.position.set(3, 3, 5);
-camera.lookAt(0, 0, 0);
-
 const runtime = new RenderRuntime(world);
+const surface = new RenderSurface(runtime, renderer, {
+  pixelRatio: () => window.devicePixelRatio,
+});
 const renderSync = createRenderSyncSystem(runtime);
+const cameraSync = createCameraSyncSystem(runtime);
 const transformSync = createTransformSyncSystem(runtime);
 ```
 
@@ -79,6 +81,23 @@ world.setComponent(cube, "MeshRenderer", {
   castShadow: false,
   receiveShadow: false,
 });
+
+const cameraEntity = world.createEntity();
+
+world.setComponent(cameraEntity, "Transform3D", {
+  position: [3, 3, 5],
+  rotation: [0, 0, 0, 1],
+  scale: [1, 1, 1],
+});
+
+world.setComponent(cameraEntity, "PerspectiveCamera", {
+  fov: 60,
+  near: 0.1,
+  far: 100,
+  zoom: 1,
+});
+
+world.setComponent(cameraEntity, "ActiveCamera");
 ```
 
 Run the sync systems once per frame:
@@ -89,11 +108,12 @@ function frame(dt: number) {
 
   const commands = new CommandBuffer(world);
   renderSync(world, dt, commands);
+  cameraSync(world, dt, commands);
   transformSync(world, dt, commands);
   commands.flush();
 
   world.endFrame();
-  renderer.render(runtime.scene, camera);
+  surface.render();
 }
 ```
 
@@ -119,6 +139,9 @@ threeEngineRegistry = {
   PointLight,
   SpotLight,
   Background,
+  PerspectiveCamera,
+  OrthographicCamera,
+  ActiveCamera,
 }
 ```
 
@@ -196,9 +219,26 @@ Background {
   intensity,
   blurriness,
 }
+
+PerspectiveCamera {
+  fov,
+  near,
+  far,
+  zoom,
+}
+
+OrthographicCamera {
+  left,
+  right,
+  top,
+  bottom,
+  near,
+  far,
+  zoom,
+}
 ```
 
-These are plain schema-defined values, so they can be validated, edited in an inspector, and serialized through `@fnayr/ecs`.
+`ActiveCamera` is a tag component. These are plain schema-defined values, so they can be validated, edited in an inspector, and serialized through `@fnayr/ecs`.
 
 ## Runtime Boundary
 
@@ -209,6 +249,8 @@ const runtime = new RenderRuntime(world);
 
 runtime.scene;      // THREE.Scene
 runtime.get(entity);
+runtime.getActiveCamera();
+runtime.setActiveCamera(entity);
 runtime.set(entity, object);
 runtime.delete(entity);
 runtime.dispose();
@@ -253,9 +295,39 @@ On the next frame:
 
 - `createTransformSyncSystem` copies `Transform3D` into the `Object3D`.
 - `createPrimitiveRenderSystem` rebuilds primitive geometry and updates material fields.
+- `createCameraSyncSystem` creates and updates Three.js camera objects.
 - `createLightSyncSystem` creates and updates Three.js light objects.
 - `createBackgroundSyncSystem` applies scene background color, intensity, and blurriness.
 - A host asset pipeline can resolve `baseColorTexture` and assign the runtime `THREE.Texture`.
+
+## Cameras And Surfaces
+
+`PerspectiveCamera` and `OrthographicCamera` are authored as ECS data. `createCameraSyncSystem` projects them into runtime `THREE.Camera` objects and uses the `ActiveCamera` tag to choose the active camera:
+
+```ts
+const cameraSync = createCameraSyncSystem(runtime);
+
+world.setComponent(cameraEntity, "PerspectiveCamera", {
+  fov: 60,
+  near: 0.1,
+  far: 100,
+  zoom: 1,
+});
+world.setComponent(cameraEntity, "ActiveCamera");
+```
+
+`RenderSurface` wraps a renderer-like object. It owns resize, pixel ratio, active camera aspect updates, and the final render call:
+
+```ts
+const surface = new RenderSurface(runtime, renderer, {
+  pixelRatio: () => window.devicePixelRatio,
+});
+
+surface.resize(width, height);
+surface.render();
+```
+
+This keeps renderer setup swappable: the current helper works with `THREE.WebGLRenderer`, and the same boundary can later host WebGPU.
 
 ## Lights And Background
 
@@ -377,7 +449,6 @@ This package does not yet own:
 - full material asset graphs beyond `baseColorTexture`
 - WebGPU renderer setup
 - physics bodies and colliders
-- cameras
 - editor commands or undo/redo
 
 Those should be built as later vertical slices using the same rule: authored ECS data first, runtime objects second.

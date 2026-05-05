@@ -1,22 +1,28 @@
 import { s, defineSchema } from "../schema";
 import {
   AmbientLight,
+  ActiveCamera,
   Background,
   DirectionalLight,
   MeshRenderer,
   ModelRenderer,
+  OrthographicCamera,
   PointLight,
+  PerspectiveCamera,
   SpotLight,
   Transform3D,
 } from "@fnayr/three-engine";
 
 export {
   AmbientLight,
+  ActiveCamera,
   Background,
   DirectionalLight,
   MeshRenderer,
   ModelRenderer,
+  OrthographicCamera,
   PointLight,
+  PerspectiveCamera,
   SpotLight,
   Transform3D,
   colorRgbTuple,
@@ -60,4 +66,7 @@ export const renderingRegistry = {
   PointLight,
   SpotLight,
   Background,
+  PerspectiveCamera,
+  OrthographicCamera,
+  ActiveCamera,
 } as const;

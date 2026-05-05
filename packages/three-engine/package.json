@@ -6,9 +6,11 @@
   "exports": {
     ".": "./src/index.ts",
     "./asset-handlers": "./src/asset-handlers.ts",
+    "./cameras": "./src/cameras.ts",
     "./components": "./src/components.ts",
     "./lights": "./src/lights.ts",
     "./loaders": "./src/loaders/index.ts",
+    "./render-surface": "./src/render-surface.ts",
     "./runtime": "./src/runtime.ts",
     "./systems": "./src/systems.ts"
   },
