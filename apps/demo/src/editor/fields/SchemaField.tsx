@@ -1,0 +1,212 @@
+import type {
+  SchemaLike,
+  TupleSchema,
+  NumberSchema,
+  ObjectSchema,
+  EnumSchema,
+  TaggedUnionSchema,
+  OptionalSchema,
+} from "../../engine/schema";
+import { getDefault } from "../../engine/schema";
+import { NumberField } from "./NumberField";
+import { StringField } from "./StringField";
+import { BooleanField } from "./BooleanField";
+import { EnumField } from "./EnumField";
+import { Vec3Field } from "./Vec3Field";
+import { Vec4Field } from "./Vec4Field";
+import { ColorField } from "./ColorField";
+import { ObjectField } from "./ObjectField";
+import { TagField } from "./TagField";
+import { TaggedUnionField } from "./TaggedUnionField";
+import { EulerField } from "./EulerField";
+import { AssetRefField } from "./AssetRefField";
+
+type Props = {
+  value: unknown;
+  schema: SchemaLike;
+  onChange: (value: unknown) => void;
+};
+
+export function SchemaField({ value, schema, onChange }: Props) {
+  switch (schema.type) {
+    case "number":
+      return (
+        <NumberField
+          value={value as number}
+          schema={schema as NumberSchema}
+          onChange={onChange}
+        />
+      );
+
+    case "string":
+      return (
+        <StringField
+          value={value as string}
+          onChange={onChange as (v: string) => void}
+        />
+      );
+
+    case "boolean":
+      return (
+        <BooleanField
+          value={value as boolean}
+          onChange={onChange as (v: boolean) => void}
+        />
+      );
+
+    case "enum":
+      return (
+        <EnumField
+          value={value as string}
+          schema={schema as EnumSchema}
+          onChange={onChange as (v: string) => void}
+        />
+      );
+
+    case "tag":
+      return <TagField />;
+
+    case "tuple": {
+      const tupleSchema = schema as TupleSchema;
+      const items = tupleSchema.items;
+
+      // Color tuple (3 or 4 elements, detected via meta)
+      if (tupleSchema.meta?.kind === "color") {
+        return (
+          <ColorField
+            value={value as number[]}
+            schema={tupleSchema}
+            onChange={onChange as (v: number[]) => void}
+          />
+        );
+      }
+
+      // 3-element numeric tuple → Vec3Field
+      if (
+        items.length === 3 &&
+        items.every((item) => item.type === "number")
+      ) {
+        return (
+          <Vec3Field
+            value={value as [number, number, number]}
+            schema={tupleSchema}
+            onChange={onChange as (v: [number, number, number]) => void}
+          />
+        );
+      }
+
+      // 4-element numeric tuple
+      if (
+        items.length === 4 &&
+        items.every((item) => item.type === "number")
+      ) {
+        if (tupleSchema.meta?.kind === "euler") {
+          return (
+            <EulerField
+              value={value as [number, number, number, number]}
+              onChange={
+                onChange as (v: [number, number, number, number]) => void
+              }
+            />
+          );
+        }
+        return (
+          <Vec4Field
+            value={value as [number, number, number, number]}
+            schema={tupleSchema}
+            onChange={
+              onChange as (v: [number, number, number, number]) => void
+            }
+          />
+        );
+      }
+
+      // Generic tuple fallback
+      const arr = value as unknown[];
+      return (
+        <div className="flex flex-col gap-1">
+          {items.map((itemSchema, i) => (
+            <div key={i} className="flex items-center gap-1">
+              <span className="text-muted text-label w-4 text-right shrink-0">
+                {i}
+              </span>
+              <SchemaField
+                value={arr[i]}
+                schema={itemSchema}
+                onChange={(v) => {
+                  const next = [...arr];
+                  next[i] = v;
+                  onChange(next);
+                }}
+              />
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    case "object": {
+      const objSchema = schema as ObjectSchema;
+      if (objSchema.meta?.kind === "assetRef") {
+        return (
+          <AssetRefField
+            value={value as Record<string, unknown>}
+            schema={objSchema}
+            onChange={onChange as (v: Record<string, unknown>) => void}
+          />
+        );
+      }
+      return (
+        <ObjectField
+          value={value as Record<string, unknown>}
+          schema={objSchema}
+          onChange={onChange as (v: Record<string, unknown>) => void}
+        />
+      );
+    }
+
+    case "taggedUnion":
+      return (
+        <TaggedUnionField
+          value={value as Record<string, unknown>}
+          schema={schema as TaggedUnionSchema}
+          onChange={onChange as (v: Record<string, unknown>) => void}
+        />
+      );
+
+    case "optional": {
+      const optSchema = schema as OptionalSchema;
+      const enabled = value !== undefined && value !== null;
+      return (
+        <div className="flex flex-col gap-1.5">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => {
+                onChange(e.target.checked ? getDefault(optSchema.inner) : undefined);
+              }}
+            />
+            <span className="text-muted text-label">
+              {enabled ? "set" : "none"}
+            </span>
+          </label>
+          {enabled && (
+            <SchemaField
+              value={value}
+              schema={optSchema.inner}
+              onChange={onChange}
+            />
+          )}
+        </div>
+      );
+    }
+
+    default:
+      return (
+        <span className="text-muted italic">
+          {schema.type}
+        </span>
+      );
+  }
+}

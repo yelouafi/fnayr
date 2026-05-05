@@ -1,0 +1,26 @@
+{
+  "name": "fnayr",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@10.33.0",
+  "scripts": {
+    "dev": "concurrently --names server,demo \"pnpm --filter @fnayr/server dev\" \"pnpm --filter @fnayr/demo dev\"",
+    "dev:server": "pnpm --filter @fnayr/server dev",
+    "dev:client": "pnpm --filter @fnayr/demo dev",
+    "build": "pnpm --filter @fnayr/demo build",
+    "preview": "pnpm --filter @fnayr/demo preview",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "typecheck:server": "pnpm --filter @fnayr/server typecheck",
+    "test": "pnpm -r --if-present test",
+    "test:run": "pnpm -r --if-present test:run"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3"
+    ]
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

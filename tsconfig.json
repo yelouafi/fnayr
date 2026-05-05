@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "./apps/demo" },
+    { "path": "./apps/server" },
+    { "path": "./packages/shared" }
+  ]
+}
