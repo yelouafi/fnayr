@@ -489,4 +489,78 @@ describe("three-engine primitive rendering", () => {
     expect(meshClone.getObjectByName("hand")?.visible).toBe(false);
     expect(meshClone.getObjectByName("head")?.visible).toBe(true);
   });
+
+  it("instantiates glTF clones with name-based node and mesh sub-selections", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const firstArm = new THREE.Group();
+    firstArm.name = "Arm";
+    const firstHand = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    firstHand.name = "Hand Mesh";
+    firstArm.add(firstHand);
+    const secondArm = new THREE.Group();
+    secondArm.name = "Arm";
+    const secondHand = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    secondHand.name = "Second Hand";
+    secondArm.add(secondHand);
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    head.name = "Head";
+    source.add(firstArm, secondArm, head);
+
+    const nodeEntity = world.createEntity();
+    const nodeClone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity: nodeEntity, world, runtime, sub: "node/Arm-2" }
+    );
+    const [clonedFirstArm, clonedSecondArm, clonedHead] = nodeClone.children;
+
+    expect(clonedFirstArm.visible).toBe(false);
+    expect(clonedSecondArm.visible).toBe(true);
+    expect(clonedSecondArm.children[0]?.visible).toBe(true);
+    expect(clonedHead.visible).toBe(false);
+
+    const meshEntity = world.createEntity();
+    const meshClone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity: meshEntity, world, runtime, sub: "mesh/Hand%20Mesh" }
+    );
+    const [meshCloneFirstArm, meshCloneSecondArm, meshCloneHead] =
+      meshClone.children;
+
+    expect(meshCloneFirstArm.visible).toBe(true);
+    expect(meshCloneFirstArm.children[0]?.visible).toBe(true);
+    expect(meshCloneSecondArm.visible).toBe(false);
+    expect(meshCloneHead.visible).toBe(false);
+  });
+
+  it("prefers exact sub-asset names before duplicate suffix fallback", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const firstArm = new THREE.Group();
+    firstArm.name = "Arm";
+    const secondArm = new THREE.Group();
+    secondArm.name = "Arm-2";
+    source.add(firstArm, secondArm);
+
+    const entity = world.createEntity();
+    const clone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity, world, runtime, sub: "node/Arm-2" }
+    );
+    const [clonedFirstArm, clonedSecondArm] = clone.children;
+
+    expect(clonedFirstArm.visible).toBe(false);
+    expect(clonedSecondArm.visible).toBe(true);
+  });
 });

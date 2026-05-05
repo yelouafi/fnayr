@@ -77,8 +77,9 @@ describe("gltf manifest indexing", () => {
     });
     expect(index.subAssets).toContainEqual(
       expect.objectContaining({
-        id: "mesh/0",
+        id: "mesh/RobotMesh",
         kind: "mesh",
+        index: 0,
         label: "RobotMesh",
         primitiveCount: 2,
         materialIndices: [0, 1],
@@ -86,8 +87,9 @@ describe("gltf manifest indexing", () => {
     );
     expect(index.subAssets).toContainEqual(
       expect.objectContaining({
-        id: "node/0",
+        id: "node/RobotRoot",
         kind: "node",
+        index: 0,
         label: "RobotRoot",
         mesh: 0,
         children: [1],
@@ -95,12 +97,53 @@ describe("gltf manifest indexing", () => {
     );
     expect(index.subAssets).toContainEqual(
       expect.objectContaining({
-        id: "camera/0",
+        id: "camera/ShotCam",
         kind: "camera",
+        index: 0,
         label: "ShotCam",
         cameraType: "perspective",
       })
     );
+  });
+
+  it("uses duplicate-safe name-based ids with numeric fallback for unnamed entries", () => {
+    const index = indexGltfJson({
+      nodes: [
+        { name: "Arm" },
+        { name: "Arm" },
+        {},
+        { name: "Arm" },
+      ],
+      meshes: [{ name: "Body Mesh" }, { name: "Body Mesh" }, {}],
+    });
+
+    expect(
+      index.subAssets
+        .filter((subAsset) => subAsset.kind === "node")
+        .map((subAsset) => subAsset.id)
+    ).toEqual(["node/Arm", "node/Arm-2", "node/2", "node/Arm-3"]);
+    expect(
+      index.subAssets
+        .filter((subAsset) => subAsset.kind === "mesh")
+        .map((subAsset) => subAsset.id)
+    ).toEqual(["mesh/Body%20Mesh", "mesh/Body%20Mesh-2", "mesh/2"]);
+  });
+
+  it("falls back to index ids when names would be ambiguous", () => {
+    const index = indexGltfJson({
+      nodes: [
+        { name: "Arm" },
+        { name: "Arm" },
+        { name: "Arm-2" },
+        { name: "0" },
+      ],
+    });
+
+    expect(
+      index.subAssets
+        .filter((subAsset) => subAsset.kind === "node")
+        .map((subAsset) => subAsset.id)
+    ).toEqual(["node/Arm", "node/Arm-2", "node/2", "node/3"]);
   });
 
   it("reads the JSON chunk from a GLB buffer", () => {

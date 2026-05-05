@@ -99,16 +99,70 @@ function labelFor(kind: GltfSubAssetKind, index: number, name?: string): string 
   return name ?? `${kind} ${index}`;
 }
 
+type SubAssetIdRegistry = {
+  ids: Set<string>;
+  names: Map<string, number>;
+};
+
+function reserveSubAssetId(id: string, registry: SubAssetIdRegistry): string {
+  registry.ids.add(id);
+  return id;
+}
+
+function numericSubAssetId(
+  kind: GltfSubAssetKind,
+  index: number,
+  registry: SubAssetIdRegistry
+): string {
+  const base = `${kind}/${index}`;
+  if (!registry.ids.has(base)) {
+    return reserveSubAssetId(base, registry);
+  }
+
+  let suffix = 2;
+  while (registry.ids.has(`${base}-${suffix}`)) {
+    suffix++;
+  }
+  return reserveSubAssetId(`${base}-${suffix}`, registry);
+}
+
+function uniqueSubAssetId(
+  kind: GltfSubAssetKind,
+  index: number,
+  name: string | undefined,
+  registry: SubAssetIdRegistry
+): string {
+  if (!name) {
+    return numericSubAssetId(kind, index, registry);
+  }
+
+  const encodedName = encodeURIComponent(name);
+  if (!encodedName || /^\d+$/.test(encodedName)) {
+    return numericSubAssetId(kind, index, registry);
+  }
+
+  const nameKey = `${kind}/${encodedName}`;
+  const occurrence = (registry.names.get(nameKey) ?? 0) + 1;
+  registry.names.set(nameKey, occurrence);
+  const id = occurrence === 1 ? nameKey : `${nameKey}-${occurrence}`;
+  if (!registry.ids.has(id)) {
+    return reserveSubAssetId(id, registry);
+  }
+
+  return numericSubAssetId(kind, index, registry);
+}
+
 function subAsset(
   kind: GltfSubAssetKind,
   index: number,
   value: unknown,
+  registry: SubAssetIdRegistry,
   extra: Omit<GltfSubAsset, "id" | "kind" | "index" | "label" | "name"> = {}
 ): GltfSubAsset {
   const record = asRecord(value);
   const name = asString(record.name);
   return {
-    id: `${kind}/${index}`,
+    id: uniqueSubAssetId(kind, index, name, registry),
     kind,
     index,
     label: labelFor(kind, index, name),
@@ -153,10 +207,14 @@ export function indexGltfJson(
   const images = asArray(gltf.images);
 
   const subAssets: GltfSubAsset[] = [];
+  const subAssetIdRegistry: SubAssetIdRegistry = {
+    ids: new Set(),
+    names: new Map(),
+  };
 
   scenes.forEach((scene, index) => {
     subAssets.push(
-      subAsset("scene", index, scene, {
+      subAsset("scene", index, scene, subAssetIdRegistry, {
         nodes: asNumberArray(asRecord(scene).nodes),
       })
     );
@@ -165,7 +223,7 @@ export function indexGltfJson(
   nodes.forEach((node, index) => {
     const record = asRecord(node);
     subAssets.push(
-      subAsset("node", index, node, {
+      subAsset("node", index, node, subAssetIdRegistry, {
         children: asNumberArray(record.children),
         mesh: asNumber(record.mesh),
         camera: asNumber(record.camera),
@@ -177,7 +235,7 @@ export function indexGltfJson(
   meshes.forEach((mesh, index) => {
     const primitives = asArray(asRecord(mesh).primitives);
     subAssets.push(
-      subAsset("mesh", index, mesh, {
+      subAsset("mesh", index, mesh, subAssetIdRegistry, {
         primitiveCount: primitives.length,
         materialIndices: materialIndicesForMesh(mesh),
       })
@@ -185,13 +243,13 @@ export function indexGltfJson(
   });
 
   materials.forEach((material, index) => {
-    subAssets.push(subAsset("material", index, material));
+    subAssets.push(subAsset("material", index, material, subAssetIdRegistry));
   });
 
   animations.forEach((animation, index) => {
     const record = asRecord(animation);
     subAssets.push(
-      subAsset("animation", index, animation, {
+      subAsset("animation", index, animation, subAssetIdRegistry, {
         channelCount: asArray(record.channels).length,
         samplerCount: asArray(record.samplers).length,
       })
@@ -201,7 +259,7 @@ export function indexGltfJson(
   cameras.forEach((camera, index) => {
     const record = asRecord(camera);
     subAssets.push(
-      subAsset("camera", index, camera, {
+      subAsset("camera", index, camera, subAssetIdRegistry, {
         camera: index,
         cameraType: asString(record.type),
       })
@@ -211,7 +269,7 @@ export function indexGltfJson(
   skins.forEach((skin, index) => {
     const joints = asNumberArray(asRecord(skin).joints);
     subAssets.push(
-      subAsset("skin", index, skin, {
+      subAsset("skin", index, skin, subAssetIdRegistry, {
         jointCount: joints?.length ?? 0,
       })
     );
@@ -219,7 +277,7 @@ export function indexGltfJson(
 
   textures.forEach((texture, index) => {
     subAssets.push(
-      subAsset("texture", index, texture, {
+      subAsset("texture", index, texture, subAssetIdRegistry, {
         source: asNumber(asRecord(texture).source),
       })
     );
@@ -228,7 +286,7 @@ export function indexGltfJson(
   images.forEach((image, index) => {
     const record = asRecord(image);
     subAssets.push(
-      subAsset("image", index, image, {
+      subAsset("image", index, image, subAssetIdRegistry, {
         uri: asString(record.uri),
         mimeType: asString(record.mimeType),
       })

@@ -135,30 +135,112 @@ function parseSubAssetIndex(
   return Number(raw);
 }
 
+function decodeSubAssetName(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseSubAssetName(
+  sub: string,
+  kind: "node" | "mesh"
+):
+  | { exactName: string; duplicateName?: string; occurrence?: number }
+  | undefined {
+  const prefix = `${kind}/`;
+  if (!sub.startsWith(prefix)) {
+    return undefined;
+  }
+
+  const raw = sub.slice(prefix.length);
+  if (/^\d+$/.test(raw)) {
+    return undefined;
+  }
+
+  const decoded = decodeSubAssetName(raw);
+  const duplicateMatch = /^(.*)-([2-9]\d*)$/.exec(decoded);
+  if (duplicateMatch) {
+    return {
+      exactName: decoded,
+      duplicateName: duplicateMatch[1],
+      occurrence: Number(duplicateMatch[2]),
+    };
+  }
+  return { exactName: decoded };
+}
+
+function collectCandidateNodes(
+  clone: THREE.Object3D,
+  kind: "node" | "mesh"
+): THREE.Object3D[] {
+  const nodes: THREE.Object3D[] = [];
+  clone.traverse((node) => {
+    if (kind === "node") {
+      if (node !== clone) {
+        nodes.push(node);
+      }
+      return;
+    }
+
+    if ((node as THREE.Mesh).isMesh) {
+      nodes.push(node);
+    }
+  });
+  return nodes;
+}
+
+function findSubAssetByName(
+  clone: THREE.Object3D,
+  kind: "node" | "mesh",
+  sub: string
+): THREE.Object3D | undefined {
+  const parsed = parseSubAssetName(sub, kind);
+  if (!parsed) {
+    return undefined;
+  }
+
+  const candidates = collectCandidateNodes(clone, kind);
+  const exactMatch = candidates.find((node) => node.name === parsed.exactName);
+  if (exactMatch || parsed.occurrence === undefined || !parsed.duplicateName) {
+    return exactMatch;
+  }
+
+  let seen = 0;
+  for (const node of candidates) {
+    if (node.name === parsed.duplicateName) {
+      seen++;
+      if (seen === parsed.occurrence) {
+        return node;
+      }
+    }
+  }
+  return undefined;
+}
+
 function findModelSubNode(
   clone: THREE.Object3D,
   sub: string
 ): THREE.Object3D | undefined {
   const nodeIndex = parseSubAssetIndex(sub, "node");
   if (nodeIndex !== undefined) {
-    const nodes: THREE.Object3D[] = [];
-    clone.traverse((node) => {
-      if (node !== clone) {
-        nodes.push(node);
-      }
-    });
-    return nodes[nodeIndex];
+    return collectCandidateNodes(clone, "node")[nodeIndex];
   }
 
   const meshIndex = parseSubAssetIndex(sub, "mesh");
   if (meshIndex !== undefined) {
-    const meshes: THREE.Object3D[] = [];
-    clone.traverse((node) => {
-      if ((node as THREE.Mesh).isMesh) {
-        meshes.push(node);
-      }
-    });
-    return meshes[meshIndex];
+    return collectCandidateNodes(clone, "mesh")[meshIndex];
+  }
+
+  const nodeByStableName = findSubAssetByName(clone, "node", sub);
+  if (nodeByStableName) {
+    return nodeByStableName;
+  }
+
+  const meshByStableName = findSubAssetByName(clone, "mesh", sub);
+  if (meshByStableName) {
+    return meshByStableName;
   }
 
   return clone.getObjectByName(sub);

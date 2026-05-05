@@ -175,26 +175,30 @@ test("indexes GLB sub-assets into the asset manifest", async ({
           },
           subAssets: expect.arrayContaining([
             expect.objectContaining({
-              id: "node/0",
+              id: "node/RobotRoot",
               kind: "node",
+              index: 0,
               label: "RobotRoot",
               mesh: 0,
             }),
             expect.objectContaining({
-              id: "mesh/0",
+              id: "mesh/RobotMesh",
               kind: "mesh",
+              index: 0,
               label: "RobotMesh",
               primitiveCount: 1,
               materialIndices: [0],
             }),
             expect.objectContaining({
-              id: "material/0",
+              id: "material/RobotPaint",
               kind: "material",
+              index: 0,
               label: "RobotPaint",
             }),
             expect.objectContaining({
-              id: "animation/0",
+              id: "animation/Idle",
               kind: "animation",
+              index: 0,
               label: "Idle",
               channelCount: 1,
             }),
@@ -208,8 +212,12 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(robotEntry).toBeVisible();
   await page.getByTestId("asset-contents-toggle-models-robot-glb").click();
 
-  const nodeSubAsset = page.getByTestId("asset-subasset-models-robot-glb-node-0");
-  const meshSubAsset = page.getByTestId("asset-subasset-models-robot-glb-mesh-0");
+  const nodeSubAsset = page.getByTestId(
+    "asset-subasset-models-robot-glb-node-RobotRoot"
+  );
+  const meshSubAsset = page.getByTestId(
+    "asset-subasset-models-robot-glb-mesh-RobotMesh"
+  );
   await expect(nodeSubAsset).toBeVisible();
   await expect(meshSubAsset).toBeVisible();
 
@@ -224,7 +232,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     )
     .toMatchObject({
       uri: "asset:models-robot",
-      sub: "node/0",
+      sub: "node/RobotRoot",
     });
 
   await page.getByTitle("Add entity").click();
@@ -249,6 +257,6 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     )
     .toMatchObject({
       uri: "asset:models-robot",
-      sub: "mesh/0",
+      sub: "mesh/RobotMesh",
     });
 });
