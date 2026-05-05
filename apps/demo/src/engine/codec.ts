@@ -1,1 +1,1 @@
-export * from "@fnayr/data/codec";
+export * from "@fnayr/ecs/codec";

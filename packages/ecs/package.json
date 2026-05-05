@@ -9,10 +9,15 @@
     "./entity": "./src/entity.ts",
     "./storage": "./src/storage.ts",
     "./world": "./src/world.ts",
+    "./world-json": "./src/world-json.ts",
     "./systems": "./src/systems.ts",
     "./commands": "./src/commands.ts",
     "./hierarchy": "./src/hierarchy.ts",
-    "./events": "./src/events.ts"
+    "./events": "./src/events.ts",
+    "./validate": "./src/validate.ts",
+    "./materialize": "./src/materialize.ts",
+    "./codec": "./src/codec.ts",
+    "./data": "./src/data.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

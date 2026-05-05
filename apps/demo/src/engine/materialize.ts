@@ -1,1 +1,1 @@
-export * from "@fnayr/data/materialize";
+export * from "@fnayr/ecs/materialize";

@@ -1,1 +1,1 @@
-export * from "@fnayr/data/validate";
+export * from "@fnayr/ecs/validate";

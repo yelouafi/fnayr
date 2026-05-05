@@ -12,7 +12,6 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@fnayr/data": "workspace:*",
     "@fnayr/ecs": "workspace:*",
     "@fnayr/schema": "workspace:*",
     "@fnayr/shared": "workspace:*",

@@ -1,1 +1,1 @@
-export * from "@fnayr/data/world";
+export * from "@fnayr/ecs/world-json";
