@@ -8,6 +8,7 @@ import type { GizmoManager } from "./GizmoManager";
 import type { EditorCameraControls } from "./EditorCameraControls";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
+import type { AssetManifestStore } from "./AssetManifestStore";
 
 type Registry = typeof renderingRegistry;
 
@@ -20,6 +21,7 @@ export type EditorContextValue = {
   controls: EditorCameraControls;
   projectFolder: ProjectFolder;
   thumbnailCache: ThumbnailCache;
+  assetManifestStore: AssetManifestStore;
 };
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

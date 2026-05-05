@@ -554,6 +554,31 @@ describe("asset manifest", () => {
     ).toBe(1);
   });
 
+  it("records resolver validation failures as asset load errors", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+        },
+      ],
+    });
+    const assetManager = new AssetManager();
+    const textureLoader = deferredLoader();
+    assetManager.registerLoader("texture", textureLoader.loader);
+    assetManager.uriResolver = createManifestUriResolver(manifest);
+
+    const entry = assetManager.request("texture", "asset:mat");
+    await flush();
+
+    expect(entry.status).toBe("error");
+    expect(entry.error?.message).toBe(
+      'Asset manifest id "mat" is type "material", not "texture"'
+    );
+    expect(textureLoader.loader.load).not.toHaveBeenCalled();
+  });
+
   it("can warm stable manifest URIs so runtime stable refs find the same cache", async () => {
     const { manifest } = parseAssetManifest({
       assets: [

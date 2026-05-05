@@ -37,6 +37,7 @@ import { EditorCameraControls } from "./EditorCameraControls";
 import { ProjectFolder } from "./ProjectFolder";
 import { AssetUriResolver } from "./AssetUriResolver";
 import { ThumbnailCache } from "./ThumbnailCache";
+import { AssetManifestStore } from "./AssetManifestStore";
 
 type Registry = typeof renderingRegistry;
 
@@ -54,6 +55,7 @@ export type EditorSession = {
   projectFolder: ProjectFolder;
   resolver: AssetUriResolver;
   thumbnailCache: ThumbnailCache;
+  assetManifestStore: AssetManifestStore;
   dispose: () => void;
 };
 
@@ -134,7 +136,11 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   assetManager.registerLoader("glb", new GltfAssetLoader());
   assetManager.registerLoader("material", new MaterialAssetLoader());
   assetManager.registerLoader("texture", new TextureAssetLoader());
-  assetManager.uriResolver = async (uri) => resolver.resolve(uri);
+  const assetManifestStore = new AssetManifestStore(
+    projectFolder,
+    assetManager,
+    resolver
+  );
   const slots: Map<string, SlotEntry> = new Map();
 
   const gizmo = new GizmoManager(world, binding, store, camera, canvas);
@@ -274,6 +280,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     controls.dispose();
     gizmo.dispose();
     store.dispose();
+    assetManifestStore.dispose();
     resolver.dispose();
     assetManager.dispose();
     binding.dispose();
@@ -281,10 +288,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   }
 
   // Expose for devtools inspection
-  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache };
+  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore };
 
   // Restore project folder from IndexedDB (fire and forget)
-  projectFolder.restore();
+  void projectFolder.restore();
 
-  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, dispose };
+  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, assetManifestStore, dispose };
 }

@@ -36,3 +36,12 @@ export function useThumbnailCache() {
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);
   return thumbnailCache;
 }
+
+export function useAssetManifestStore() {
+  const { assetManifestStore } = useEditor();
+  useSyncExternalStore(
+    assetManifestStore.subscribe,
+    assetManifestStore.getSnapshot
+  );
+  return assetManifestStore;
+}

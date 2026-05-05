@@ -78,6 +78,7 @@ export function EditorApp() {
     controls: session.controls,
     projectFolder: session.projectFolder,
     thumbnailCache: session.thumbnailCache,
+    assetManifestStore: session.assetManifestStore,
   };
 
   return (

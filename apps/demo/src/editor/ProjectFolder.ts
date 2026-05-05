@@ -55,6 +55,29 @@ export class ProjectFolder {
     this._notify();
   }
 
+  async writeFile(
+    relativePath: string,
+    data: BodyInit,
+    mime = "application/octet-stream"
+  ): Promise<void> {
+    if (!this._connected) throw new Error("Not connected to server");
+    const res = await fetch(`/api/assets/file/${relativePath}`, {
+      method: "PUT",
+      headers: { "Content-Type": mime },
+      body: data,
+    });
+    if (!res.ok) throw new Error(`Failed to write file: ${relativePath}`);
+    this._notify();
+  }
+
+  async writeTextFile(
+    relativePath: string,
+    text: string,
+    mime = "text/plain"
+  ): Promise<void> {
+    await this.writeFile(relativePath, text, mime);
+  }
+
   createObjectURL(relativePath: string): string {
     return `/api/assets/file/${relativePath}`;
   }

@@ -152,6 +152,21 @@ describe("Assets", () => {
     expect(text).toBe(content);
   });
 
+  it("PUT /api/assets/file/* writes a file at the requested path", async () => {
+    const res = await app.request("/api/assets/file/assets/asset-manifest.json", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: 1, assets: [] }),
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.path).toBe("assets/asset-manifest.json");
+
+    const getRes = await app.request("/api/assets/file/assets/asset-manifest.json");
+    expect(getRes.status).toBe(200);
+    expect(await getRes.json()).toEqual({ version: 1, assets: [] });
+  });
+
   it("GET /api/assets/file/* returns 404 for missing", async () => {
     const res = await app.request("/api/assets/file/nope.png");
     expect(res.status).toBe(404);

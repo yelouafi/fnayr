@@ -24,6 +24,17 @@ assets.get("/file/*", async (c) => {
   });
 });
 
+assets.put("/file/*", async (c) => {
+  const storage = c.get("storage");
+  const path = c.req.path.replace(/^\/api\/assets\/file\//, "");
+  if (!path) return c.json({ error: "Path required" }, 400);
+
+  const mime = c.req.header("Content-Type") || "application/octet-stream";
+  const data = Buffer.from(await c.req.arrayBuffer());
+  const meta = await storage.write(path, data, mime);
+  return c.json(meta, 200);
+});
+
 assets.post("/upload", async (c) => {
   const storage = c.get("storage");
   const formData = await c.req.formData();

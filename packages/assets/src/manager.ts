@@ -77,7 +77,6 @@ export class AssetManager {
 
     const loadPromise = this.uriResolver
       ? Promise.resolve(this.uriResolver(uri, { type, options }))
-          .catch(() => uri)
           .then((loadUri) => loader.load(loadUri, options))
       : loader.load(uri, options);
 
