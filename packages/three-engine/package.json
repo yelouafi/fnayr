@@ -5,7 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./asset-handlers": "./src/asset-handlers.ts",
     "./components": "./src/components.ts",
+    "./loaders": "./src/loaders/index.ts",
     "./runtime": "./src/runtime.ts",
     "./systems": "./src/systems.ts"
   },
@@ -16,6 +18,7 @@
     "test:run": "vitest run"
   },
   "dependencies": {
+    "@fnayr/assets": "workspace:*",
     "@fnayr/ecs": "workspace:*",
     "three": "^0.182.0"
   },

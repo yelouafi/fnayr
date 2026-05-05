@@ -140,6 +140,9 @@ importers:
 
   packages/three-engine:
     dependencies:
+      '@fnayr/assets':
+        specifier: workspace:*
+        version: link:../assets
       '@fnayr/ecs':
         specifier: workspace:*
         version: link:../ecs

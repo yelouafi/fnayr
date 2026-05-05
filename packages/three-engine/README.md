@@ -11,7 +11,7 @@ Three.js objects are runtime projections.
 
 You author serializable components like `Transform3D`, `MeshRenderer`, and `ModelRenderer`. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, transform sync, hierarchy sync, glTF instantiation helpers, and cleanup. Asset manifests, TSL material graphs, physics, cameras, and lights come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, cameras, and lights come later.
 
 ## Install
 
@@ -19,8 +19,11 @@ Inside this monorepo, use it as a workspace package:
 
 ```ts
 import {
+  GltfAssetLoader,
   RenderRuntime,
   createRenderSyncSystem,
+  createModelHandler,
+  createTextureHandler,
   createTransformSyncSystem,
   threeEngineRegistry,
 } from "@fnayr/three-engine";
@@ -170,7 +173,7 @@ When an entity is destroyed, `RenderRuntime` removes and disposes its tracked `T
 
 When a `MeshRenderer` is removed, the primitive render system deletes the matching object.
 
-When a `ModelRenderer` is added, the render sync system creates a placeholder `THREE.Group`. When the referenced GLB is ready, a host asset pipeline can replace that placeholder with a cloned glTF scene by calling `instantiateGltfModel`.
+When a `ModelRenderer` is added, the render sync system creates a placeholder `THREE.Group`. When the referenced GLB is ready, the package asset handler can replace that placeholder with a cloned glTF scene.
 
 When a mesh geometry changes, the old geometry is disposed before the new one is attached.
 
@@ -209,22 +212,44 @@ On the next frame:
 
 ## GLB Assets
 
-`ModelRenderer` deliberately stores only serializable asset data. The package does not fetch files by itself; the host app owns loading, caching, retries, and URI resolution.
+`ModelRenderer` deliberately stores only serializable asset data. The package includes a Three-specific `GltfAssetLoader` and `createModelHandler`, but the host app still owns the `@fnayr/assets` manager, cache lifetime, retries, and URI resolution.
 
-When a GLB asset is ready, project it into the runtime:
+Register the loader and handler with the generic asset pipeline:
 
 ```ts
-import { instantiateGltfModel } from "@fnayr/three-engine";
+import {
+  AssetManager,
+  AssetResolver,
+  createAssetResolveSystem,
+} from "@fnayr/assets";
+import {
+  GltfAssetLoader,
+  createModelHandler,
+} from "@fnayr/three-engine";
 
-instantiateGltfModel(gltfAsset, {
-  entity,
-  world,
-  runtime,
-  sub: slot.sub,
-});
+const assets = new AssetManager();
+assets.registerLoader("glb", new GltfAssetLoader());
+
+const resolver = new AssetResolver();
+resolver.register(createModelHandler());
+
+const assetResolve = createAssetResolveSystem(assets, runtime, slots, resolver);
 ```
 
-The helper clones the glTF scene, applies optional sub-object visibility, applies `Transform3D` if present, and stores the clone in `RenderRuntime`.
+Under the hood, the handler calls `instantiateGltfModel`. The helper clones the glTF scene, applies optional sub-object visibility, applies `Transform3D` if present, and stores the clone in `RenderRuntime`.
+
+## Texture Assets
+
+`MeshRenderer.material.baseColorTexture` is also serializable ECS data. Use `TextureAssetLoader` to load the runtime `THREE.Texture`, and `createTextureHandler` to clone it onto the mesh material when the asset is ready:
+
+```ts
+import { TextureAssetLoader, createTextureHandler } from "@fnayr/three-engine";
+
+assets.registerLoader("texture", new TextureAssetLoader());
+resolver.register(createTextureHandler());
+```
+
+The texture handler updates only runtime material state. The authored material color, roughness, metalness, and texture ref remain ordinary ECS data.
 
 ## Hierarchy
 
@@ -274,7 +299,7 @@ Prefer authoring `MeshRenderer` directly once the migration has landed.
 
 This package does not yet own:
 
-- GLB file loading, caching, or asset manifests
+- asset manifests, URI resolution, retry policy, or editor import workflows
 - TSL / NodeMaterial graph compilation
 - full material asset graphs beyond `baseColorTexture`
 - WebGPU renderer setup
