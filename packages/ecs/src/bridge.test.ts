@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { s } from "../schema";
+import { s } from "./schema";
 import { worldFromJson, worldToJson } from "./bridge";
 import { EcsWorld } from "./world";
 

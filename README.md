@@ -133,14 +133,15 @@ Once you have a registry, the runtime API (under the `ecs` namespace) lets you c
 ### Creating a World
 
 ```ts
-import { createWorld, Scheduler, s } from "@fnayr/ecs";
+import * as ecs from "@fnayr/ecs";
+import { s } from "@fnayr/ecs";
 
 const registry = {
   Position: s.object({ x: s.number(), y: s.number() }),
   Velocity: s.object({ x: s.number(), y: s.number() }),
 };
 
-const world = createWorld(registry);
+const world = ecs.createWorld(registry);
 
 const entity = world.createEntity();
 world.setComponent(entity, "Position", { x: 0, y: 0 });
@@ -152,7 +153,7 @@ world.setComponent(entity, "Velocity", { x: 2, y: 1 });
 Systems are just functions. The scheduler calls them every frame with the world and a delta time:
 
 ```ts
-const scheduler = new Scheduler(world);
+const scheduler = new ecs.Scheduler(world);
 
 scheduler.addSystem((world, dt) => {
   for (const { entity, components } of world.query(["Position", "Velocity"])) {

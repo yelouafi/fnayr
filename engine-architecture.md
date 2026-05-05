@@ -239,7 +239,7 @@ The `CommandBuffer` implements the `Commands` interface for deferred mutation:
 
 ### Bridge (`bridge.ts`)
 
-`worldFromJson` and `worldToJson` bridge between the data-level world representation (`world.ts`) and the runtime ECS world:
+`worldFromJson` and `worldToJson` bridge between the data-level world representation (`world-json.ts`) and the runtime ECS world:
 
 - `worldFromJson` parses JSON, creates an `EcsWorld`, reserves entity IDs, and hydrates components.
 - Unknown components are stored in a `WeakMap` side-channel, cleaned up via destroy listeners.

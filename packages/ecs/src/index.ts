@@ -3,6 +3,7 @@ export * from "./types";
 export * from "./entity";
 export * from "./storage";
 export * from "./world";
+export * from "./bridge";
 export * from "./systems";
 export * from "./commands";
 export * from "./hierarchy";

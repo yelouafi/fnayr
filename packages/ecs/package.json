@@ -9,6 +9,7 @@
     "./entity": "./src/entity.ts",
     "./storage": "./src/storage.ts",
     "./world": "./src/world.ts",
+    "./bridge": "./src/bridge.ts",
     "./world-json": "./src/world-json.ts",
     "./schema": "./src/schema.ts",
     "./systems": "./src/systems.ts",

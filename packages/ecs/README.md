@@ -1,11 +1,42 @@
 # @fnayr/ecs
 
-## Parsing & Serializing Worlds
+A lightweight, schema-driven **Entity Component System** (ECS) engine for TypeScript. Define your components with schemas, build worlds from JSON, and run game logic with systems, queries, events, and hierarchy — all fully typed.
 
-Got a JSON file describing a world? Parse it into a validated structure, then serialize it back whenever you need to save:
+This package contains the core ECS runtime, schema builders/defaults, validation, materialization, world JSON serialization, and runtime/JSON bridge helpers.
+
+## Table of Contents
+
+- [Schemas — Define Your Data](#schemas--define-your-data)
+  - [Building a Registry](#building-a-registry)
+  - [Parsing & Serializing Worlds](#parsing--serializing-worlds)
+  - [Common Patterns](#common-patterns)
+- [Runtime — Bring It to Life](#runtime--bring-it-to-life)
+  - [Creating a World](#creating-a-world)
+  - [Systems & the Scheduler](#systems--the-scheduler)
+  - [Tags](#tags)
+  - [In-Place Mutation](#in-place-mutation)
+  - [Change Tracking](#change-tracking)
+  - [Cached Queries](#cached-queries)
+  - [System Phases](#system-phases)
+  - [Command Buffer](#command-buffer)
+  - [Resources](#resources)
+  - [Events](#events)
+  - [Entity Hierarchy](#entity-hierarchy)
+  - [Batch Spawning](#batch-spawning)
+  - [Debug Stats](#debug-stats)
+  - [Runtime/JSON Bridge](#runtimejson-bridge)
+
+---
+
+## Schemas — Define Your Data
+
+Before you can create worlds and entities, you describe what your components look like. The schema system gives you validation, defaults, and JSON round-tripping for free.
+
+### Building a Registry
+
+A registry is just an object mapping component names to schemas. Use the `s` helper:
 
 ```ts
-import { parseWorld, serializeWorld } from "@fnayr/ecs";
 import { s } from "@fnayr/ecs";
 
 const registry = {
@@ -16,8 +47,18 @@ const registry = {
   Name: s.object({
     label: s.string(),
   }),
-  Visible: s.tag(),
+  Visible: s.tag(), // marker component, no data
 };
+```
+
+Available types: `s.number()`, `s.string()`, `s.boolean()`, `s.tuple()`, `s.object()`, and `s.tag()`.
+
+### Parsing & Serializing Worlds
+
+Got a JSON file describing a world? Parse it into a validated structure, then serialize it back whenever you need to save:
+
+```ts
+import { parseWorld, serializeWorld } from "@fnayr/ecs";
 
 const worldJson = {
   version: 1,
@@ -57,6 +98,8 @@ const serialized = serializeWorld(registry, parsed.world, {
 | Keep modded/unknown components intact | `parseWorld(registry, json, { allowUnknownComponents: true })` |
 | Allow freeform JSON inside an object | `s.object({}, { allowUnknown: true })` |
 | Serialize strictly without losing data | `serializeWorld(registry, world, { stripUnknownComponents: false })` |
+
+---
 
 ## Runtime — Bring It to Life
 
@@ -275,4 +318,20 @@ world.entityCount;                // alive entities
 world.componentCount("Position"); // how many have Position
 world.stats();                    // full breakdown
 world.clear();                    // wipe everything and start over
+```
+
+### Runtime/JSON Bridge
+
+Save and load worlds as JSON:
+
+```ts
+// Load from JSON
+const { world: runtimeWorld, issues } = ecs.worldFromJson(registry, worldJson, {
+  allowUnknownComponents: true,
+});
+
+// Save to JSON
+const serialized = ecs.worldToJson(registry, runtimeWorld, {
+  stripUnknownComponents: false,
+});
 ```
