@@ -11,7 +11,7 @@ Three.js objects are runtime projections.
 
 You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, cameras, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, serializable material refs, camera sync, renderer settings, render-surface helpers with WebGL/WebGPU backend selection, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, and physics come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional texture refs, serializable material refs, camera sync, renderer settings, render-surface helpers with WebGL/WebGPU backend selection, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, and physics come later.
 
 ## Install
 
@@ -175,6 +175,10 @@ MeshRenderer {
         roughness,
         metalness,
         baseColorTexture?: { kind: "asset", type: "texture", uri },
+        normalTexture?: { kind: "asset", type: "texture", uri },
+        roughnessTexture?: { kind: "asset", type: "texture", uri },
+        metalnessTexture?: { kind: "asset", type: "texture", uri },
+        emissiveTexture?: { kind: "asset", type: "texture", uri },
       }
     | {
         kind: "material",
@@ -312,7 +316,7 @@ On the next frame:
 - `createCameraSyncSystem` creates and updates Three.js camera objects.
 - `createLightSyncSystem` creates and updates Three.js light objects.
 - `createBackgroundSyncSystem` applies scene background color, intensity, and blurriness.
-- A host asset pipeline can resolve `baseColorTexture` and assign the runtime `THREE.Texture`.
+- A host asset pipeline can resolve material texture refs and assign runtime `THREE.Texture` maps.
 
 ## Cameras And Surfaces
 
@@ -425,7 +429,7 @@ Under the hood, the handler calls `instantiateGltfModel`. The helper clones the 
 
 ## Texture Assets
 
-`MeshRenderer.material.baseColorTexture` is also serializable ECS data. Use `TextureAssetLoader` to load the runtime `THREE.Texture`, and `createTextureHandler` to clone it onto the mesh material when the asset is ready:
+`MeshRenderer.material` texture refs are also serializable ECS data. Use `TextureAssetLoader` to load the runtime `THREE.Texture`, and `createTextureHandler` to clone it onto the matching mesh material map when the asset is ready:
 
 ```ts
 import { TextureAssetLoader, createTextureHandler } from "@fnayr/three-engine";
@@ -434,7 +438,17 @@ assets.registerLoader("texture", new TextureAssetLoader());
 resolver.register(createTextureHandler());
 ```
 
-The texture handler updates only runtime material state. The authored material color, roughness, metalness, and texture ref remain ordinary ECS data.
+The texture handler currently maps:
+
+```txt
+baseColorTexture -> material.map
+normalTexture    -> material.normalMap
+roughnessTexture -> material.roughnessMap
+metalnessTexture -> material.metalnessMap
+emissiveTexture  -> material.emissiveMap
+```
+
+The texture handler updates only runtime material state. The authored material color, roughness, metalness, and texture refs remain ordinary ECS data.
 
 ## Material Refs
 
@@ -453,7 +467,7 @@ world.setComponent(cube, "MeshRenderer", {
 });
 ```
 
-Material refs are intentionally separate from texture `assetRef` fields for now. The generic asset request system still owns `baseColorTexture`, while the primitive render system can resolve material refs through a host-provided resolver:
+Material refs are intentionally separate from texture `assetRef` fields for now. The generic asset request system owns material texture channels, while the primitive render system can resolve material refs through a host-provided resolver:
 
 ```ts
 const renderSync = createPrimitiveRenderSystem(runtime, {

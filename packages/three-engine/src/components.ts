@@ -119,6 +119,10 @@ export const StandardMaterial = defineSchema(
     roughness: s.number({ finite: true, min: 0, max: 1, default: 0.5 }),
     metalness: s.number({ finite: true, min: 0, max: 1, default: 0 }),
     baseColorTexture: s.optional(TextureAssetRef),
+    normalTexture: s.optional(TextureAssetRef),
+    roughnessTexture: s.optional(TextureAssetRef),
+    metalnessTexture: s.optional(TextureAssetRef),
+    emissiveTexture: s.optional(TextureAssetRef),
   })
 );
 

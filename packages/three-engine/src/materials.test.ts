@@ -59,12 +59,22 @@ describe("three-engine material helpers", () => {
   });
 
   it("clones default material data before exposing mutable fallback values", () => {
-    const cloned = cloneStandardMaterialData(defaultStandardMaterial);
+    const source = {
+      ...defaultStandardMaterial,
+      normalTexture: {
+        kind: "asset" as const,
+        type: "texture" as const,
+        uri: "normal.png",
+      },
+    };
+    const cloned = cloneStandardMaterialData(source);
 
     const mutableColor = cloned.color as unknown as number[];
     mutableColor[0] = 0;
+    cloned.normalTexture!.uri = "changed.png";
 
     expect(defaultStandardMaterial.color[0]).toBe(0.8);
+    expect(source.normalTexture.uri).toBe("normal.png");
   });
 
   it("creates and applies resolved material refs as MeshStandardMaterial", () => {
@@ -101,10 +111,12 @@ describe("three-engine material helpers", () => {
     expect(material.metalness).toBe(0.9);
   });
 
-  it("clears stale base-color maps when inline data no longer references one", () => {
+  it("clears stale texture maps when inline data no longer references them", () => {
     const material = new THREE.MeshStandardMaterial();
     material.map = new THREE.Texture();
-    const dispose = vi.spyOn(material.map, "dispose");
+    material.normalMap = new THREE.Texture();
+    const baseDispose = vi.spyOn(material.map, "dispose");
+    const normalDispose = vi.spyOn(material.normalMap, "dispose");
 
     applyStandardMaterial(material, {
       kind: "standard",
@@ -113,7 +125,9 @@ describe("three-engine material helpers", () => {
       metalness: 0,
     });
 
-    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(baseDispose).toHaveBeenCalledTimes(1);
+    expect(normalDispose).toHaveBeenCalledTimes(1);
     expect(material.map).toBeNull();
+    expect(material.normalMap).toBeNull();
   });
 });

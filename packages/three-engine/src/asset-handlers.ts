@@ -3,7 +3,12 @@ import type { ComponentRegistry } from "@fnayr/ecs";
 import type { AssetTypeHandler } from "@fnayr/assets";
 import type { MeshRendererData } from "./components";
 import type { RenderRuntime } from "./runtime";
-import { isStandardMaterialData } from "./materials";
+import {
+  clearStandardMaterialTexture,
+  getStandardMaterialTextureSlot,
+  isStandardMaterialData,
+  standardMaterialTextureSlots,
+} from "./materials";
 import {
   instantiateGltfModel,
   type GltfAsset,
@@ -42,17 +47,44 @@ function syncMaterialFields(
   }
   material.roughness = materialData.roughness;
   material.metalness = materialData.metalness;
-  if (!materialData.baseColorTexture) {
-    clearBaseColorTexture(material);
+  for (const { dataKey, materialKey } of Object.values(
+    standardMaterialTextureSlots
+  )) {
+    if (!materialData[dataKey]) {
+      clearStandardMaterialTexture(material, materialKey);
+    }
   }
 }
 
-function clearBaseColorTexture(material: THREE.MeshStandardMaterial): void {
-  if (!material.map) {
+function clearTextureSlot(
+  material: THREE.MeshStandardMaterial,
+  pathKey: string | undefined
+): void {
+  if (!pathKey) {
+    for (const { materialKey } of Object.values(standardMaterialTextureSlots)) {
+      clearStandardMaterialTexture(material, materialKey);
+    }
     return;
   }
-  material.map.dispose();
-  material.map = null;
+
+  const slot = getStandardMaterialTextureSlot(pathKey);
+  if (slot) {
+    clearStandardMaterialTexture(material, slot.materialKey);
+  }
+}
+
+function applyTextureSlot(
+  material: THREE.MeshStandardMaterial,
+  pathKey: string,
+  asset: TextureAsset
+): void {
+  const slot = getStandardMaterialTextureSlot(pathKey);
+  if (!slot) {
+    return;
+  }
+
+  clearStandardMaterialTexture(material, slot.materialKey);
+  material[slot.materialKey] = asset.texture.clone();
   material.needsUpdate = true;
 }
 
@@ -80,18 +112,16 @@ export function createTextureHandler<
 >(): AssetTypeHandler<R, RenderRuntime<R>> {
   return {
     componentType: "MeshRenderer",
-    onReady: (entity, asset, _slot, _world, runtime) => {
+    onReady: (entity, asset, slot, _world, runtime) => {
       const material = getStandardMaterial(entity, runtime);
       if (material) {
-        clearBaseColorTexture(material);
-        material.map = (asset as TextureAsset).texture.clone();
-        material.needsUpdate = true;
+        applyTextureSlot(material, slot.pathKey, asset as TextureAsset);
       }
     },
-    onClear: (entity, _world, runtime) => {
+    onClear: (entity, _world, runtime, slot) => {
       const material = getStandardMaterial(entity, runtime);
       if (material) {
-        clearBaseColorTexture(material);
+        clearTextureSlot(material, slot?.pathKey);
       }
     },
     onAdded: (entity, world, runtime) => {
@@ -115,7 +145,7 @@ export function createTextureHandler<
     onRemoved: (entity, _world, runtime) => {
       const material = getStandardMaterial(entity, runtime);
       if (material) {
-        clearBaseColorTexture(material);
+        clearTextureSlot(material, undefined);
       }
     },
   };

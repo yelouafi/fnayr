@@ -261,6 +261,8 @@ async function tick() {
 const modelSlotKey = (entity: number) => `${entity}:ModelRenderer:asset`;
 const meshTextureSlotKey = (entity: number) =>
   `${entity}:MeshRenderer:material.baseColorTexture`;
+const meshMaterialTextureSlotKey = (entity: number, textureName: string) =>
+  `${entity}:MeshRenderer:material.${textureName}`;
 
 /* ------------------------------------------------------------------ */
 /*  Tests                                                              */
@@ -753,6 +755,59 @@ describe("Asset sync", () => {
     expect(material.map).toBeInstanceOf(THREE.Texture);
     expect(material.map).not.toBe(textureAsset.texture);
     expect(material.map?.name).toBe("diffuse");
+  });
+
+  it("MeshRenderer multiple texture refs request and update independent material slots", async () => {
+    const { world, binding, slots, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      const renderer = meshRendererWithTexture("base.png") as any;
+      renderer.material.normalTexture = {
+        kind: "asset",
+        type: "texture",
+        uri: "normal-a.png",
+      };
+      world.setComponent(entity, "MeshRenderer" as any, renderer);
+    });
+
+    const baseSlot = meshTextureSlotKey(entity);
+    const normalSlot = meshMaterialTextureSlotKey(entity, "normalTexture");
+    expect(slots.get(baseSlot)?.uri).toBe("base.png");
+    expect(slots.get(normalSlot)?.uri).toBe("normal-a.png");
+
+    textureMock.resolve("base.png", createMockTexture("base"));
+    textureMock.resolve("normal-a.png", createMockTexture("normal-a"));
+    await tick();
+    frame();
+
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const baseMap = material.map!;
+    expect(baseMap.name).toBe("base");
+    expect(material.normalMap?.name).toBe("normal-a");
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material.normalTexture = {
+        kind: "asset",
+        type: "texture",
+        uri: "normal-b.png",
+      };
+    });
+
+    expect(slots.get(baseSlot)?.status).toBe("active");
+    expect(slots.get(normalSlot)?.status).toBe("pending");
+    expect(material.map).toBe(baseMap);
+    expect(material.normalMap).toBeNull();
+
+    textureMock.resolve("normal-b.png", createMockTexture("normal-b"));
+    await tick();
+    frame();
+
+    expect(material.map).toBe(baseMap);
+    expect(material.normalMap?.name).toBe("normal-b");
   });
 
   it("MeshRenderer baseColorTexture URI changes clear the old map while the new texture is pending", async () => {

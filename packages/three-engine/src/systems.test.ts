@@ -56,6 +56,10 @@ describe("three-engine primitive rendering", () => {
       MeshRenderer.properties.material.variants.standard.properties
         .baseColorTexture.inner.meta?.kind
     ).toBe("assetRef");
+    expect(
+      MeshRenderer.properties.material.variants.standard.properties.normalTexture
+        .inner.meta?.kind
+    ).toBe("assetRef");
   });
 
   it("creates a Three mesh from MeshRenderer data", () => {

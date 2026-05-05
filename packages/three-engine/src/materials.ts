@@ -24,19 +24,54 @@ export const defaultStandardMaterial: StandardMaterialData = {
   metalness: 0,
 };
 
+export const standardMaterialTextureSlots = {
+  "material.baseColorTexture": {
+    dataKey: "baseColorTexture",
+    materialKey: "map",
+  },
+  "material.normalTexture": {
+    dataKey: "normalTexture",
+    materialKey: "normalMap",
+  },
+  "material.roughnessTexture": {
+    dataKey: "roughnessTexture",
+    materialKey: "roughnessMap",
+  },
+  "material.metalnessTexture": {
+    dataKey: "metalnessTexture",
+    materialKey: "metalnessMap",
+  },
+  "material.emissiveTexture": {
+    dataKey: "emissiveTexture",
+    materialKey: "emissiveMap",
+  },
+} as const;
+
+export type StandardMaterialTexturePath =
+  keyof typeof standardMaterialTextureSlots;
+
+export type StandardMaterialTextureMaterialKey =
+  (typeof standardMaterialTextureSlots)[StandardMaterialTexturePath]["materialKey"];
+
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 export function cloneStandardMaterialData(
   material: StandardMaterialData = defaultStandardMaterial
 ): StandardMaterialData {
-  return {
+  const clone: StandardMaterialData = {
     ...material,
     color: [...material.color],
-    ...(material.baseColorTexture
-      ? { baseColorTexture: { ...material.baseColorTexture } }
-      : {}),
   };
+
+  for (const { dataKey } of Object.values(standardMaterialTextureSlots)) {
+    const texture = material[dataKey];
+    if (texture) {
+      (clone as Record<string, unknown>)[dataKey] = { ...texture };
+    }
+  }
+
+  return clone;
 }
 
 export function isStandardMaterialData(
@@ -103,12 +138,22 @@ export function createStandardMaterial(
   });
 }
 
-function clearBaseColorMap(target: THREE.MeshStandardMaterial): void {
-  if (!target.map) {
+export function getStandardMaterialTextureSlot(
+  pathKey: string
+): (typeof standardMaterialTextureSlots)[StandardMaterialTexturePath] | undefined {
+  return standardMaterialTextureSlots[pathKey as StandardMaterialTexturePath];
+}
+
+export function clearStandardMaterialTexture(
+  target: THREE.MeshStandardMaterial,
+  materialKey: StandardMaterialTextureMaterialKey
+): void {
+  const texture = target[materialKey];
+  if (!texture) {
     return;
   }
-  target.map.dispose();
-  target.map = null;
+  texture.dispose();
+  target[materialKey] = null;
   target.needsUpdate = true;
 }
 
@@ -134,8 +179,12 @@ export function applyStandardMaterial(
   }
   target.roughness = material.roughness;
   target.metalness = material.metalness;
-  if (!material.baseColorTexture) {
-    clearBaseColorMap(target);
+  for (const { dataKey, materialKey } of Object.values(
+    standardMaterialTextureSlots
+  )) {
+    if (!material[dataKey]) {
+      clearStandardMaterialTexture(target, materialKey);
+    }
   }
   return target;
 }

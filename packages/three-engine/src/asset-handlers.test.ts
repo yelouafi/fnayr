@@ -4,7 +4,11 @@ import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import type { SlotEntry } from "@fnayr/assets";
 import { createModelHandler, createTextureHandler } from "./asset-handlers";
 import type { TextureAsset } from "./loaders";
-import { threeEngineRegistry } from "./components";
+import {
+  threeEngineRegistry,
+  type StandardMaterialData,
+  type TextureAssetRefData,
+} from "./components";
 import { RenderRuntime } from "./runtime";
 import { createPrimitiveRenderSystem } from "./systems";
 
@@ -23,26 +27,36 @@ function createSlot(overrides: Partial<SlotEntry> = {}): SlotEntry {
   };
 }
 
-function createRenderedMesh() {
+function textureRef(uri: string): TextureAssetRefData {
+  return { kind: "asset", type: "texture", uri };
+}
+
+function textureAsset(name: string): TextureAsset {
+  const texture = new THREE.Texture();
+  texture.name = name;
+  return { texture };
+}
+
+function createRenderedMesh(
+  materialOverrides: Partial<StandardMaterialData> = {}
+) {
   const world = createWorld(threeEngineRegistry);
   const runtime = new RenderRuntime(world);
   const renderSync = createPrimitiveRenderSystem(runtime);
   const entity = world.createEntity();
+  const materialData = {
+    kind: "standard",
+    color: [1, 1, 1, 1],
+    roughness: 0.5,
+    metalness: 0,
+    baseColorTexture: textureRef("base-color.png"),
+    ...materialOverrides,
+  } satisfies StandardMaterialData;
 
   world.beginFrame();
   world.setComponent(entity, "MeshRenderer", {
     geometry: { kind: "plane", width: 1, height: 1 },
-    material: {
-      kind: "standard",
-      color: [1, 1, 1, 1],
-      roughness: 0.5,
-      metalness: 0,
-      baseColorTexture: {
-        kind: "asset",
-        type: "texture",
-        uri: "base-color.png",
-      },
-    },
+    material: materialData,
     castShadow: false,
     receiveShadow: false,
   });
@@ -108,19 +122,18 @@ describe("three-engine asset handlers", () => {
   it("applies and clears texture assets on standard materials", () => {
     const { world, runtime, entity, material } = createRenderedMesh();
     const handler = createTextureHandler<typeof threeEngineRegistry>();
-    const texture = new THREE.Texture();
-    texture.name = "base-color";
+    const asset = textureAsset("base-color");
 
     handler.onReady(
       entity,
-      { texture } satisfies TextureAsset,
+      asset,
       createSlot({ uri: "base-color.png" }),
       world,
       runtime,
     );
 
     expect(material.map).toBeInstanceOf(THREE.Texture);
-    expect(material.map).not.toBe(texture);
+    expect(material.map).not.toBe(asset.texture);
     expect(material.map?.name).toBe("base-color");
 
     const appliedTexture = material.map!;
@@ -148,5 +161,175 @@ describe("three-engine asset handlers", () => {
 
     expect(dispose).toHaveBeenCalledTimes(1);
     expect(material.map).toBeNull();
+  });
+
+  it("routes texture slots to their matching standard material maps", () => {
+    const { world, runtime, entity, material } = createRenderedMesh({
+      normalTexture: textureRef("normal.png"),
+      roughnessTexture: textureRef("roughness.png"),
+      metalnessTexture: textureRef("metalness.png"),
+      emissiveTexture: textureRef("emissive.png"),
+    });
+    const handler = createTextureHandler<typeof threeEngineRegistry>();
+
+    handler.onReady(
+      entity,
+      textureAsset("base"),
+      createSlot({ pathKey: "material.baseColorTexture", uri: "base.png" }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("normal"),
+      createSlot({
+        path: ["material", "normalTexture"],
+        pathKey: "material.normalTexture",
+        uri: "normal.png",
+      }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("roughness"),
+      createSlot({
+        path: ["material", "roughnessTexture"],
+        pathKey: "material.roughnessTexture",
+        uri: "roughness.png",
+      }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("metalness"),
+      createSlot({
+        path: ["material", "metalnessTexture"],
+        pathKey: "material.metalnessTexture",
+        uri: "metalness.png",
+      }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("emissive"),
+      createSlot({
+        path: ["material", "emissiveTexture"],
+        pathKey: "material.emissiveTexture",
+        uri: "emissive.png",
+      }),
+      world,
+      runtime,
+    );
+
+    expect(material.map?.name).toBe("base");
+    expect(material.normalMap?.name).toBe("normal");
+    expect(material.roughnessMap?.name).toBe("roughness");
+    expect(material.metalnessMap?.name).toBe("metalness");
+    expect(material.emissiveMap?.name).toBe("emissive");
+  });
+
+  it("clears and replaces only the texture channel named by the slot", () => {
+    const { world, runtime, entity, material } = createRenderedMesh({
+      normalTexture: textureRef("normal.png"),
+    });
+    const handler = createTextureHandler<typeof threeEngineRegistry>();
+
+    handler.onReady(
+      entity,
+      textureAsset("base-a"),
+      createSlot({ pathKey: "material.baseColorTexture", uri: "base-a.png" }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("normal"),
+      createSlot({
+        path: ["material", "normalTexture"],
+        pathKey: "material.normalTexture",
+        uri: "normal.png",
+      }),
+      world,
+      runtime,
+    );
+
+    const oldBase = material.map!;
+    const normal = material.normalMap!;
+    const oldBaseDispose = vi.spyOn(oldBase, "dispose");
+    const normalDispose = vi.spyOn(normal, "dispose");
+
+    handler.onReady(
+      entity,
+      textureAsset("base-b"),
+      createSlot({ pathKey: "material.baseColorTexture", uri: "base-b.png" }),
+      world,
+      runtime,
+    );
+
+    expect(oldBaseDispose).toHaveBeenCalledTimes(1);
+    expect(normalDispose).not.toHaveBeenCalled();
+    expect(material.map?.name).toBe("base-b");
+    expect(material.normalMap).toBe(normal);
+
+    handler.onClear?.(
+      entity,
+      world,
+      runtime,
+      createSlot({
+        path: ["material", "normalTexture"],
+        pathKey: "material.normalTexture",
+        uri: "normal.png",
+      }),
+    );
+
+    expect(material.map?.name).toBe("base-b");
+    expect(material.normalMap).toBeNull();
+    expect(normalDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("material field sync clears texture maps only when authored refs are removed", () => {
+    const { world, runtime, entity, material } = createRenderedMesh({
+      normalTexture: textureRef("normal.png"),
+    });
+    const handler = createTextureHandler<typeof threeEngineRegistry>();
+
+    handler.onReady(
+      entity,
+      textureAsset("base"),
+      createSlot({ pathKey: "material.baseColorTexture", uri: "base.png" }),
+      world,
+      runtime,
+    );
+    handler.onReady(
+      entity,
+      textureAsset("normal"),
+      createSlot({
+        path: ["material", "normalTexture"],
+        pathKey: "material.normalTexture",
+        uri: "normal.png",
+      }),
+      world,
+      runtime,
+    );
+
+    const base = material.map!;
+    const normal = material.normalMap!;
+    const baseDispose = vi.spyOn(base, "dispose");
+    const normalDispose = vi.spyOn(normal, "dispose");
+    const meshRenderer = world.getMut(entity, "MeshRenderer")!;
+    if (meshRenderer.material.kind !== "standard") {
+      throw new Error("Expected an inline standard material");
+    }
+    delete meshRenderer.material.normalTexture;
+
+    handler.onUpdated?.(entity, world, runtime);
+
+    expect(material.map).toBe(base);
+    expect(baseDispose).not.toHaveBeenCalled();
+    expect(material.normalMap).toBeNull();
+    expect(normalDispose).toHaveBeenCalledTimes(1);
   });
 });
