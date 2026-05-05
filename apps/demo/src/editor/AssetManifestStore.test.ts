@@ -194,6 +194,149 @@ describe("AssetManifestStore", () => {
     );
   });
 
+  it("creates stable catalog entries for imported project assets", async () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    const entry = store.upsertImportedAsset({
+      uri: "models/Robot.glb",
+      type: "glb",
+    });
+    await store.save();
+
+    expect(entry).toMatchObject({
+      id: "models-robot",
+      label: "Robot",
+      type: "glb",
+      uri: "models/Robot.glb",
+      dependencies: [],
+      meta: {},
+    });
+    expect(store.getStableUriForPath("models/Robot.glb")).toBe(
+      "asset:models-robot"
+    );
+    expect(store.resolveCatalogUri("asset:models-robot")).toBe(
+      "models/Robot.glb"
+    );
+    expect(folder.writeTextFile).toHaveBeenCalledWith(
+      DEFAULT_ASSET_MANIFEST_PATH,
+      expect.stringContaining('"id": "models-robot"'),
+      "application/json"
+    );
+  });
+
+  it("updates imported assets by uri without duplicating entries", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    store.upsertImportedAsset({
+      uri: "textures/base.png",
+      type: "texture",
+      label: "Base",
+    });
+    const updated = store.upsertImportedAsset({
+      uri: "textures/base.png",
+      type: "texture",
+    });
+
+    expect(updated.id).toBe("textures-base");
+    expect(updated.label).toBe("Base");
+    expect(store.getEntriesByUri("textures/base.png")).toHaveLength(1);
+  });
+
+  it("deduplicates generated ids when paths produce the same slug", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    const first = store.upsertImportedAsset({
+      uri: "foo-bar.png",
+      type: "texture",
+    });
+    const second = store.upsertImportedAsset({
+      uri: "foo/bar.png",
+      type: "texture",
+    });
+
+    expect(first.id).toBe("foo-bar");
+    expect(second.id).toBe("foo-bar-2");
+  });
+
+  it("finds manifest references to a project asset uri", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    store.setRaw({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ id: "base" }],
+        },
+        {
+          id: "base",
+          type: "texture",
+          uri: "textures/base.png",
+        },
+      ],
+    });
+
+    expect(
+      store
+        .findReferencesToUri("textures/base.png")
+        .map((ref) => `${ref.entry.id}:${ref.kind}`)
+    ).toEqual(["mat:dependency", "base:entry"]);
+  });
+
+  it("removes manifest entries owned by a project asset uri", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    store.setRaw({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ id: "base" }],
+        },
+        {
+          id: "base",
+          type: "texture",
+          uri: "textures/base.png",
+        },
+      ],
+    });
+
+    expect(store.removeEntriesByUri("textures/base.png")).toHaveLength(1);
+
+    expect(store.getEntry("base")).toBeUndefined();
+    expect(store.hasIssues).toBe(true);
+    expect(store.issues[0].message).toContain(
+      'Unknown asset dependency id "base"'
+    );
+  });
+
   it("composes stable manifest URIs with the project folder resolver", async () => {
     const folder = makeProjectFolder();
     const assetManager = new AssetManager();

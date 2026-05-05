@@ -11,36 +11,44 @@ import {
   FolderOpen,
   Plus,
   Trash2,
+  AlertTriangle,
 } from "lucide-react";
-import { useEditor, useProjectFolder, useThumbnailCache } from "./useEditor";
+import {
+  useAssetManifestStore,
+  useEditor,
+  useProjectFolder,
+  useThumbnailCache,
+} from "./useEditor";
 import type { TreeNode, FolderNode } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
+import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EcsWorld } from "../engine/ecs/world";
 import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType } from "./assetTypeDetection";
 
 type Registry = typeof renderingRegistry;
 
-/** Recursively search a value for any `uri` property matching the path. */
-function deepHasUri(value: unknown, uri: string): boolean {
+/** Recursively search a value for any `uri` property matching one of the paths. */
+function deepHasAnyUri(value: unknown, uris: Set<string>): boolean {
   if (value == null || typeof value !== "object") return false;
   const obj = value as Record<string, unknown>;
-  if (obj.uri === uri) return true;
+  if (typeof obj.uri === "string" && uris.has(obj.uri)) return true;
   for (const v of Object.values(obj)) {
-    if (deepHasUri(v, uri)) return true;
+    if (deepHasAnyUri(v, uris)) return true;
   }
   return false;
 }
 
 /** Return entity names that reference the given asset path. */
-function findUsages(world: EcsWorld<Registry>, assetPath: string): string[] {
+function findUsages(world: EcsWorld<Registry>, assetUris: string[]): string[] {
   const users: string[] = [];
+  const uris = new Set(assetUris);
   const compTypes = ["MeshRenderer", "ModelRenderer"] as const;
   world.forEachEntity((entity) => {
     for (const comp of compTypes) {
       if (!world.hasComponent(entity, comp)) continue;
       const data = world.getComponent(entity, comp);
-      if (deepHasUri(data, assetPath)) {
+      if (deepHasAnyUri(data, uris)) {
         const meta = world.getComponent(entity, "Meta") as { name: string } | undefined;
         users.push(meta?.name || `Entity ${entity}`);
         break;
@@ -48,6 +56,10 @@ function findUsages(world: EcsWorld<Registry>, assetPath: string): string[] {
     }
   });
   return users;
+}
+
+function testIdPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
 
 function iconForFile(name: string) {
@@ -70,18 +82,31 @@ function iconForFile(name: string) {
 type FileEntryProps = {
   node: TreeNode & { kind: "file" };
   thumbnailCache: ThumbnailCache;
+  assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
 };
 
-function FileEntry({ node, thumbnailCache, onDelete }: FileEntryProps) {
+function FileEntry({
+  node,
+  thumbnailCache,
+  assetManifestStore,
+  onDelete,
+}: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
+  const catalogEntry = assetManifestStore.getEntryByUri(node.path);
   return (
     <div
+      data-testid={`asset-entry-${testIdPart(node.path)}`}
       draggable
       onDragStart={(e) => {
+        const inferredType = inferAssetType(node.name);
         const data = JSON.stringify({
+          id: catalogEntry?.id,
           path: node.path,
-          type: inferAssetType(node.name),
+          uri: catalogEntry
+            ? assetManifestStore.stableUriForEntry(catalogEntry)
+            : node.path,
+          type: catalogEntry?.type ?? inferredType,
         });
         e.dataTransfer.setData("application/x-fnayr-asset", data);
         e.dataTransfer.effectAllowed = "copy";
@@ -111,15 +136,22 @@ function FileEntry({ node, thumbnailCache, onDelete }: FileEntryProps) {
 type DirEntryProps = {
   node: FolderNode;
   thumbnailCache: ThumbnailCache;
+  assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
 };
 
-function DirEntry({ node, thumbnailCache, onDelete }: DirEntryProps) {
+function DirEntry({
+  node,
+  thumbnailCache,
+  assetManifestStore,
+  onDelete,
+}: DirEntryProps) {
   const [open, setOpen] = useState(false);
 
   return (
     <div>
       <button
+        data-testid={`asset-folder-${testIdPart(node.path)}`}
         onClick={() => setOpen(!open)}
         className="flex items-center gap-1.5 px-3 py-1 w-full text-left text-secondary hover:text-primary hover:bg-surface/60 text-body cursor-pointer"
       >
@@ -130,9 +162,9 @@ function DirEntry({ node, thumbnailCache, onDelete }: DirEntryProps) {
         <div className="pl-3">
           {node.children.map((child) =>
             child.kind === "directory" ? (
-              <DirEntry key={child.path} node={child} thumbnailCache={thumbnailCache} onDelete={onDelete} />
+              <DirEntry key={child.path} node={child} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} />
             ) : (
-              <FileEntry key={child.path} node={child as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} onDelete={onDelete} />
+              <FileEntry key={child.path} node={child as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} />
             ),
           )}
         </div>
@@ -145,6 +177,7 @@ export function AssetBrowser() {
   const { world } = useEditor();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
+  const assetManifestStore = useAssetManifestStore();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -160,28 +193,69 @@ export function AssetBrowser() {
   }, [projectFolder, projectFolder.isOpen, refresh]);
 
   async function importFiles(files: FileList | File[]) {
+    let manifestChanged = false;
     for (const file of files) {
       try {
-        await projectFolder.importFile(file);
+        const relativePath = await projectFolder.importFile(file);
+        const type = inferAssetType(relativePath) ?? inferAssetType(file.name);
+        if (type) {
+          assetManifestStore.upsertImportedAsset({
+            uri: relativePath,
+            type,
+          });
+          manifestChanged = true;
+        }
       } catch (err) {
         console.warn("Failed to import file:", file.name, err);
+      }
+    }
+    if (manifestChanged) {
+      try {
+        await assetManifestStore.save();
+      } catch (err) {
+        console.warn("Failed to save asset manifest:", err);
       }
     }
     refresh();
   }
 
   async function handleDelete(path: string) {
-    const users = findUsages(world, path);
-    if (users.length > 0) {
-      const names = users.join(", ");
+    const catalogEntries = assetManifestStore.getEntriesByUri(path);
+    const assetUris = [
+      path,
+      ...catalogEntries.map((entry) => assetManifestStore.stableUriForEntry(entry)),
+    ];
+    const users = findUsages(world, assetUris);
+    const manifestReferences = assetManifestStore.findReferencesToUri(path);
+    const dependencyUsers = manifestReferences
+      .filter((ref) => ref.kind === "dependency")
+      .map((ref) => ref.entry.label || ref.entry.id);
+
+    if (users.length > 0 || manifestReferences.length > 0) {
+      const lines: string[] = [];
+      if (users.length > 0) {
+        lines.push(`Scene: ${users.join(", ")}`);
+      }
+      if (catalogEntries.length > 0) {
+        lines.push(
+          `Manifest: ${catalogEntries.map((entry) => entry.label || entry.id).join(", ")}`
+        );
+      }
+      if (dependencyUsers.length > 0) {
+        lines.push(`Manifest dependencies: ${dependencyUsers.join(", ")}`);
+      }
       const ok = window.confirm(
-        `"${path}" is used by: ${names}.\n\nDelete anyway?`,
+        `"${path}" is referenced by:\n${lines.join("\n")}\n\nDelete anyway?`,
       );
       if (!ok) return;
     }
     try {
       await projectFolder.deleteFile(path);
       thumbnailCache.invalidate(path);
+      if (catalogEntries.length > 0) {
+        assetManifestStore.removeEntriesByUri(path);
+        await assetManifestStore.save();
+      }
       refresh();
     } catch (err) {
       console.warn("Failed to delete asset:", path, err);
@@ -270,6 +344,22 @@ export function AssetBrowser() {
           </button>
         </div>
       </div>
+      {assetManifestStore.hasIssues && !collapsed && (
+        <div className="border-b border-subtle px-3 py-2 text-label text-amber-300 flex gap-2">
+          <AlertTriangle size={12} strokeWidth={1.75} className="shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            {assetManifestStore.issues.slice(0, 2).map((issue) => (
+              <div
+                key={`${issue.path}:${issue.message}`}
+                className="truncate"
+                title={`${issue.path}: ${issue.message}`}
+              >
+                {issue.path}: {issue.message}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {!collapsed && (
         <div className="max-h-[200px] overflow-y-auto">
           {tree.length === 0 ? (
@@ -279,9 +369,9 @@ export function AssetBrowser() {
           ) : (
             tree.map((node) =>
               node.kind === "directory" ? (
-                <DirEntry key={node.path} node={node} thumbnailCache={thumbnailCache} onDelete={handleDelete} />
+                <DirEntry key={node.path} node={node} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} />
               ) : (
-                <FileEntry key={node.path} node={node as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} onDelete={handleDelete} />
+                <FileEntry key={node.path} node={node as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} />
               ),
             )
           )}

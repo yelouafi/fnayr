@@ -13,7 +13,8 @@
     "typecheck": "pnpm -r --if-present typecheck",
     "typecheck:server": "pnpm --filter @fnayr/server typecheck",
     "test": "pnpm -r --if-present test",
-    "test:run": "pnpm -r --if-present test:run"
+    "test:run": "pnpm -r --if-present test:run",
+    "test:e2e": "playwright test"
   },
   "pnpm": {
     "onlyBuiltDependencies": [
@@ -21,6 +22,7 @@
     ]
   },
   "devDependencies": {
+    "@playwright/test": "^1.59.1",
     "concurrently": "^9.2.1"
   }
 }

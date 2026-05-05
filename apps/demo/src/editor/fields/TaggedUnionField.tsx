@@ -43,7 +43,7 @@ export function TaggedUnionField({ value, schema, onChange }: Props) {
         </select>
       </div>
       {fieldEntries.map(([key, propSchema]) => (
-        <div key={key}>
+        <div key={key} data-schema-field={key}>
           <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
           <SchemaField
             value={value[key]}

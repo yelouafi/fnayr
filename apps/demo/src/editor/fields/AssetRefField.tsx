@@ -1,8 +1,16 @@
 import { useRef, useState } from "react";
 import type { ObjectSchema, SchemaLike } from "../../engine/schema";
 import { SchemaField } from "./SchemaField";
-import { useProjectFolder, useThumbnailCache } from "../useEditor";
-import { inferAssetType, isTypeCompatible } from "../assetTypeDetection";
+import {
+  useAssetManifestStore,
+  useProjectFolder,
+  useThumbnailCache,
+} from "../useEditor";
+import {
+  type AssetType,
+  inferAssetType,
+  isTypeCompatible,
+} from "../assetTypeDetection";
 
 type Props = {
   value: Record<string, unknown>;
@@ -13,14 +21,23 @@ type Props = {
 const acceptByType: Record<string, string> = {
   texture: "image/*",
   glb: ".glb,.gltf",
+  material: ".json",
   videoClip: "video/*",
   audioClip: "audio/*",
+};
+
+type AssetDragPayload = {
+  id?: string;
+  path?: string;
+  uri?: string;
+  type?: AssetType | string | null;
 };
 
 export function AssetRefField({ value, schema, onChange }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
+  const assetManifestStore = useAssetManifestStore();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
@@ -28,15 +45,34 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const assetType = value.type as string | undefined;
   const accept = assetType ? acceptByType[assetType] : undefined;
 
-  function checkTypeWarning(filename: string): boolean {
+  function checkTypeWarningForType(inferred: AssetType | string | null): boolean {
     if (!assetType) return false;
-    const inferred = inferAssetType(filename);
     if (!isTypeCompatible(assetType, inferred)) {
       setTypeWarning(`Expected ${assetType}, got ${inferred}`);
       return true;
     }
     setTypeWarning(null);
     return false;
+  }
+
+  function checkTypeWarning(filename: string): boolean {
+    return checkTypeWarningForType(inferAssetType(filename));
+  }
+
+  async function importFileToCatalog(file: File): Promise<string> {
+    const relativePath = await projectFolder.importFile(file);
+    const inferred = inferAssetType(relativePath) ?? inferAssetType(file.name);
+    const type = inferred ?? assetType;
+    if (!type) {
+      return relativePath;
+    }
+
+    const entry = assetManifestStore.upsertImportedAsset({
+      uri: relativePath,
+      type,
+    });
+    await assetManifestStore.save();
+    return assetManifestStore.stableUriForEntry(entry);
   }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -46,8 +82,8 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     checkTypeWarning(file.name);
 
     try {
-      const relativePath = await projectFolder.importFile(file);
-      onChange({ ...value, uri: relativePath });
+      const uri = await importFileToCatalog(file);
+      onChange({ ...value, uri });
     } catch (err) {
       console.warn("Failed to import file:", err);
     }
@@ -74,9 +110,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
     if (assetData) {
       try {
-        const { path } = JSON.parse(assetData) as { path: string; type: string | null };
-        checkTypeWarning(path);
-        onChange({ ...value, uri: path });
+        const payload = JSON.parse(assetData) as AssetDragPayload;
+        checkTypeWarningForType(
+          payload.type ?? (payload.path ? inferAssetType(payload.path) : null)
+        );
+        onChange({ ...value, uri: payload.uri ?? payload.path ?? "" });
         return;
       } catch {}
     }
@@ -87,8 +125,8 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       checkTypeWarning(file.name);
 
       try {
-        const relativePath = await projectFolder.importFile(file);
-        onChange({ ...value, uri: relativePath });
+        const uri = await importFileToCatalog(file);
+        onChange({ ...value, uri });
       } catch (err) {
         console.warn("Failed to import dropped file:", err);
       }
@@ -109,8 +147,8 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       const filename = url.split("/").pop()?.split("?")[0] || "asset";
       const file = new File([blob], filename, { type: blob.type });
       checkTypeWarning(filename);
-      const relativePath = await projectFolder.importFile(file);
-      onChange({ ...value, uri: relativePath });
+      const uri = await importFileToCatalog(file);
+      onChange({ ...value, uri });
     } catch (err) {
       console.warn("Failed to import external URL:", err);
     } finally {
@@ -119,7 +157,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   };
 
   const uri = (value.uri as string) ?? "";
-  const thumb = uri && projectFolder.isOpen ? thumbnailCache.getThumbnail(uri) : null;
+  const thumbnailUri = assetManifestStore.resolveCatalogUri(uri);
+  const thumb =
+    thumbnailUri && projectFolder.isOpen
+      ? thumbnailCache.getThumbnail(thumbnailUri)
+      : null;
 
   return (
     <div className="flex flex-col gap-2">
@@ -130,12 +172,14 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           {thumb && <img src={thumb} alt="" className="w-8 h-8 object-contain rounded border border-subtle" />}
         </div>
         <div
+          data-testid={`asset-ref-dropzone-${assetType ?? "unknown"}`}
           className={`flex gap-1 rounded ${dragOver ? "ring-1 ring-accent/50" : ""}`}
           onDragOver={handleDragOver}
           onDragLeave={handleDragLeave}
           onDrop={handleDrop}
         >
           <input
+            data-testid={`asset-ref-uri-${assetType ?? "unknown"}`}
             type="text"
             value={uri}
             disabled={importing}

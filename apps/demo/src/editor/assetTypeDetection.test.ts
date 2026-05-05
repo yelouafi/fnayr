@@ -13,6 +13,11 @@ describe("inferAssetType", () => {
     expect(inferAssetType("scene.gltf")).toBe("glb");
   });
 
+  it("maps material JSON conventions to material", () => {
+    expect(inferAssetType("painted.material.json")).toBe("material");
+    expect(inferAssetType("materials/painted.json")).toBe("material");
+  });
+
   it("maps video extensions to videoClip", () => {
     expect(inferAssetType("clip.mp4")).toBe("videoClip");
     expect(inferAssetType("intro.webm")).toBe("videoClip");

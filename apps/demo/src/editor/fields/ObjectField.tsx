@@ -13,7 +13,7 @@ export function ObjectField({ value, schema, onChange }: Props) {
       {Object.entries(schema.properties)
         .filter(([, propSchema]) => propSchema.type !== "literal" && !propSchema.meta?.hidden)
         .map(([key, propSchema]) => (
-          <div key={key}>
+          <div key={key} data-schema-field={key}>
             <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
             <SchemaField
               value={value[key]}

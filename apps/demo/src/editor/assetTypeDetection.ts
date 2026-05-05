@@ -1,4 +1,9 @@
-export type AssetType = "texture" | "glb" | "videoClip" | "audioClip";
+export type AssetType =
+  | "texture"
+  | "glb"
+  | "material"
+  | "videoClip"
+  | "audioClip";
 
 const EXT_MAP: Record<string, AssetType> = {
   // Textures
@@ -29,15 +34,23 @@ const EXT_MAP: Record<string, AssetType> = {
 };
 
 export function inferAssetType(filename: string): AssetType | null {
+  const normalized = filename.toLowerCase();
+  if (
+    normalized.endsWith(".material.json") ||
+    (normalized.startsWith("materials/") && normalized.endsWith(".json"))
+  ) {
+    return "material";
+  }
+
   const dot = filename.lastIndexOf(".");
   if (dot < 0) return null;
-  const ext = filename.slice(dot).toLowerCase();
+  const ext = normalized.slice(dot);
   return EXT_MAP[ext] ?? null;
 }
 
 export function isTypeCompatible(
   expected: AssetType | string,
-  inferred: AssetType | null,
+  inferred: AssetType | string | null
 ): boolean {
   if (!inferred) return true; // unknown extension, allow
   return expected === inferred;

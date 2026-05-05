@@ -8,3 +8,6 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 /data/
+/.e2e-data/
+/playwright-report/
+/test-results/

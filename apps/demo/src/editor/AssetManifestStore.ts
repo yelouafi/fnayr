@@ -8,6 +8,7 @@ import type {
 import {
   AssetManager,
   createManifestUriResolver,
+  getAssetManifestEntry,
   parseAssetManifest,
   preloadAssetGraph,
 } from "../engine/assets";
@@ -15,11 +16,52 @@ import type { AssetUriResolver } from "./AssetUriResolver";
 import type { ProjectFolder } from "./ProjectFolder";
 
 export const DEFAULT_ASSET_MANIFEST_PATH = "assets/asset-manifest.json";
+export const DEFAULT_ASSET_MANIFEST_SCHEME = "asset";
+
+export type ImportedAssetCatalogInput = {
+  uri: string;
+  type: string;
+  label?: string;
+  tags?: string[];
+  thumbnail?: string;
+  meta?: Record<string, unknown>;
+};
+
+export type AssetManifestReference = {
+  entry: AssetManifestEntry;
+  kind: "entry" | "dependency";
+  dependency?: AssetManifestEntry["dependencies"][number];
+};
 
 const emptyManifestData = (): AssetManifest => ({
   version: 1,
   assets: [],
 });
+
+function labelFromPath(path: string): string {
+  const name = path.split("/").pop() ?? path;
+  const dot = name.lastIndexOf(".");
+  return dot > 0 ? name.slice(0, dot) : name;
+}
+
+function assetIdFromPath(path: string): string {
+  const withoutExtension = path
+    .split("/")
+    .map((segment) => {
+      const dot = segment.lastIndexOf(".");
+      return dot > 0 ? segment.slice(0, dot) : segment;
+    })
+    .join("-");
+  const slug = withoutExtension
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "asset";
+}
+
+function stableAssetUri(id: string, scheme = DEFAULT_ASSET_MANIFEST_SCHEME): string {
+  return `${scheme}:${id}`;
+}
 
 export class AssetManifestStore {
   private _manifest: AssetManifest = emptyManifestData();
@@ -57,6 +99,116 @@ export class AssetManifestStore {
 
   get hasIssues(): boolean {
     return this._issues.length > 0;
+  }
+
+  getEntry(id: string): AssetManifestEntry | undefined {
+    return getAssetManifestEntry(this._manifest, id);
+  }
+
+  getEntryByUri(uri: string): AssetManifestEntry | undefined {
+    return this._manifest.assets.find((entry) => entry.uri === uri);
+  }
+
+  getEntriesByUri(uri: string): AssetManifestEntry[] {
+    return this._manifest.assets.filter((entry) => entry.uri === uri);
+  }
+
+  stableUriForEntry(entry: AssetManifestEntry): string {
+    return stableAssetUri(entry.id);
+  }
+
+  getStableUriForPath(uri: string): string | undefined {
+    const entry = this.getEntryByUri(uri);
+    return entry ? this.stableUriForEntry(entry) : undefined;
+  }
+
+  resolveCatalogUri(uri: string): string {
+    const prefix = `${DEFAULT_ASSET_MANIFEST_SCHEME}:`;
+    if (!uri.startsWith(prefix)) {
+      return uri;
+    }
+
+    const entry = this.getEntry(uri.slice(prefix.length));
+    return entry?.uri ?? uri;
+  }
+
+  upsertImportedAsset(input: ImportedAssetCatalogInput): AssetManifestEntry {
+    const existing = this.getEntryByUri(input.uri);
+    const entry = existing
+      ? {
+          ...existing,
+          type: input.type,
+          uri: input.uri,
+          label: input.label ?? existing.label,
+          tags: input.tags ?? existing.tags,
+          meta: { ...existing.meta, ...(input.meta ?? {}) },
+        }
+      : {
+          id: this.createUniqueId(input.uri),
+          type: input.type,
+          uri: input.uri,
+          label: input.label ?? labelFromPath(input.uri),
+          tags: input.tags ?? [],
+          dependencies: [],
+          meta: input.meta ?? {},
+        };
+
+    if (input.thumbnail !== undefined) {
+      entry.thumbnail = input.thumbnail;
+    }
+
+    const assets = existing
+      ? this._manifest.assets.map((asset) =>
+          asset.id === existing.id ? entry : asset
+        )
+      : [...this._manifest.assets, entry];
+
+    this.setManifest({
+      ...this._manifest,
+      assets,
+    });
+
+    return this.getEntry(entry.id) ?? entry;
+  }
+
+  removeEntriesByUri(uri: string): AssetManifestEntry[] {
+    const removed = this.getEntriesByUri(uri);
+    if (removed.length === 0) {
+      return [];
+    }
+
+    const removedIds = new Set(removed.map((entry) => entry.id));
+    this.setManifest({
+      ...this._manifest,
+      assets: this._manifest.assets.filter(
+        (entry) => !removedIds.has(entry.id)
+      ),
+    });
+    return removed;
+  }
+
+  findReferencesToUri(uri: string): AssetManifestReference[] {
+    const ownedIds = new Set(
+      this.getEntriesByUri(uri).map((entry) => entry.id)
+    );
+    const references: AssetManifestReference[] = [];
+
+    for (const entry of this._manifest.assets) {
+      if (entry.uri === uri) {
+        references.push({ entry, kind: "entry" });
+      }
+
+      for (const dependency of entry.dependencies) {
+        if (
+          dependency.uri === uri ||
+          (dependency.id !== undefined && ownedIds.has(dependency.id))
+        ) {
+          references.push({ entry, kind: "dependency", dependency });
+        }
+      }
+    }
+
+    return references;
   }
 
   subscribe = (callback: () => void): (() => void) => {
@@ -183,6 +335,20 @@ export class AssetManifestStore {
       this.setManifest(emptyManifestData());
     }
   };
+
+  private createUniqueId(uri: string): string {
+    const base = assetIdFromPath(uri);
+    const used = new Set(this._manifest.assets.map((entry) => entry.id));
+    if (!used.has(base)) {
+      return base;
+    }
+
+    let suffix = 2;
+    while (used.has(`${base}-${suffix}`)) {
+      suffix++;
+    }
+    return `${base}-${suffix}`;
+  }
 
   private _notify(): void {
     this._version++;

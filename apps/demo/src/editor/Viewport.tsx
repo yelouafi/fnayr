@@ -139,10 +139,14 @@ export function Viewport({ session }: Props) {
     const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
     if (assetData) {
       try {
-        const parsed = JSON.parse(assetData) as { path: string; type: string | null };
-        uri = parsed.path;
+        const parsed = JSON.parse(assetData) as {
+          path?: string;
+          uri?: string;
+          type: string | null;
+        };
+        uri = parsed.uri ?? parsed.path ?? null;
         type = parsed.type;
-        const parts = parsed.path.split("/");
+        const parts = (parsed.path ?? parsed.uri ?? "").split("/");
         name = parts[parts.length - 1];
       } catch {}
     }
@@ -156,7 +160,16 @@ export function Viewport({ session }: Props) {
 
       if (session.projectFolder.isOpen) {
         try {
-          uri = await session.projectFolder.importFile(file);
+          const relativePath = await session.projectFolder.importFile(file);
+          uri = relativePath;
+          if (type) {
+            const entry = session.assetManifestStore.upsertImportedAsset({
+              uri: relativePath,
+              type,
+            });
+            await session.assetManifestStore.save();
+            uri = session.assetManifestStore.stableUriForEntry(entry);
+          }
         } catch (err) {
           console.warn("Failed to import dropped file:", err);
         }
