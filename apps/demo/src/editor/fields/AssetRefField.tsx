@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { X } from "lucide-react";
 import { getDefault } from "../../engine/schema";
 import type { ObjectSchema, SchemaLike } from "../../engine/schema";
 import {
@@ -43,6 +44,14 @@ type AssetDragPayload = {
   type?: AssetType | string | null;
 };
 
+const materialTextureKeys = [
+  "baseColorTexture",
+  "normalTexture",
+  "roughnessTexture",
+  "metalnessTexture",
+  "emissiveTexture",
+] as const;
+
 function testIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
@@ -79,6 +88,61 @@ function getMaterialOverrides(
     ? options.materialOverrides
     : {};
   return overrides as Record<string, MaterialGraphData>;
+}
+
+function getCatalogLabel(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): string {
+  const catalogPrefix = "asset:";
+  const entry = uri.startsWith(catalogPrefix)
+    ? assetManifestStore.getEntry(uri.slice(catalogPrefix.length))
+    : assetManifestStore.getEntryByUri(
+        assetManifestStore.resolveCatalogUri(uri)
+      ) ?? assetManifestStore.getEntryByUri(uri);
+  return entry?.label ?? entry?.id ?? uri;
+}
+
+function hasTextureRef(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    value.kind === "asset" &&
+    value.type === "texture" &&
+    typeof value.uri === "string" &&
+    value.uri.length > 0
+  );
+}
+
+function countTextureRefs(material: MaterialGraphData): number {
+  if (!isRecord(material) || material.kind !== "standard") {
+    return 0;
+  }
+  return materialTextureKeys.reduce(
+    (count, key) => count + (hasTextureRef(material[key]) ? 1 : 0),
+    0
+  );
+}
+
+function describeMaterialOverride(
+  material: MaterialGraphData,
+  assetManifestStore: AssetManifestStore
+): string {
+  if (!isRecord(material)) {
+    return "override";
+  }
+  if (material.kind === "material") {
+    const uri = typeof material.uri === "string" ? material.uri : "";
+    return uri
+      ? `material, ${getCatalogLabel(assetManifestStore, uri)}`
+      : "material";
+  }
+  if (material.kind === "standard") {
+    const textureCount = countTextureRefs(material);
+    return textureCount > 0
+      ? `standard, ${textureCount} texture${textureCount === 1 ? "" : "s"}`
+      : "standard";
+  }
+  return "override";
 }
 
 function nextValueWithMaterialOverride(
@@ -250,6 +314,9 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       ? getGltfMeshSubAssets(assetManifestStore, uri)
       : [];
   const materialOverrides = getMaterialOverrides(value);
+  const activeMaterialOverrideCount = gltfMeshSubAssets.filter(
+    (subAsset) => materialOverrides[subAsset.id] !== undefined
+  ).length;
 
   function setMaterialOverride(
     target: string,
@@ -348,36 +415,70 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
       {gltfMeshSubAssets.length > 0 && (
         <div data-testid="model-material-overrides" className="flex flex-col gap-1.5">
-          <div className="text-muted text-label font-medium">
-            material overrides
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-muted text-label font-medium">
+              material overrides
+            </div>
+            <span
+              data-testid="model-material-override-count"
+              className="rounded border border-subtle bg-surface px-1.5 py-0.5 text-muted text-label tabular-nums"
+            >
+              {activeMaterialOverrideCount}/{gltfMeshSubAssets.length}
+            </span>
           </div>
           {gltfMeshSubAssets.map((subAsset) => {
             const override = materialOverrides[subAsset.id];
             const enabled = override !== undefined;
+            const summary = enabled
+              ? describeMaterialOverride(override, assetManifestStore)
+              : "";
             return (
               <div
                 key={subAsset.id}
                 data-testid={`model-material-override-${testIdPart(subAsset.id)}`}
                 className="border border-subtle rounded bg-surface/40"
               >
-                <label className="flex items-center gap-2 px-2 py-1.5 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={enabled}
-                    onChange={(e) =>
-                      setMaterialOverride(
-                        subAsset.id,
-                        e.target.checked ? defaultMaterialGraph() : undefined
-                      )
-                    }
-                  />
-                  <span className="truncate flex-1 text-secondary text-body">
-                    {subAsset.label}
-                  </span>
+                <div className="flex items-center gap-2 px-2 py-1.5">
+                  <label className="flex min-w-0 flex-1 items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={enabled}
+                      onChange={(e) =>
+                        setMaterialOverride(
+                          subAsset.id,
+                          e.target.checked ? defaultMaterialGraph() : undefined
+                        )
+                      }
+                    />
+                    <span className="truncate flex-1 text-secondary text-body">
+                      {subAsset.label}
+                    </span>
+                  </label>
+                  {enabled && (
+                    <span
+                      data-testid={`model-material-override-summary-${testIdPart(subAsset.id)}`}
+                      className="min-w-0 max-w-32 truncate text-muted text-label"
+                      title={summary}
+                    >
+                      {summary}
+                    </span>
+                  )}
                   <span className="font-mono text-muted text-label shrink-0">
                     {subAsset.id}
                   </span>
-                </label>
+                  {enabled && (
+                    <button
+                      type="button"
+                      data-testid={`model-material-override-remove-${testIdPart(subAsset.id)}`}
+                      aria-label={`Remove ${subAsset.label} material override`}
+                      title="Remove override"
+                      onClick={() => setMaterialOverride(subAsset.id, undefined)}
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-subtle text-muted hover:text-primary hover:bg-surface-hover cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                </div>
                 <div
                   data-testid={`model-material-override-dropzone-${testIdPart(subAsset.id)}`}
                   onDragOver={handleMaterialOverrideDragOver}

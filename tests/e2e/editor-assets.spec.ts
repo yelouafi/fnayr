@@ -296,6 +296,9 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     "model-material-override-dropzone-mesh-RobotMesh"
   );
   await expect(materialOverrideDropzone).toBeVisible();
+  await expect(page.getByTestId("model-material-override-count")).toHaveText(
+    "0/1"
+  );
   await materialEntry.dragTo(materialOverrideDropzone);
 
   await expect
@@ -313,6 +316,30 @@ test("indexes GLB sub-assets into the asset manifest", async ({
       type: "material",
       uri: "asset:assets-painted-material",
     });
+  await expect(page.getByTestId("model-material-override-count")).toHaveText(
+    "1/1"
+  );
+  await expect(
+    page.getByTestId("model-material-override-summary-mesh-RobotMesh")
+  ).toContainText("painted.material");
+
+  await page
+    .getByTestId("model-material-override-remove-mesh-RobotMesh")
+    .click();
+  await expect(page.getByTestId("model-material-override-count")).toHaveText(
+    "0/1"
+  );
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const asset =
+          editor.world.getComponent(entity, "ModelRenderer")?.asset;
+        return asset?.options?.materialOverrides?.["mesh/RobotMesh"] ?? null;
+      })
+    )
+    .toBeNull();
 
   await page.getByTitle("Add entity").click();
   await page.getByRole("button", { name: "Model", exact: true }).click();

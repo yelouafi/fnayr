@@ -199,7 +199,36 @@ MeshRenderer {
 
 ```ts
 ModelRenderer {
-  asset: { kind: "asset", type: "glb", uri, sub?, options? },
+  asset: {
+    kind: "asset",
+    type: "glb",
+    uri,
+    sub?,
+    options?: {
+      materialOverrides?: {
+        [meshSubAssetId: string]:
+          | {
+              kind: "standard",
+              color: [r, g, b, a],
+              roughness,
+              metalness,
+              baseColorTexture?: { kind: "asset", type: "texture", uri },
+              normalTexture?: { kind: "asset", type: "texture", uri },
+              roughnessTexture?: { kind: "asset", type: "texture", uri },
+              metalnessTexture?: { kind: "asset", type: "texture", uri },
+              emissiveTexture?: { kind: "asset", type: "texture", uri },
+            }
+          | {
+              kind: "material",
+              type: "material",
+              uri,
+              sub?,
+              options?,
+            },
+      },
+      [loaderOrHostOption: string]: unknown,
+    },
+  },
 }
 ```
 
@@ -430,6 +459,46 @@ const assetResolve = createAssetResolveSystem(assets, runtime, slots, resolver);
 ```
 
 Under the hood, the handler calls `instantiateGltfModel`. The helper clones the glTF scene, applies optional sub-object visibility, applies `Transform3D` if present, and stores the clone in `RenderRuntime`.
+
+### GLB Material Overrides
+
+`ModelRenderer.asset.options.materialOverrides` lets authored ECS data replace a GLB mesh material without mutating the source GLB asset:
+
+```ts
+world.setComponent(robot, "ModelRenderer", {
+  asset: {
+    kind: "asset",
+    type: "glb",
+    uri: "asset:models-robot",
+    options: {
+      materialOverrides: {
+        "mesh/RobotBody": {
+          kind: "standard",
+          color: [0.2, 0.4, 0.9, 1],
+          roughness: 0.35,
+          metalness: 0.1,
+          baseColorTexture: {
+            kind: "asset",
+            type: "texture",
+            uri: "asset:textures-robot-body",
+          },
+        },
+        "mesh/RobotTrim": {
+          kind: "material",
+          type: "material",
+          uri: "asset:materials-painted-metal",
+        },
+      },
+    },
+  },
+});
+```
+
+Override keys are GLB mesh subasset ids from the manifest, such as `mesh/RobotBody` or duplicate-safe ids like `mesh/Wheel-2`. The runtime also accepts legacy index-style ids for older manifests.
+
+Inline standard overrides and material asset refs can both contain texture refs. Register `createModelMaterialOverrideDependencySystem`, `createModelMaterialOverrideHandler`, and `createModelMaterialOverrideTextureHandler` with the host asset pipeline so material refs and their texture dependencies preload through the normal cache before the model handler applies them.
+
+For programmatic libraries or tests, `createModelHandler` also accepts `materialResolver` and `textureResolver` callbacks. The authored override data stays serializable either way.
 
 ## Texture Assets
 

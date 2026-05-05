@@ -124,4 +124,29 @@ describe("rendering component migrations", () => {
 
     expect(migrated.ModelRenderer).toBe(modelRenderer);
   });
+
+  it("keeps existing ModelRenderer asset options during migration", () => {
+    const modelRenderer = {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "new.glb",
+        options: {
+          quality: "preview",
+          materialOverrides: {
+            "mesh/RobotMesh": {
+              kind: "standard",
+              color: [0.2, 0.4, 0.8, 1],
+              roughness: 0.35,
+              metalness: 0.1,
+            },
+          },
+        },
+      },
+    };
+
+    const migrated = migrateLoadedComponents({ ModelRenderer: modelRenderer });
+
+    expect(migrated.ModelRenderer).toBe(modelRenderer);
+  });
 });
