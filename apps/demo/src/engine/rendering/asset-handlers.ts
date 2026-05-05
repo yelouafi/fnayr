@@ -6,6 +6,7 @@ import type { renderingRegistry } from "./components";
 import type { AssetTypeHandler, SlotEntry } from "../assets/systems";
 import { applyTransform } from "./systems";
 import type { TextureAsset } from "./loaders/texture-loader";
+import type { MeshRendererData } from "@fnayr/three-engine";
 
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;
 
@@ -17,13 +18,6 @@ type Transform3DData = {
 };
 
 type GltfAsset = { gltf: { scene: THREE.Object3D } };
-
-type MeshRendererData = {
-  geometry: unknown;
-  material: {
-    color: [number, number, number, number];
-  };
-};
 
 /* ------------------------------------------------------------------ */
 /*  instantiateGltf                                                   */
@@ -89,60 +83,83 @@ export function createModelHandler(): AssetTypeHandler<RenderRegistry, ThreeBind
   };
 }
 
+function getStandardMaterial(
+  entity: number,
+  binding: ThreeBinding<RenderRegistry>
+): THREE.MeshStandardMaterial | undefined {
+  const obj = binding.get(entity);
+  if (!(obj instanceof THREE.Mesh)) {
+    return undefined;
+  }
+  return obj.material instanceof THREE.MeshStandardMaterial
+    ? obj.material
+    : undefined;
+}
+
+function syncMaterialFields(
+  material: THREE.MeshStandardMaterial,
+  data: MeshRendererData
+): void {
+  const color = data.material.color;
+  material.color.setRGB(color[0], color[1], color[2]);
+  material.opacity = color[3];
+  const transparent = color[3] < 1;
+  if (material.transparent !== transparent) {
+    material.transparent = transparent;
+    material.needsUpdate = true;
+  }
+  material.roughness = data.material.roughness;
+  material.metalness = data.material.metalness;
+}
+
+function clearBaseColorTexture(material: THREE.MeshStandardMaterial): void {
+  if (!material.map) {
+    return;
+  }
+  material.map.dispose();
+  material.map = null;
+  material.needsUpdate = true;
+}
+
 export function createTextureHandler(): AssetTypeHandler<RenderRegistry, ThreeBinding<RenderRegistry>> {
   return {
     componentType: "MeshRenderer",
     onReady: (entity, asset, _slot, _world, binding) => {
-      const obj = binding.get(entity);
-      if (obj && obj instanceof THREE.Mesh) {
-        const textureAsset = asset as TextureAsset;
-        const texture = textureAsset.texture.clone();
-        const mat = obj.material as THREE.MeshStandardMaterial;
-        if (mat.map) mat.map.dispose();
-        mat.map = texture;
-        mat.needsUpdate = true;
+      const material = getStandardMaterial(entity, binding);
+      if (material) {
+        clearBaseColorTexture(material);
+        material.map = (asset as TextureAsset).texture.clone();
+        material.needsUpdate = true;
+      }
+    },
+    onClear: (entity, _world, binding) => {
+      const material = getStandardMaterial(entity, binding);
+      if (material) {
+        clearBaseColorTexture(material);
       }
     },
     onAdded: (entity, world, binding) => {
-      const obj = binding.get(entity);
-      if (obj && obj instanceof THREE.Mesh) {
-        const mv = world.getComponent(entity, "MeshRenderer" as any) as MeshRendererData | undefined;
-        if (mv) {
-          const mat = obj.material as THREE.MeshStandardMaterial;
-          mat.color.setRGB(mv.material.color[0], mv.material.color[1], mv.material.color[2]);
-          mat.opacity = mv.material.color[3];
-          const wasTransparent = mat.transparent;
-          mat.transparent = mv.material.color[3] < 1;
-          if (mat.transparent !== wasTransparent) mat.needsUpdate = true;
-        }
+      const material = getStandardMaterial(entity, binding);
+      const data = world.getComponent(entity, "MeshRenderer" as any) as
+        | MeshRendererData
+        | undefined;
+      if (material && data) {
+        syncMaterialFields(material, data);
       }
     },
     onUpdated: (entity, world, binding) => {
-      const obj = binding.get(entity);
-      if (obj && obj instanceof THREE.Mesh) {
-        const mv = world.getComponent(entity, "MeshRenderer" as any) as MeshRendererData | undefined;
-        if (mv) {
-          const mat = obj.material as THREE.MeshStandardMaterial;
-          mat.color.setRGB(mv.material.color[0], mv.material.color[1], mv.material.color[2]);
-          mat.opacity = mv.material.color[3];
-          const wasTransparent = mat.transparent;
-          mat.transparent = mv.material.color[3] < 1;
-          if (mat.transparent !== wasTransparent) mat.needsUpdate = true;
-        }
+      const material = getStandardMaterial(entity, binding);
+      const data = world.getComponent(entity, "MeshRenderer" as any) as
+        | MeshRendererData
+        | undefined;
+      if (material && data) {
+        syncMaterialFields(material, data);
       }
     },
     onRemoved: (entity, _world, binding) => {
-      const obj = binding.get(entity);
-      if (obj && obj instanceof THREE.Mesh) {
-        const mat = obj.material as THREE.MeshStandardMaterial;
-        if (mat.map) {
-          mat.map.dispose();
-          mat.map = null;
-        }
-        mat.color.setRGB(0.8, 0.8, 0.8);
-        mat.opacity = 1.0;
-        mat.transparent = false;
-        mat.needsUpdate = true;
+      const material = getStandardMaterial(entity, binding);
+      if (material) {
+        clearBaseColorTexture(material);
       }
     },
   };

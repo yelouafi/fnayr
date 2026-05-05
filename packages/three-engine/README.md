@@ -11,7 +11,7 @@ Three.js objects are runtime projections.
 
 You author serializable components like `Transform3D` and `MeshRenderer`. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slice: primitive mesh rendering, transform sync, hierarchy sync, and cleanup. GLBs, asset manifests, TSL material graphs, physics, cameras, and lights come later.
+This package currently covers the first slices: primitive mesh rendering, standard material data with optional base-color texture refs, transform sync, hierarchy sync, and cleanup. GLBs, asset manifests, TSL material graphs, physics, cameras, and lights come later.
 
 ## Install
 
@@ -134,6 +134,7 @@ MeshRenderer {
     color: [r, g, b, a],
     roughness,
     metalness,
+    baseColorTexture?: { kind: "asset", type: "texture", uri },
   },
   castShadow,
   receiveShadow,
@@ -181,6 +182,11 @@ if (mesh) {
     heightSegments: 16,
   };
   mesh.material.color = [0.2, 0.5, 1, 1];
+  mesh.material.baseColorTexture = {
+    kind: "asset",
+    type: "texture",
+    uri: "textures/checker.png",
+  };
 }
 ```
 
@@ -188,6 +194,7 @@ On the next frame:
 
 - `createTransformSyncSystem` copies `Transform3D` into the `Object3D`.
 - `createPrimitiveRenderSystem` rebuilds primitive geometry and updates material fields.
+- A host asset pipeline can resolve `baseColorTexture` and assign the runtime `THREE.Texture`.
 
 ## Hierarchy
 
@@ -239,7 +246,7 @@ This package does not yet own:
 
 - GLB loading or sub-asset manifests
 - TSL / NodeMaterial graph compilation
-- texture/material asset references
+- full material asset graphs beyond `baseColorTexture`
 - WebGPU renderer setup
 - physics bodies and colliders
 - cameras and lights

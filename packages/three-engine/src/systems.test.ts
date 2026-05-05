@@ -33,6 +33,13 @@ describe("three-engine primitive rendering", () => {
     expect(MeshRenderer.type).toBe("object");
     expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
     expect(MeshRenderer.properties.material.type).toBe("object");
+    expect(
+      MeshRenderer.properties.material.properties.baseColorTexture.type
+    ).toBe("optional");
+    expect(
+      MeshRenderer.properties.material.properties.baseColorTexture.inner.meta
+        ?.kind
+    ).toBe("assetRef");
   });
 
   it("creates a Three mesh from MeshRenderer data", () => {

@@ -19,6 +19,11 @@ describe("rendering component migrations", () => {
         color: [0.2, 0.4, 0.6, 0.8],
         roughness: 0.5,
         metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "old.png",
+        },
       },
       castShadow: false,
       receiveShadow: false,

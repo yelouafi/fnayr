@@ -39,6 +39,23 @@ export const colorTuple = defineSchema({
   meta: { kind: "color" },
 });
 
+export const TextureAssetRef = defineSchema({
+  ...s.object({
+    kind: s.literal("asset"),
+    type: s.literal("texture"),
+    uri: s.string(),
+    sub: {
+      ...s.optional(s.string()),
+      meta: { hidden: true },
+    },
+    options: {
+      ...s.optional(s.object({}, { allowUnknown: true })),
+      meta: { hidden: true },
+    },
+  }),
+  meta: { kind: "assetRef" },
+});
+
 export const Transform3D = defineSchema(
   s.object({
     position: vec3Schema,
@@ -75,6 +92,7 @@ export const StandardMaterial = defineSchema(
     color: colorTuple,
     roughness: s.number({ finite: true, min: 0, max: 1, default: 0.5 }),
     metalness: s.number({ finite: true, min: 0, max: 1, default: 0 }),
+    baseColorTexture: s.optional(TextureAssetRef),
   })
 );
 
@@ -95,6 +113,7 @@ export const threeEngineRegistry = {
 export type Vec3 = InferSchema<typeof vec3Schema>;
 export type Quat = InferSchema<typeof quatIdentitySchema>;
 export type ColorRgba = InferSchema<typeof colorTuple>;
+export type TextureAssetRefData = InferSchema<typeof TextureAssetRef>;
 export type Transform3DData = InferSchema<typeof Transform3D>;
 export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;
 export type StandardMaterialData = InferSchema<typeof StandardMaterial>;

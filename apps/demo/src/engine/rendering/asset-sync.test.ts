@@ -13,6 +13,7 @@ import {
   createAssetResolveSystem,
   AssetResolver,
   createModelHandler,
+  createTextureHandler,
 } from "./systems";
 import type { SlotEntry } from "./systems";
 import { createLightSyncSystem } from "./lights";
@@ -56,6 +57,12 @@ function createMockSkinnedGltf() {
 
   scene.add(skinnedMesh);
   return { gltf: { scene } };
+}
+
+function createMockTexture(name = "texture") {
+  const texture = new THREE.Texture();
+  texture.name = name;
+  return { texture };
 }
 
 function getFirstSkinnedMesh(
@@ -172,6 +179,77 @@ function setup() {
     mock,
     frame,
     assetRequest,
+  };
+}
+
+function setupTextureMaterials() {
+  const world = createWorld(renderingRegistry, {
+    resources: renderingResources,
+  });
+  const binding = new ThreeBinding(world);
+  const assetManager = new AssetManager();
+  const slots = new Map<string, SlotEntry>();
+  const textureMock = createMockLoader();
+  assetManager.registerLoader("texture", textureMock.loader);
+
+  const renderSync = createRenderSyncSystem(binding);
+  const assetRequest = createAssetRequestSystem(
+    assetManager,
+    slots,
+    renderingRegistry
+  );
+  const resolver = new AssetResolver();
+  resolver.register(createTextureHandler() as any);
+  const textureResolve = createAssetResolveSystem(
+    assetManager,
+    binding as any,
+    slots,
+    resolver as any
+  );
+  const transformSync = createTransformSyncSystem(binding);
+
+  function frame(fn?: () => void) {
+    world.beginFrame();
+    fn?.();
+
+    const renderCommands = new CommandBuffer(world);
+    renderSync(world, 0, renderCommands);
+    renderCommands.flush();
+
+    const requestCommands = new CommandBuffer(world);
+    assetRequest(world as any, 0, requestCommands as any);
+    requestCommands.flush();
+
+    const resolveCommands = new CommandBuffer(world);
+    textureResolve(world as any, 0, resolveCommands as any);
+    resolveCommands.flush();
+
+    const transformCommands = new CommandBuffer(world);
+    transformSync(world, 0, transformCommands);
+    transformCommands.flush();
+
+    world.endFrame();
+  }
+
+  return { world, binding, assetManager, slots, textureMock, frame };
+}
+
+function meshRendererWithTexture(uri: string) {
+  return {
+    geometry: { kind: "plane", width: 1, height: 1 },
+    material: {
+      kind: "standard",
+      color: [1, 1, 1, 1],
+      roughness: 0.5,
+      metalness: 0,
+      baseColorTexture: {
+        kind: "asset",
+        type: "texture",
+        uri,
+      },
+    },
+    castShadow: false,
+    receiveShadow: false,
   };
 }
 
@@ -637,6 +715,119 @@ describe("Asset sync", () => {
     expect(ls.total).toBe(3);
 
     warnSpy.mockRestore();
+  });
+
+  it("MeshRenderer baseColorTexture requests a texture and applies it when ready", async () => {
+    const { world, binding, slots, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(
+        entity,
+        "MeshRenderer" as any,
+        meshRendererWithTexture("diffuse.png") as any
+      );
+    });
+
+    const sk = `${entity}:MeshRenderer`;
+    expect(slots.get(sk)?.status).toBe("pending");
+    expect(slots.get(sk)?.uri).toBe("diffuse.png");
+    expect(textureMock.pending.has("diffuse.png")).toBe(true);
+
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.map).toBeNull();
+
+    const textureAsset = createMockTexture("diffuse");
+    textureMock.resolve("diffuse.png", textureAsset);
+    await tick();
+    frame();
+
+    expect(slots.get(sk)?.status).toBe("active");
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(material.map).not.toBe(textureAsset.texture);
+    expect(material.map?.name).toBe("diffuse");
+  });
+
+  it("MeshRenderer baseColorTexture URI changes clear the old map while the new texture is pending", async () => {
+    const { world, binding, slots, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(
+        entity,
+        "MeshRenderer" as any,
+        meshRendererWithTexture("a.png") as any
+      );
+    });
+    textureMock.resolve("a.png", createMockTexture("a"));
+    await tick();
+    frame();
+
+    const sk = `${entity}:MeshRenderer`;
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const oldMap = material.map!;
+    const oldMapDispose = vi.spyOn(oldMap, "dispose");
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material.baseColorTexture = {
+        kind: "asset",
+        type: "texture",
+        uri: "b.png",
+      };
+    });
+
+    expect(slots.get(sk)?.status).toBe("pending");
+    expect(slots.get(sk)?.uri).toBe("b.png");
+    expect(oldMapDispose).toHaveBeenCalledTimes(1);
+    expect(material.map).toBeNull();
+
+    textureMock.resolve("b.png", createMockTexture("b"));
+    await tick();
+    frame();
+
+    expect(slots.get(sk)?.status).toBe("active");
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(material.map).not.toBe(oldMap);
+    expect(material.map?.name).toBe("b");
+  });
+
+  it("removing MeshRenderer baseColorTexture releases the slot and clears the runtime map", async () => {
+    const { world, binding, slots, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+    const textureAsset = createMockTexture("diffuse");
+
+    frame(() => {
+      world.setComponent(
+        entity,
+        "MeshRenderer" as any,
+        meshRendererWithTexture("diffuse.png") as any
+      );
+    });
+    textureMock.resolve("diffuse.png", textureAsset);
+    await tick();
+    frame();
+
+    const sk = `${entity}:MeshRenderer`;
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const oldMap = material.map!;
+    const oldMapDispose = vi.spyOn(oldMap, "dispose");
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      delete renderer.material.baseColorTexture;
+    });
+
+    expect(slots.has(sk)).toBe(false);
+    expect(oldMapDispose).toHaveBeenCalledTimes(1);
+    expect(material.map).toBeNull();
+    expect(textureMock.disposed).toContain(textureAsset);
   });
 
   // ---- 16. Variant transition: mesh→model via remove MeshRenderer + add ModelVisual ----

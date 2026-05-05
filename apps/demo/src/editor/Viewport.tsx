@@ -188,6 +188,13 @@ export function Viewport({ session }: Props) {
           color: [1, 1, 1, 1],
           roughness: 0.5,
           metalness: 0,
+          baseColorTexture: {
+            kind: "asset",
+            type: "texture",
+            uri,
+            sub: "",
+            options: {},
+          },
         },
         castShadow: false,
         receiveShadow: false,

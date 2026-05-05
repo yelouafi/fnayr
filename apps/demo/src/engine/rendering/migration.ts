@@ -1,6 +1,7 @@
 import type {
   MeshRendererData,
   PrimitiveGeometryData,
+  TextureAssetRefData,
 } from "@fnayr/three-engine";
 
 type ComponentMap = Record<string, unknown>;
@@ -28,12 +29,36 @@ const readColor = (value: unknown): [number, number, number, number] => {
   return defaultColor;
 };
 
+const readTextureRef = (value: unknown): TextureAssetRefData | undefined => {
+  if (!isObject(value)) {
+    return undefined;
+  }
+  if (value.type !== "texture" || typeof value.uri !== "string" || !value.uri) {
+    return undefined;
+  }
+
+  const texture: TextureAssetRefData = {
+    kind: "asset",
+    type: "texture",
+    uri: value.uri,
+  };
+  if (typeof value.sub === "string") {
+    texture.sub = value.sub;
+  }
+  if (isObject(value.options)) {
+    texture.options = value.options;
+  }
+  return texture;
+};
+
 export function legacyMeshVisualToMeshRenderer(
   value: unknown
 ): MeshRendererData | undefined {
   if (!isObject(value)) {
     return undefined;
   }
+
+  const baseColorTexture = readTextureRef(value.texture);
 
   return {
     geometry: (value.geometry as PrimitiveGeometryData | undefined) ?? defaultGeometry,
@@ -42,6 +67,7 @@ export function legacyMeshVisualToMeshRenderer(
       color: readColor(value.color),
       roughness: 0.5,
       metalness: 0,
+      ...(baseColorTexture ? { baseColorTexture } : {}),
     },
     castShadow: false,
     receiveShadow: false,
