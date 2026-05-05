@@ -4,6 +4,8 @@ import {
   s,
   type ValidationIssue,
 } from "@fnayr/ecs";
+import { AssetManager } from "./manager";
+import type { AssetEntry } from "./types";
 
 export type AssetRefDescriptor = {
   type: string;
@@ -53,6 +55,26 @@ export type ResolvedAssetDependency = AssetRefDescriptor & {
 export type AssetDependencyDiscoveryOptions = {
   recursive?: boolean;
   includeSelf?: boolean;
+};
+
+export type AssetGraphPreloadOptions = AssetDependencyDiscoveryOptions & {
+  onMissingLoader?: "skip" | "throw";
+};
+
+export type AssetGraphPreloadRequest = ResolvedAssetDependency & {
+  key: string;
+  entry: AssetEntry;
+};
+
+export type AssetGraphPreloadMissing = ResolvedAssetDependency & {
+  key: string;
+  reason: "missingLoader";
+};
+
+export type AssetGraphPreloadResult = {
+  requested: AssetGraphPreloadRequest[];
+  missing: AssetGraphPreloadMissing[];
+  release(): void;
 };
 
 const AssetDependencySchema = defineSchema(
@@ -342,4 +364,61 @@ export function collectAssetManifestDependencies(
 
   visit(entry, options.includeSelf === true);
   return discovered;
+}
+
+export function preloadAssetGraph(
+  assetManager: AssetManager,
+  manifest: AssetManifest,
+  idOrEntry: string | AssetManifestEntry,
+  options: AssetGraphPreloadOptions = {}
+): AssetGraphPreloadResult {
+  const refs = collectAssetManifestDependencies(manifest, idOrEntry, {
+    includeSelf: options.includeSelf ?? true,
+    recursive: options.recursive ?? true,
+  });
+  const requested: AssetGraphPreloadRequest[] = [];
+  const missing: AssetGraphPreloadMissing[] = [];
+  let released = false;
+
+  const release = (): void => {
+    if (released) {
+      return;
+    }
+    released = true;
+    for (let index = requested.length - 1; index >= 0; index--) {
+      assetManager.release(requested[index].key);
+    }
+  };
+
+  for (const ref of refs) {
+    const key = AssetManager.cacheKey(ref.type, ref.uri);
+    if (!assetManager.hasLoader(ref.type)) {
+      const missingLoader: AssetGraphPreloadMissing = {
+        ...ref,
+        key,
+        reason: "missingLoader",
+      };
+      if (options.onMissingLoader === "throw") {
+        release();
+        throw new Error(
+          `No loader registered for asset type "${ref.type}" while preloading asset graph`
+        );
+      }
+      missing.push(missingLoader);
+      continue;
+    }
+
+    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    requested.push({
+      ...ref,
+      key,
+      entry,
+    });
+  }
+
+  return {
+    requested,
+    missing,
+    release,
+  };
 }

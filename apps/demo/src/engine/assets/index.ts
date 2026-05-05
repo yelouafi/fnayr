@@ -5,10 +5,15 @@ export {
   collectAssetManifestDependencies,
   getAssetManifestEntry,
   parseAssetManifest,
+  preloadAssetGraph,
   resolveAssetManifestDependency,
 } from "@fnayr/assets";
 export type {
   AssetDependencyDiscoveryOptions,
+  AssetGraphPreloadMissing,
+  AssetGraphPreloadOptions,
+  AssetGraphPreloadRequest,
+  AssetGraphPreloadResult,
   AssetManifest,
   AssetManifestDependency,
   AssetManifestEntry,

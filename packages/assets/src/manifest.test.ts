@@ -1,10 +1,52 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AssetManager } from "./manager";
 import {
   collectAssetManifestDependencies,
   getAssetManifestEntry,
   parseAssetManifest,
+  preloadAssetGraph,
   resolveAssetManifestDependency,
 } from "./manifest";
+import type { AssetLoader } from "./types";
+
+function deferredLoader() {
+  const pending = new Map<string, { resolve: (asset: unknown) => void }>();
+  const disposed: unknown[] = [];
+  const loader: AssetLoader<unknown> = {
+    load: vi.fn(
+      (uri: string) =>
+        new Promise((resolve) => {
+          pending.set(uri, { resolve });
+        })
+    ),
+    dispose: vi.fn((asset: unknown) => {
+      disposed.push(asset);
+    }),
+  };
+
+  return {
+    loader,
+    pending,
+    disposed,
+    resolve(uri: string, asset: unknown) {
+      pending.get(uri)?.resolve(asset);
+      pending.delete(uri);
+    },
+  };
+}
+
+function immediateLoader() {
+  const disposed: unknown[] = [];
+  const loader: AssetLoader<unknown> = {
+    load: vi.fn((uri: string) => Promise.resolve(`asset:${uri}`)),
+    dispose: vi.fn((asset: unknown) => {
+      disposed.push(asset);
+    }),
+  };
+  return { loader, disposed };
+}
+
+const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 describe("asset manifest", () => {
   it("parses and normalizes manifest entries", () => {
@@ -224,5 +266,190 @@ describe("asset manifest", () => {
         uri: "textures/normal-mask.png",
       },
     ]);
+  });
+
+  it("preloads an asset graph through the AssetManager", () => {
+    const { manifest, issues } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [
+            { id: "base" },
+            { id: "normal" },
+          ],
+        },
+        {
+          id: "base",
+          type: "texture",
+          uri: "textures/base.png",
+        },
+        {
+          id: "normal",
+          type: "texture",
+          uri: "textures/normal.png",
+        },
+      ],
+    });
+    expect(issues).toEqual([]);
+
+    const assetManager = new AssetManager();
+    const materialLoader = deferredLoader();
+    const textureLoader = deferredLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+
+    const preload = preloadAssetGraph(assetManager, manifest, "mat");
+
+    expect(preload.missing).toEqual([]);
+    expect(preload.requested.map((request) => request.key)).toEqual([
+      "material::materials/mat.json",
+      "texture::textures/base.png",
+      "texture::textures/normal.png",
+    ]);
+    expect(materialLoader.loader.load).toHaveBeenCalledWith(
+      "materials/mat.json",
+      undefined
+    );
+    expect(textureLoader.loader.load).toHaveBeenCalledWith(
+      "textures/base.png",
+      undefined
+    );
+    expect(textureLoader.loader.load).toHaveBeenCalledWith(
+      "textures/normal.png",
+      undefined
+    );
+    expect(assetManager.getStats()).toEqual({
+      total: 3,
+      loading: 3,
+      ready: 0,
+      error: 0,
+    });
+  });
+
+  it("releases graph preload refs idempotently", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ type: "texture", uri: "textures/base.png" }],
+        },
+      ],
+    });
+    const assetManager = new AssetManager();
+    const materialLoader = immediateLoader();
+    const textureLoader = immediateLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+
+    const preload = preloadAssetGraph(assetManager, manifest, "mat");
+    await flush();
+
+    expect(assetManager.getStats()).toEqual({
+      total: 2,
+      loading: 0,
+      ready: 2,
+      error: 0,
+    });
+
+    preload.release();
+    preload.release();
+
+    expect(assetManager.getStats()).toEqual({
+      total: 0,
+      loading: 0,
+      ready: 0,
+      error: 0,
+    });
+    expect(materialLoader.disposed).toEqual(["asset:materials/mat.json"]);
+    expect(textureLoader.disposed).toEqual(["asset:textures/base.png"]);
+  });
+
+  it("dedupes graph preload through normal cache ref-counting", () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ type: "texture", uri: "textures/shared.png" }],
+        },
+      ],
+    });
+    const assetManager = new AssetManager();
+    const materialLoader = deferredLoader();
+    const textureLoader = deferredLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+
+    const first = preloadAssetGraph(assetManager, manifest, "mat");
+    const second = preloadAssetGraph(assetManager, manifest, "mat");
+
+    expect(materialLoader.loader.load).toHaveBeenCalledTimes(1);
+    expect(textureLoader.loader.load).toHaveBeenCalledTimes(1);
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "materials/mat.json"))
+        ?.refCount
+    ).toBe(2);
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "textures/shared.png"))
+        ?.refCount
+    ).toBe(2);
+
+    first.release();
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "textures/shared.png"))
+        ?.refCount
+    ).toBe(1);
+    second.release();
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "textures/shared.png"))
+    ).toBeUndefined();
+  });
+
+  it("reports missing loaders by default and can throw with cleanup", () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ type: "texture", uri: "textures/missing.png" }],
+        },
+      ],
+    });
+
+    const assetManager = new AssetManager();
+    const materialLoader = deferredLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+
+    const preload = preloadAssetGraph(assetManager, manifest, "mat");
+
+    expect(preload.requested.map((request) => request.key)).toEqual([
+      "material::materials/mat.json",
+    ]);
+    expect(preload.missing).toEqual([
+      {
+        type: "texture",
+        uri: "textures/missing.png",
+        key: "texture::textures/missing.png",
+        reason: "missingLoader",
+      },
+    ]);
+    preload.release();
+
+    expect(() =>
+      preloadAssetGraph(assetManager, manifest, "mat", {
+        onMissingLoader: "throw",
+      })
+    ).toThrow(
+      'No loader registered for asset type "texture" while preloading asset graph'
+    );
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "materials/mat.json"))
+    ).toBeUndefined();
   });
 });

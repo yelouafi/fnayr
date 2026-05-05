@@ -57,6 +57,7 @@ For editor and import workflows, `@fnayr/assets` also exposes an optional manife
 import {
   collectAssetManifestDependencies,
   parseAssetManifest,
+  preloadAssetGraph,
 } from "@fnayr/assets";
 
 const { manifest, issues } = parseAssetManifest({
@@ -78,9 +79,20 @@ const deps = collectAssetManifestDependencies(
   manifest,
   "mat-painted-metal"
 );
+
+const warmup = preloadAssetGraph(
+  assetManager,
+  manifest,
+  "mat-painted-metal"
+);
+
+// Later, release the warmup refs when the editor/view no longer needs them.
+warmup.release();
 ```
 
 Manifest entries provide stable IDs, labels, tags, thumbnails, import metadata, and declared dependencies. Dependency refs can point at another manifest entry by `id`, or stay as direct `{ type, uri }` refs. This is a catalog layer for tools; it does not replace direct ECS asset refs or force a loading policy.
+
+`preloadAssetGraph` is optional. It requests the selected manifest entry and its declared dependency graph through the normal `AssetManager`, so declared sibling assets begin loading immediately and still use normal cache de-duping, ref-counting, and release behavior.
 
 ## Boundary
 
