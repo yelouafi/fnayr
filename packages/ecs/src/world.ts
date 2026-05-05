@@ -17,7 +17,7 @@ import type { EventRegistry } from "./events";
 import { EventBus } from "./events";
 import { EntityManager } from "./entity";
 import { SparseSetStore } from "./storage";
-import { getDefault } from "@fnayr/schema";
+import { getDefault } from "./schema";
 
 const hasOwn = (value: object, key: PropertyKey): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);

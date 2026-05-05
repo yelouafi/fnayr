@@ -8,7 +8,7 @@ import type {
   SchemaValue,
   TaggedUnionSchema,
   TupleSchema,
-} from "@fnayr/schema";
+} from "./schema";
 import {
   validate,
   type ValidationIssue,

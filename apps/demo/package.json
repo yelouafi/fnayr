@@ -13,7 +13,6 @@
   },
   "dependencies": {
     "@fnayr/ecs": "workspace:*",
-    "@fnayr/schema": "workspace:*",
     "@fnayr/shared": "workspace:*",
     "lucide-react": "^0.563.0",
     "react": "^18.2.0",

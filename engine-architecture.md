@@ -26,11 +26,9 @@ The engine is a TypeScript game/application engine built around two main pillars
 Both layers are designed to be fully generic over user-defined registries, giving strong type inference throughout.
 
 ```
-packages/schema/
-└── src/index.ts       # Schema type definitions, builder (`s.*`), and defaults
-
 packages/ecs/
 └── src/
+    ├── schema.ts      # Schema type definitions, builder (`s.*`), and defaults
     ├── types.ts       # Core ECS type definitions and interfaces
     ├── entity.ts      # EntityManager — generational entity IDs
     ├── storage.ts     # SparseSetStore — component storage
@@ -47,7 +45,7 @@ packages/ecs/
     └── index.ts       # ECS re-exports
 
 apps/demo/src/engine/
-├── schema.ts          # Compatibility re-export for `@fnayr/schema`
+├── schema.ts          # Compatibility re-export for `@fnayr/ecs/schema`
 ├── validate.ts        # Compatibility re-export for `@fnayr/ecs/validate`
 ├── materialize.ts     # Compatibility re-export for `@fnayr/ecs/materialize`
 ├── codec.ts           # Compatibility re-export for `@fnayr/ecs/codec`

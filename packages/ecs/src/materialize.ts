@@ -13,7 +13,7 @@ import {
   type StringSchema,
   type TaggedUnionSchema,
   type TupleSchema,
-} from "@fnayr/schema";
+} from "./schema";
 import {
   validate,
   type ValidationIssue,

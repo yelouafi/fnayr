@@ -11,7 +11,7 @@ import type {
   StringSchema,
   TaggedUnionSchema,
   TupleSchema,
-} from "@fnayr/schema";
+} from "./schema";
 
 export type ValidationIssue = {
   path: string;

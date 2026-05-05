@@ -1,4 +1,4 @@
-import type { SchemaLike, SchemaValue } from "@fnayr/schema";
+import type { SchemaLike, SchemaValue } from "./schema";
 
 /**
  * Registry mapping event names to their payload schemas.

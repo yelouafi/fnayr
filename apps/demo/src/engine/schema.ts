@@ -1,1 +1,1 @@
-export * from "@fnayr/schema";
+export * from "@fnayr/ecs/schema";

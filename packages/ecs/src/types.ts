@@ -1,4 +1,4 @@
-import type { SchemaLike, SchemaValue } from "@fnayr/schema";
+import type { SchemaLike, SchemaValue } from "./schema";
 import type { EventRegistry, EventType, EventData } from "./events";
 
 /**

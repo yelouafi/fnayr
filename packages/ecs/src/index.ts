@@ -1,3 +1,4 @@
+export * from "./schema";
 export * from "./types";
 export * from "./entity";
 export * from "./storage";

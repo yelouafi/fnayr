@@ -6,7 +6,7 @@ Got a JSON file describing a world? Parse it into a validated structure, then se
 
 ```ts
 import { parseWorld, serializeWorld } from "@fnayr/ecs";
-import { s } from "@fnayr/schema";
+import { s } from "@fnayr/ecs";
 
 const registry = {
   Transform: s.object({
@@ -66,7 +66,7 @@ Once you have a registry, the runtime API (under the `ecs` namespace) lets you c
 
 ```ts
 import * as ecs from "@fnayr/ecs";
-import { s } from "@fnayr/schema";
+import { s } from "@fnayr/ecs";
 
 const registry = {
   Position: s.object({ x: s.number(), y: s.number() }),

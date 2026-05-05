@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyDefaults, materialize } from "./materialize";
-import { defineSchema } from "@fnayr/schema";
+import { defineSchema } from "./schema";
 
 describe("materialize", () => {
   it("applies defaults before validation", () => {

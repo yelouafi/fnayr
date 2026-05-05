@@ -4,7 +4,6 @@
     { "path": "./apps/demo" },
     { "path": "./apps/server" },
     { "path": "./packages/ecs" },
-    { "path": "./packages/schema" },
     { "path": "./packages/shared" }
   ]
 }

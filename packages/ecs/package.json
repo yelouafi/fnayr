@@ -10,6 +10,7 @@
     "./storage": "./src/storage.ts",
     "./world": "./src/world.ts",
     "./world-json": "./src/world-json.ts",
+    "./schema": "./src/schema.ts",
     "./systems": "./src/systems.ts",
     "./commands": "./src/commands.ts",
     "./hierarchy": "./src/hierarchy.ts",
@@ -24,9 +25,6 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest",
     "test:run": "vitest run"
-  },
-  "dependencies": {
-    "@fnayr/schema": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "^4.5.3",

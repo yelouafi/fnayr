@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineSchema } from "@fnayr/schema";
+import { defineSchema } from "./schema";
 import { validate } from "./validate";
 
 describe("validate", () => {

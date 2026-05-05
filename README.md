@@ -2,7 +2,7 @@
 
 A lightweight, schema-driven **Entity Component System** (ECS) engine for TypeScript. Define your components with schemas, build worlds from JSON, and run game logic with systems, queries, events, and hierarchy — all fully typed.
 
-Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, core schema helpers live in `packages/schema`, the ECS runtime and data serialization live in `packages/ecs`, and shared API/editor types live in `packages/shared`.
+Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, core ECS/schema/data helpers live in `packages/ecs`, and shared API/editor types live in `packages/shared`.
 
 ## Table of Contents
 
@@ -62,7 +62,7 @@ Before you can create worlds and entities, you describe what your components loo
 A registry is just an object mapping component names to schemas. Use the `s` helper:
 
 ```ts
-import { s } from "@fnayr/schema";
+import { s } from "@fnayr/ecs";
 
 const registry = {
   Transform: s.object({
@@ -133,8 +133,7 @@ Once you have a registry, the runtime API (under the `ecs` namespace) lets you c
 ### Creating a World
 
 ```ts
-import { createWorld, Scheduler } from "@fnayr/ecs";
-import { s } from "@fnayr/schema";
+import { createWorld, Scheduler, s } from "@fnayr/ecs";
 
 const registry = {
   Position: s.object({ x: s.number(), y: s.number() }),

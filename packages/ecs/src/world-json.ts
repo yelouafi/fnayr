@@ -5,7 +5,7 @@ import {
   type JsonValue,
   type SerializeOptions,
 } from "./codec";
-import type { SchemaLike, SchemaValue } from "@fnayr/schema";
+import type { SchemaLike, SchemaValue } from "./schema";
 import type { ValidationIssue, ValidationOptions } from "./validate";
 
 export type ComponentRegistry = Record<string, SchemaLike>;
