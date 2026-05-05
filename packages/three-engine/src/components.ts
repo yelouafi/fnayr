@@ -39,6 +39,15 @@ export const colorTuple = defineSchema({
   meta: { kind: "color" },
 });
 
+export const colorRgbTuple = defineSchema({
+  ...s.tuple([
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+  ]),
+  meta: { kind: "color" },
+});
+
 export const TextureAssetRef = defineSchema({
   ...s.object({
     kind: s.literal("asset"),
@@ -128,15 +137,65 @@ export const ModelRenderer = defineSchema(
   })
 );
 
+export const DirectionalLight = defineSchema(
+  s.object({
+    color: colorTuple,
+    intensity: s.number({ default: 1, min: 0 }),
+  })
+);
+
+export const AmbientLight = defineSchema(
+  s.object({
+    color: colorTuple,
+    intensity: s.number({ default: 1, min: 0 }),
+  })
+);
+
+export const PointLight = defineSchema(
+  s.object({
+    color: colorTuple,
+    intensity: s.number({ default: 1, min: 0 }),
+    distance: s.number({ default: 0, min: 0 }),
+    decay: s.number({ default: 2, min: 0 }),
+  })
+);
+
+export const SpotLight = defineSchema(
+  s.object({
+    color: colorTuple,
+    intensity: s.number({ default: 1 }),
+    distance: s.number({ default: 0 }),
+    angle: s.number({ default: Math.PI / 3 }),
+    penumbra: s.number({ default: 0 }),
+    decay: s.number({ default: 2 }),
+    castShadow: s.boolean({ default: false }),
+    showHelper: s.boolean({ default: false }),
+  })
+);
+
+export const Background = defineSchema(
+  s.object({
+    color: colorRgbTuple,
+    intensity: s.number({ default: 1, min: 0 }),
+    blurriness: s.number({ default: 0, min: 0, max: 1 }),
+  })
+);
+
 export const threeEngineRegistry = {
   Transform3D,
   MeshRenderer,
   ModelRenderer,
+  DirectionalLight,
+  AmbientLight,
+  PointLight,
+  SpotLight,
+  Background,
 } as const;
 
 export type Vec3 = InferSchema<typeof vec3Schema>;
 export type Quat = InferSchema<typeof quatIdentitySchema>;
 export type ColorRgba = InferSchema<typeof colorTuple>;
+export type ColorRgb = InferSchema<typeof colorRgbTuple>;
 export type TextureAssetRefData = InferSchema<typeof TextureAssetRef>;
 export type GlbAssetRefData = InferSchema<typeof GlbAssetRef>;
 export type Transform3DData = InferSchema<typeof Transform3D>;
@@ -144,3 +203,8 @@ export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;
 export type StandardMaterialData = InferSchema<typeof StandardMaterial>;
 export type MeshRendererData = InferSchema<typeof MeshRenderer>;
 export type ModelRendererData = InferSchema<typeof ModelRenderer>;
+export type DirectionalLightData = InferSchema<typeof DirectionalLight>;
+export type AmbientLightData = InferSchema<typeof AmbientLight>;
+export type PointLightData = InferSchema<typeof PointLight>;
+export type SpotLightData = InferSchema<typeof SpotLight>;
+export type BackgroundData = InferSchema<typeof Background>;

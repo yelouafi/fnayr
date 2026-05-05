@@ -9,9 +9,9 @@ ECS data is the source of truth.
 Three.js objects are runtime projections.
 ```
 
-You author serializable components like `Transform3D`, `MeshRenderer`, and `ModelRenderer`. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
+You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, cameras, and lights come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, physics, and cameras come later.
 
 ## Install
 
@@ -21,6 +21,8 @@ Inside this monorepo, use it as a workspace package:
 import {
   GltfAssetLoader,
   RenderRuntime,
+  createBackgroundSyncSystem,
+  createLightSyncSystem,
   createRenderSyncSystem,
   createModelHandler,
   createTextureHandler,
@@ -112,6 +114,11 @@ threeEngineRegistry = {
   Transform3D,
   MeshRenderer,
   ModelRenderer,
+  DirectionalLight,
+  AmbientLight,
+  PointLight,
+  SpotLight,
+  Background,
 }
 ```
 
@@ -150,6 +157,44 @@ MeshRenderer {
 ```ts
 ModelRenderer {
   asset: { kind: "asset", type: "glb", uri, sub?, options? },
+}
+```
+
+Light components store serializable light data:
+
+```ts
+DirectionalLight {
+  color: [r, g, b, a],
+  intensity,
+}
+
+PointLight {
+  color: [r, g, b, a],
+  intensity,
+  distance,
+  decay,
+}
+
+SpotLight {
+  color: [r, g, b, a],
+  intensity,
+  distance,
+  angle,
+  penumbra,
+  decay,
+  castShadow,
+  showHelper,
+}
+
+AmbientLight {
+  color: [r, g, b, a],
+  intensity,
+}
+
+Background {
+  color: [r, g, b],
+  intensity,
+  blurriness,
 }
 ```
 
@@ -208,7 +253,35 @@ On the next frame:
 
 - `createTransformSyncSystem` copies `Transform3D` into the `Object3D`.
 - `createPrimitiveRenderSystem` rebuilds primitive geometry and updates material fields.
+- `createLightSyncSystem` creates and updates Three.js light objects.
+- `createBackgroundSyncSystem` applies scene background color, intensity, and blurriness.
 - A host asset pipeline can resolve `baseColorTexture` and assign the runtime `THREE.Texture`.
+
+## Lights And Background
+
+Use the light systems alongside the mesh/model systems:
+
+```ts
+const lightSync = createLightSyncSystem(runtime.scene, runtime, {
+  helperLayer: 1,
+});
+const backgroundSync = createBackgroundSyncSystem(runtime.scene);
+
+function frame(dt: number) {
+  world.beginFrame();
+
+  const commands = new CommandBuffer(world);
+  renderSync(world, dt, commands);
+  lightSync(world, dt, commands);
+  backgroundSync(world, dt, commands);
+  transformSync(world, dt, commands);
+  commands.flush();
+
+  world.endFrame();
+}
+```
+
+Directional and point lights always get helpers. Spot lights get helpers when `showHelper` is true. The optional `helperLayer` lets an editor put those helper objects on a camera layer without the package knowing about editor-specific constants.
 
 ## GLB Assets
 
@@ -304,7 +377,7 @@ This package does not yet own:
 - full material asset graphs beyond `baseColorTexture`
 - WebGPU renderer setup
 - physics bodies and colliders
-- cameras and lights
+- cameras
 - editor commands or undo/redo
 
 Those should be built as later vertical slices using the same rule: authored ECS data first, runtime objects second.

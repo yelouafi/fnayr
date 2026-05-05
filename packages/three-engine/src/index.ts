@@ -5,5 +5,6 @@ export {
   TextureAssetLoader,
   type TextureAsset,
 } from "./loaders";
+export * from "./lights";
 export * from "./runtime";
 export * from "./systems";
