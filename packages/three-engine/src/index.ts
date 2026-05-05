@@ -7,6 +7,7 @@ export {
   type TextureAsset,
 } from "./loaders";
 export * from "./lights";
+export * from "./materials";
 export * from "./render-surface";
 export * from "./runtime";
 export * from "./systems";

@@ -122,10 +122,33 @@ export const StandardMaterial = defineSchema(
   })
 );
 
+export const MaterialAssetRef = defineSchema({
+  ...s.object({
+    kind: s.literal("material"),
+    uri: s.string(),
+    sub: {
+      ...s.optional(s.string()),
+      meta: { hidden: true },
+    },
+    options: {
+      ...s.optional(s.object({}, { allowUnknown: true })),
+      meta: { hidden: true },
+    },
+  }),
+  meta: { kind: "materialRef" },
+});
+
+export const MaterialGraph = defineSchema(
+  s.tagged("kind", {
+    standard: StandardMaterial,
+    material: MaterialAssetRef,
+  })
+);
+
 export const MeshRenderer = defineSchema(
   s.object({
     geometry: PrimitiveGeometry,
-    material: StandardMaterial,
+    material: MaterialGraph,
     castShadow: s.boolean({ default: false }),
     receiveShadow: s.boolean({ default: false }),
   })
@@ -266,6 +289,8 @@ export type GlbAssetRefData = InferSchema<typeof GlbAssetRef>;
 export type Transform3DData = InferSchema<typeof Transform3D>;
 export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;
 export type StandardMaterialData = InferSchema<typeof StandardMaterial>;
+export type MaterialAssetRefData = InferSchema<typeof MaterialAssetRef>;
+export type MaterialGraphData = InferSchema<typeof MaterialGraph>;
 export type MeshRendererData = InferSchema<typeof MeshRenderer>;
 export type ModelRendererData = InferSchema<typeof ModelRenderer>;
 export type DirectionalLightData = InferSchema<typeof DirectionalLight>;

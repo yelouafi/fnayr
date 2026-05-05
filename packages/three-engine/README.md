@@ -11,7 +11,7 @@ Three.js objects are runtime projections.
 
 You author serializable components like `Transform3D`, `MeshRenderer`, `ModelRenderer`, cameras, and lights. The engine creates and updates `THREE.Object3D` instances from those components, then disposes them when the ECS data changes.
 
-This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, camera sync, renderer settings, render-surface helpers with WebGL/WebGPU backend selection, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, and physics come later.
+This package currently covers the first slices: primitive mesh rendering, model renderer data, standard material data with optional base-color texture refs, serializable material refs, camera sync, renderer settings, render-surface helpers with WebGL/WebGPU backend selection, light and background sync, transform sync, hierarchy sync, glTF instantiation helpers, Three-specific asset loaders and handlers, and cleanup. Asset manifests, TSL material graphs, and physics come later.
 
 ## Install
 
@@ -42,6 +42,7 @@ Create an ECS world with the built-in Three engine registry:
 import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import {
   RenderRuntime,
+  createCameraSyncSystem,
   createRenderSurface,
   createRenderSyncSystem,
   createTransformSyncSystem,
@@ -167,13 +168,20 @@ MeshRenderer {
     | { kind: "box", width, height, depth }
     | { kind: "sphere", radius, widthSegments, heightSegments }
     | { kind: "plane", width, height },
-  material: {
-    kind: "standard",
-    color: [r, g, b, a],
-    roughness,
-    metalness,
-    baseColorTexture?: { kind: "asset", type: "texture", uri },
-  },
+  material:
+    | {
+        kind: "standard",
+        color: [r, g, b, a],
+        roughness,
+        metalness,
+        baseColorTexture?: { kind: "asset", type: "texture", uri },
+      }
+    | {
+        kind: "material",
+        uri,
+        sub?,
+        options?,
+      },
   castShadow,
   receiveShadow,
 }
@@ -286,12 +294,14 @@ if (mesh) {
     widthSegments: 32,
     heightSegments: 16,
   };
-  mesh.material.color = [0.2, 0.5, 1, 1];
-  mesh.material.baseColorTexture = {
-    kind: "asset",
-    type: "texture",
-    uri: "textures/checker.png",
-  };
+  if (mesh.material.kind === "standard") {
+    mesh.material.color = [0.2, 0.5, 1, 1];
+    mesh.material.baseColorTexture = {
+      kind: "asset",
+      type: "texture",
+      uri: "textures/checker.png",
+    };
+  }
 }
 ```
 
@@ -426,6 +436,35 @@ resolver.register(createTextureHandler());
 
 The texture handler updates only runtime material state. The authored material color, roughness, metalness, and texture ref remain ordinary ECS data.
 
+## Material Refs
+
+`MeshRenderer.material` can also point at a serializable material asset:
+
+```ts
+world.setComponent(cube, "MeshRenderer", {
+  geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+  material: {
+    kind: "material",
+    uri: "materials/painted-metal",
+    sub: "blue",
+  },
+  castShadow: false,
+  receiveShadow: false,
+});
+```
+
+Material refs are intentionally separate from texture `assetRef` fields for now. The generic asset request system still owns `baseColorTexture`, while the primitive render system can resolve material refs through a host-provided resolver:
+
+```ts
+const renderSync = createPrimitiveRenderSystem(runtime, {
+  materialResolver(ref) {
+    return materialLibrary.get(ref.uri, ref.sub);
+  },
+});
+```
+
+The resolver returns standard material data today. Later slices can let that same authored ref resolve to richer material graphs and TSL-compiled runtime materials without changing the `MeshRenderer` shape.
+
 ## Hierarchy
 
 The transform sync system can mirror an ECS hierarchy into the Three scene graph:
@@ -449,6 +488,7 @@ The primitive renderer defaults to the canonical `MeshRenderer` component. Durin
 const renderSync = createPrimitiveRenderSystem(runtime, {
   meshComponent: "LegacyMesh",
   transformComponent: "Transform3D",
+  materialResolver: (ref) => materialLibrary.get(ref.uri, ref.sub),
   toMeshRenderer(value) {
     const legacyMesh = value as {
       geometry: unknown;
@@ -476,7 +516,7 @@ This package does not yet own:
 
 - asset manifests, URI resolution, retry policy, or editor import workflows
 - TSL / NodeMaterial graph compilation
-- full material asset graphs beyond `baseColorTexture`
+- material asset import, editing, and graph serialization beyond standard material refs
 - physics bodies and colliders
 - editor commands or undo/redo
 

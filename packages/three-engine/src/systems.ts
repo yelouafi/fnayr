@@ -9,16 +9,34 @@ import type {
 } from "@fnayr/ecs";
 import type {
   GlbAssetRefData,
+  MaterialGraphData,
   MeshRendererData,
   PrimitiveGeometryData,
-  StandardMaterialData,
   Transform3DData,
 } from "./components";
+import {
+  applyMaterial,
+  createMaterial,
+  type MaterialResolver,
+} from "./materials";
 import type { RenderRuntime } from "./runtime";
+
+export {
+  applyMaterial,
+  applyStandardMaterial,
+  cloneStandardMaterialData,
+  createMaterial,
+  createStandardMaterial,
+  defaultStandardMaterial,
+  isMaterialAssetRefData,
+  isStandardMaterialData,
+  resolveMaterialGraph,
+} from "./materials";
+export type { MaterialResolver } from "./materials";
 
 export type MeshRendererLike = {
   geometry?: PrimitiveGeometryData;
-  material?: StandardMaterialData;
+  material?: MaterialGraphData;
   castShadow?: boolean;
   receiveShadow?: boolean;
 };
@@ -35,6 +53,7 @@ export type PrimitiveRenderSystemOptions<R extends ComponentRegistry> = {
     entity: number,
     world: World<R>
   ) => MeshRendererLike | undefined;
+  materialResolver?: MaterialResolver;
 };
 
 export type ModelRenderSystemOptions<R extends ComponentRegistry> = {
@@ -66,13 +85,6 @@ const defaultGeometry: PrimitiveGeometryData = {
   depth: 1,
 };
 
-const defaultMaterial: StandardMaterialData = {
-  kind: "standard",
-  color: [0.8, 0.8, 0.8, 1],
-  roughness: 0.5,
-  metalness: 0,
-};
-
 export function createPrimitiveGeometry(
   geometry: PrimitiveGeometryData = defaultGeometry
 ): THREE.BufferGeometry {
@@ -92,44 +104,6 @@ export function createPrimitiveGeometry(
     case "plane":
       return new THREE.PlaneGeometry(geometry.width, geometry.height);
   }
-}
-
-export function createStandardMaterial(
-  material: StandardMaterialData = defaultMaterial
-): THREE.MeshStandardMaterial {
-  const color = material.color;
-  return new THREE.MeshStandardMaterial({
-    color: new THREE.Color(color[0], color[1], color[2]),
-    opacity: color[3],
-    transparent: color[3] < 1,
-    roughness: material.roughness,
-    metalness: material.metalness,
-  });
-}
-
-export function applyStandardMaterial(
-  target: THREE.Material | THREE.Material[],
-  material: StandardMaterialData = defaultMaterial
-): THREE.MeshStandardMaterial {
-  if (Array.isArray(target)) {
-    target.forEach((entry) => entry.dispose());
-    return createStandardMaterial(material);
-  }
-  if (!(target instanceof THREE.MeshStandardMaterial)) {
-    target.dispose();
-    return createStandardMaterial(material);
-  }
-  const color = material.color;
-  target.color.setRGB(color[0], color[1], color[2]);
-  target.opacity = color[3];
-  const nextTransparent = color[3] < 1;
-  if (target.transparent !== nextTransparent) {
-    target.transparent = nextTransparent;
-    target.needsUpdate = true;
-  }
-  target.roughness = material.roughness;
-  target.metalness = material.metalness;
-  return target;
 }
 
 export function applyTransform(
@@ -209,11 +183,12 @@ function createMeshObject<R extends ComponentRegistry>(
   entity: number,
   world: World<R>,
   runtime: RenderRuntime<R>,
-  transformComponent: ComponentType<R>
+  transformComponent: ComponentType<R>,
+  materialResolver?: MaterialResolver
 ): void {
   const mesh = new THREE.Mesh(
     createPrimitiveGeometry(data.geometry),
-    createStandardMaterial(data.material)
+    createMaterial(data.material, materialResolver)
   );
   mesh.userData.entityId = entity;
   mesh.castShadow = data.castShadow ?? false;
@@ -239,6 +214,7 @@ export function createPrimitiveRenderSystem<R extends ComponentRegistry>(
   const transformComponent = (options.transformComponent ??
     "Transform3D") as ComponentType<R>;
   const toMeshRenderer = options.toMeshRenderer ?? identityMeshRenderer;
+  const materialResolver = options.materialResolver;
 
   return (world: World<R>, _dt: number, _commands: Commands<R>) => {
     for (const entity of world.getRemoved(meshComponent)) {
@@ -251,7 +227,14 @@ export function createPrimitiveRenderSystem<R extends ComponentRegistry>(
       if (!data) {
         continue;
       }
-      createMeshObject(data, entity, world, runtime, transformComponent);
+      createMeshObject(
+        data,
+        entity,
+        world,
+        runtime,
+        transformComponent,
+        materialResolver
+      );
     }
 
     for (const entity of world.getUpdated(meshComponent)) {
@@ -264,13 +247,20 @@ export function createPrimitiveRenderSystem<R extends ComponentRegistry>(
 
       const obj = runtime.get(entity);
       if (!(obj instanceof THREE.Mesh)) {
-        createMeshObject(data, entity, world, runtime, transformComponent);
+        createMeshObject(
+          data,
+          entity,
+          world,
+          runtime,
+          transformComponent,
+          materialResolver
+        );
         continue;
       }
 
       obj.geometry.dispose();
       obj.geometry = createPrimitiveGeometry(data.geometry);
-      obj.material = applyStandardMaterial(obj.material, data.material);
+      obj.material = applyMaterial(obj.material, data.material, materialResolver);
       obj.castShadow = data.castShadow ?? false;
       obj.receiveShadow = data.receiveShadow ?? false;
     }

@@ -14,11 +14,14 @@ import {
   createTransformSyncSystem,
   instantiateGltfModel,
 } from "./systems";
+import type { MaterialResolver } from "./materials";
 
-function setup() {
+function setup(options: { materialResolver?: MaterialResolver } = {}) {
   const world = createWorld(threeEngineRegistry);
   const runtime = new RenderRuntime(world);
-  const renderSync = createPrimitiveRenderSystem(runtime);
+  const renderSync = createPrimitiveRenderSystem(runtime, {
+    materialResolver: options.materialResolver,
+  });
   const transformSync = createTransformSyncSystem(runtime);
 
   function frame(fn?: () => void) {
@@ -41,13 +44,17 @@ describe("three-engine primitive rendering", () => {
     expect(ModelRenderer.type).toBe("object");
     expect(ModelRenderer.properties.asset.meta?.kind).toBe("assetRef");
     expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
-    expect(MeshRenderer.properties.material.type).toBe("object");
+    expect(MeshRenderer.properties.material.type).toBe("taggedUnion");
+    expect(MeshRenderer.properties.material.variants.material.meta?.kind).toBe(
+      "materialRef"
+    );
     expect(
-      MeshRenderer.properties.material.properties.baseColorTexture.type
+      MeshRenderer.properties.material.variants.standard.properties
+        .baseColorTexture.type
     ).toBe("optional");
     expect(
-      MeshRenderer.properties.material.properties.baseColorTexture.inner.meta
-        ?.kind
+      MeshRenderer.properties.material.variants.standard.properties
+        .baseColorTexture.inner.meta?.kind
     ).toBe("assetRef");
   });
 
@@ -84,6 +91,67 @@ describe("three-engine primitive rendering", () => {
     expect(material.color.b).toBe(0);
     expect(material.roughness).toBe(0.25);
     expect(material.metalness).toBe(0.75);
+  });
+
+  it("resolves material refs through primitive render system options", () => {
+    const materialResolver = vi.fn((ref) =>
+      ref.uri === "materials/blue"
+        ? {
+            kind: "standard" as const,
+            color: [0.1, 0.2, 0.9, 0.7] as [number, number, number, number],
+            roughness: 0.8,
+            metalness: 0.3,
+          }
+        : undefined
+    );
+    const { world, runtime, frame } = setup({ materialResolver });
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+        material: { kind: "material", uri: "materials/blue" },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    expect(materialResolver).toHaveBeenCalledWith({
+      kind: "material",
+      uri: "materials/blue",
+    });
+
+    const mesh = runtime.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.color.r).toBe(0.1);
+    expect(material.color.g).toBe(0.2);
+    expect(material.color.b).toBe(0.9);
+    expect(material.opacity).toBe(0.7);
+    expect(material.transparent).toBe(true);
+    expect(material.roughness).toBe(0.8);
+    expect(material.metalness).toBe(0.3);
+  });
+
+  it("falls back to the default material for unresolved material refs", () => {
+    const { world, runtime, frame } = setup({ materialResolver: () => undefined });
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+        material: { kind: "material", uri: "materials/missing" },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    const mesh = runtime.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.color.r).toBe(0.8);
+    expect(material.color.g).toBe(0.8);
+    expect(material.color.b).toBe(0.8);
+    expect(material.roughness).toBe(0.5);
+    expect(material.metalness).toBe(0);
   });
 
   it("applies Transform3D when the mesh is created and when it changes", () => {
@@ -144,6 +212,9 @@ describe("three-engine primitive rendering", () => {
         widthSegments: 16,
         heightSegments: 8,
       };
+      if (renderer.material.kind !== "standard") {
+        throw new Error("Expected an inline standard material");
+      }
       renderer.material.color = [0, 1, 0, 0.5];
       renderer.material.roughness = 0.9;
       renderer.material.metalness = 0.1;

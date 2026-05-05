@@ -3,6 +3,7 @@ import type { ComponentRegistry } from "@fnayr/ecs";
 import type { AssetTypeHandler } from "@fnayr/assets";
 import type { MeshRendererData } from "./components";
 import type { RenderRuntime } from "./runtime";
+import { isStandardMaterialData } from "./materials";
 import {
   instantiateGltfModel,
   type GltfAsset,
@@ -26,7 +27,12 @@ function syncMaterialFields(
   material: THREE.MeshStandardMaterial,
   data: MeshRendererData
 ): void {
-  const color = data.material.color;
+  const materialData = data.material;
+  if (!isStandardMaterialData(materialData)) {
+    return;
+  }
+
+  const color = materialData.color;
   material.color.setRGB(color[0], color[1], color[2]);
   material.opacity = color[3];
   const transparent = color[3] < 1;
@@ -34,8 +40,11 @@ function syncMaterialFields(
     material.transparent = transparent;
     material.needsUpdate = true;
   }
-  material.roughness = data.material.roughness;
-  material.metalness = data.material.metalness;
+  material.roughness = materialData.roughness;
+  material.metalness = materialData.metalness;
+  if (!materialData.baseColorTexture) {
+    clearBaseColorTexture(material);
+  }
 }
 
 function clearBaseColorTexture(material: THREE.MeshStandardMaterial): void {

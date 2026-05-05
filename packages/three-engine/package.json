@@ -10,6 +10,7 @@
     "./components": "./src/components.ts",
     "./lights": "./src/lights.ts",
     "./loaders": "./src/loaders/index.ts",
+    "./materials": "./src/materials.ts",
     "./render-surface": "./src/render-surface.ts",
     "./runtime": "./src/runtime.ts",
     "./systems": "./src/systems.ts"

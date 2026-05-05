@@ -34,6 +34,11 @@ function createRenderedMesh() {
       color: [1, 1, 1, 1],
       roughness: 0.5,
       metalness: 0,
+      baseColorTexture: {
+        kind: "asset",
+        type: "texture",
+        uri: "base-color.png",
+      },
     },
     castShadow: false,
     receiveShadow: false,
@@ -118,6 +123,9 @@ describe("three-engine asset handlers", () => {
     const appliedTexture = material.map!;
     const dispose = vi.spyOn(appliedTexture, "dispose");
     const meshRenderer = world.getMut(entity, "MeshRenderer")!;
+    if (meshRenderer.material.kind !== "standard") {
+      throw new Error("Expected an inline standard material");
+    }
     meshRenderer.material.color = [0.25, 0.5, 0.75, 0.4];
     meshRenderer.material.roughness = 0.8;
     meshRenderer.material.metalness = 0.2;
