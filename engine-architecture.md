@@ -29,6 +29,14 @@ Both layers are designed to be fully generic over user-defined registries, givin
 packages/schema/
 └── src/index.ts       # Schema type definitions, builder (`s.*`), and defaults
 
+packages/data/
+└── src/
+    ├── validate.ts    # Runtime validation against schemas
+    ├── materialize.ts # Default-filling + validation (deserialize path)
+    ├── codec.ts       # Serialize / deserialize between runtime values and JSON
+    ├── world.ts       # JSON ↔ World parse/serialize (data-level, no ECS runtime)
+    └── index.ts       # Data-layer re-exports
+
 packages/ecs/
 └── src/
     ├── types.ts       # Core ECS type definitions and interfaces
@@ -43,12 +51,12 @@ packages/ecs/
 
 apps/demo/src/engine/
 ├── schema.ts          # Compatibility re-export for `@fnayr/schema`
-├── validate.ts        # Runtime validation against schemas
-├── materialize.ts     # Default-filling + validation (deserialize path)
-├── codec.ts           # Serialize / deserialize between runtime values and JSON
+├── validate.ts        # Compatibility re-export for `@fnayr/data/validate`
+├── materialize.ts     # Compatibility re-export for `@fnayr/data/materialize`
+├── codec.ts           # Compatibility re-export for `@fnayr/data/codec`
 ├── math.ts            # Math codecs (Vec2, Vec3, Mat4, Color, etc.)
 ├── asset.ts           # Asset reference schema and codec
-├── world.ts           # JSON ↔ World parse/serialize (data-level, no ECS runtime)
+├── world.ts           # Compatibility re-export for `@fnayr/data/world`
 ├── index.ts           # Public re-exports
 └── ecs/
     ├── *.ts           # Compatibility re-exports for `@fnayr/ecs`

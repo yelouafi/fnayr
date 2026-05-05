@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as fc from "fast-check";
 import { deserialize, serialize } from "./codec";
-import { defineSchema } from "./schema";
+import { defineSchema } from "@fnayr/schema";
 
 const finiteNumberArb = fc.double({
   min: -1_000,

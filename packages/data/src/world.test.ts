@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseWorld, serializeWorld, type ComponentRegistry } from "./world";
-import { defineSchema, s } from "./schema";
+import { defineSchema, s } from "@fnayr/schema";
 
 const registry: ComponentRegistry = {
   Transform: defineSchema({

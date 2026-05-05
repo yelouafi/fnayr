@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { deserialize, serialize } from "./codec";
-import { defineSchema } from "./schema";
+import { defineSchema } from "@fnayr/schema";
 
 describe("serialize", () => {
   it("omits optional undefined fields and reports unknown keys by default", () => {

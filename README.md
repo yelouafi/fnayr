@@ -2,7 +2,7 @@
 
 A lightweight, schema-driven **Entity Component System** (ECS) engine for TypeScript. Define your components with schemas, build worlds from JSON, and run game logic with systems, queries, events, and hierarchy — all fully typed.
 
-Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, core schema helpers live in `packages/schema`, the ECS runtime lives in `packages/ecs`, and shared API/editor types live in `packages/shared`.
+Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, core schema helpers live in `packages/schema`, data serialization lives in `packages/data`, the ECS runtime lives in `packages/ecs`, and shared API/editor types live in `packages/shared`.
 
 ## Table of Contents
 
@@ -83,7 +83,7 @@ Available types: `s.number()`, `s.string()`, `s.boolean()`, `s.tuple()`, `s.obje
 Got a JSON file describing a world? Parse it into a validated structure, then serialize it back whenever you need to save:
 
 ```ts
-import { parseWorld, serializeWorld } from "./apps/demo/src/engine";
+import { parseWorld, serializeWorld } from "@fnayr/data";
 
 const worldJson = {
   version: 1,
