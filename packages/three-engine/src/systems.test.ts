@@ -449,4 +449,44 @@ describe("three-engine primitive rendering", () => {
     expect(clone.getObjectByName("arm")?.visible).toBe(true);
     expect(clone.getObjectByName("head")?.visible).toBe(false);
   });
+
+  it("instantiates glTF clones with indexed node and mesh sub-selections", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const arm = new THREE.Group();
+    arm.name = "arm";
+    const hand = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    hand.name = "hand";
+    arm.add(hand);
+    const head = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    head.name = "head";
+    source.add(arm, head);
+
+    const nodeEntity = world.createEntity();
+    const nodeClone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity: nodeEntity, world, runtime, sub: "node/0" }
+    );
+
+    expect(nodeClone.getObjectByName("arm")?.visible).toBe(true);
+    expect(nodeClone.getObjectByName("hand")?.visible).toBe(true);
+    expect(nodeClone.getObjectByName("head")?.visible).toBe(false);
+
+    const meshEntity = world.createEntity();
+    const meshClone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      { entity: meshEntity, world, runtime, sub: "mesh/1" }
+    );
+
+    expect(meshClone.getObjectByName("arm")?.visible).toBe(false);
+    expect(meshClone.getObjectByName("hand")?.visible).toBe(false);
+    expect(meshClone.getObjectByName("head")?.visible).toBe(true);
+  });
 });

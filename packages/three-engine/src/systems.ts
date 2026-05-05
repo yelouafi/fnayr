@@ -120,6 +120,50 @@ export function applyTransform(
   obj.scale.set(data.scale[0], data.scale[1], data.scale[2]);
 }
 
+function parseSubAssetIndex(
+  sub: string,
+  kind: "node" | "mesh"
+): number | undefined {
+  const prefix = `${kind}/`;
+  if (!sub.startsWith(prefix)) {
+    return undefined;
+  }
+  const raw = sub.slice(prefix.length);
+  if (!/^\d+$/.test(raw)) {
+    return undefined;
+  }
+  return Number(raw);
+}
+
+function findModelSubNode(
+  clone: THREE.Object3D,
+  sub: string
+): THREE.Object3D | undefined {
+  const nodeIndex = parseSubAssetIndex(sub, "node");
+  if (nodeIndex !== undefined) {
+    const nodes: THREE.Object3D[] = [];
+    clone.traverse((node) => {
+      if (node !== clone) {
+        nodes.push(node);
+      }
+    });
+    return nodes[nodeIndex];
+  }
+
+  const meshIndex = parseSubAssetIndex(sub, "mesh");
+  if (meshIndex !== undefined) {
+    const meshes: THREE.Object3D[] = [];
+    clone.traverse((node) => {
+      if ((node as THREE.Mesh).isMesh) {
+        meshes.push(node);
+      }
+    });
+    return meshes[meshIndex];
+  }
+
+  return clone.getObjectByName(sub);
+}
+
 function applyModelSubSelection(
   clone: THREE.Object3D,
   sub: string | undefined,
@@ -129,7 +173,7 @@ function applyModelSubSelection(
     return;
   }
 
-  const subNode = clone.getObjectByName(sub);
+  const subNode = findModelSubNode(clone, sub);
   if (!subNode) {
     console.warn(
       `Sub-object "${sub}" not found in glTF scene for entity ${entity}; showing full clone.`

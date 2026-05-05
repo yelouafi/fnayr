@@ -31,6 +31,8 @@ type AssetDragPayload = {
   id?: string;
   path?: string;
   uri?: string;
+  sub?: string;
+  label?: string;
   type?: AssetType | string | null;
 };
 
@@ -115,7 +117,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         checkTypeWarningForType(
           payload.type ?? (payload.path ? inferAssetType(payload.path) : null)
         );
-        onChange({ ...value, uri: payload.uri ?? payload.path ?? "" });
+        onChange({
+          ...value,
+          uri: payload.uri ?? payload.path ?? "",
+          sub: payload.sub ?? "",
+        });
         return;
       } catch {}
     }

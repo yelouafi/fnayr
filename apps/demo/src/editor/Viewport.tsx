@@ -134,6 +134,7 @@ export function Viewport({ session }: Props) {
 
     let uri: string | null = null;
     let type: string | null = null;
+    let sub = "";
     let name = "Imported Asset";
 
     // Internal asset browser drop
@@ -143,12 +144,15 @@ export function Viewport({ session }: Props) {
         const parsed = JSON.parse(assetData) as {
           path?: string;
           uri?: string;
+          sub?: string;
+          label?: string;
           type: string | null;
         };
         uri = parsed.uri ?? parsed.path ?? null;
         type = parsed.type;
+        sub = parsed.sub ?? "";
         const parts = (parsed.path ?? parsed.uri ?? "").split("/");
-        name = parts[parts.length - 1];
+        name = parsed.label ?? parts[parts.length - 1];
       } catch {}
     }
 
@@ -195,7 +199,7 @@ export function Viewport({ session }: Props) {
 
     if (type === "glb") {
       world.setComponent(entity, "ModelRenderer", {
-        asset: { kind: "asset", type: "glb", uri, sub: "", options: {} },
+        asset: { kind: "asset", type: "glb", uri, sub, options: {} },
       });
     } else if (type === "texture") {
       world.setComponent(entity, "MeshRenderer", {
@@ -223,6 +227,7 @@ export function Viewport({ session }: Props) {
 
   return (
     <div
+      data-testid="viewport"
       ref={containerRef}
       className="flex-1 min-w-0 min-h-0 relative bg-editor-bg"
       onDragOver={handleViewportDragOver}

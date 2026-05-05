@@ -204,5 +204,51 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     });
 
   await page.getByTestId("asset-folder-models").click();
-  await expect(page.getByTestId("asset-entry-models-robot-glb")).toBeVisible();
+  const robotEntry = page.getByTestId("asset-entry-models-robot-glb");
+  await expect(robotEntry).toBeVisible();
+  await page.getByTestId("asset-contents-toggle-models-robot-glb").click();
+
+  const nodeSubAsset = page.getByTestId("asset-subasset-models-robot-glb-node-0");
+  const meshSubAsset = page.getByTestId("asset-subasset-models-robot-glb-mesh-0");
+  await expect(nodeSubAsset).toBeVisible();
+  await expect(meshSubAsset).toBeVisible();
+
+  await nodeSubAsset.dragTo(page.getByTestId("viewport"));
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "ModelRenderer")?.asset;
+      })
+    )
+    .toMatchObject({
+      uri: "asset:models-robot",
+      sub: "node/0",
+    });
+
+  await page.getByTitle("Add entity").click();
+  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await page.getByText("ModelRenderer", { exact: true }).click();
+
+  const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
+  await glbDropzone.scrollIntoViewIfNeeded();
+  await meshSubAsset.scrollIntoViewIfNeeded();
+  await meshSubAsset.dragTo(glbDropzone);
+
+  await expect(page.getByTestId("asset-ref-uri-glb").first()).toHaveValue(
+    "asset:models-robot"
+  );
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "ModelRenderer")?.asset;
+      })
+    )
+    .toMatchObject({
+      uri: "asset:models-robot",
+      sub: "mesh/0",
+    });
 });

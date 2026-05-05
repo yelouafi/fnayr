@@ -26,6 +26,7 @@ import type { EcsWorld } from "../engine/ecs/world";
 import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
+import type { GltfSubAsset } from "./gltfManifestIndex";
 
 type Registry = typeof renderingRegistry;
 
@@ -63,6 +64,29 @@ function testIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function getRenderableGltfSubAssets(
+  assetManifestStore: AssetManifestStore,
+  path: string
+): GltfSubAsset[] {
+  const entry = assetManifestStore.getEntryByUri(path);
+  const gltf = isRecord(entry?.meta?.gltf) ? entry.meta.gltf : undefined;
+  const subAssets = Array.isArray(gltf?.subAssets) ? gltf.subAssets : [];
+  return subAssets.filter((subAsset): subAsset is GltfSubAsset => {
+    if (!isRecord(subAsset)) {
+      return false;
+    }
+    return (
+      (subAsset.kind === "node" || subAsset.kind === "mesh") &&
+      typeof subAsset.id === "string" &&
+      typeof subAsset.label === "string"
+    );
+  });
+}
+
 function iconForFile(name: string) {
   const type = inferAssetType(name);
   const props = { size: 14, strokeWidth: 1.75 };
@@ -95,41 +119,88 @@ function FileEntry({
 }: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
   const catalogEntry = assetManifestStore.getEntryByUri(node.path);
+  const subAssets = getRenderableGltfSubAssets(assetManifestStore, node.path);
+  const [contentsOpen, setContentsOpen] = useState(false);
+  const stableUri = catalogEntry
+    ? assetManifestStore.stableUriForEntry(catalogEntry)
+    : node.path;
+
+  const setFileDragPayload = (e: React.DragEvent, subAsset?: GltfSubAsset) => {
+    const inferredType = inferAssetType(node.name);
+    const data = JSON.stringify({
+      id: catalogEntry?.id,
+      path: node.path,
+      uri: stableUri,
+      type: catalogEntry?.type ?? inferredType,
+      sub: subAsset?.id,
+      label: subAsset?.label,
+    });
+    e.dataTransfer.setData("application/x-fnayr-asset", data);
+    e.dataTransfer.effectAllowed = "copy";
+  };
+
   return (
-    <div
-      data-testid={`asset-entry-${testIdPart(node.path)}`}
-      draggable
-      onDragStart={(e) => {
-        const inferredType = inferAssetType(node.name);
-        const data = JSON.stringify({
-          id: catalogEntry?.id,
-          path: node.path,
-          uri: catalogEntry
-            ? assetManifestStore.stableUriForEntry(catalogEntry)
-            : node.path,
-          type: catalogEntry?.type ?? inferredType,
-        });
-        e.dataTransfer.setData("application/x-fnayr-asset", data);
-        e.dataTransfer.effectAllowed = "copy";
-      }}
-      className="group flex items-center gap-2 px-3 py-1 text-secondary hover:text-primary hover:bg-surface/60 cursor-grab text-body"
-    >
-      {thumb ? (
-        <img src={thumb} alt="" className="w-6 h-6 object-contain shrink-0 rounded bg-surface border border-subtle" />
-      ) : (
-        <span className="text-muted">{iconForFile(node.name)}</span>
-      )}
-      <span className="truncate flex-1">{node.name}</span>
-      <button
-        onClick={(e) => {
-          e.stopPropagation();
-          onDelete(node.path);
-        }}
-        className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 shrink-0 cursor-pointer"
-        title="Remove asset"
+    <div>
+      <div
+        data-testid={`asset-entry-${testIdPart(node.path)}`}
+        draggable
+        onDragStart={(e) => setFileDragPayload(e)}
+        className="group flex items-center gap-2 px-3 py-1 text-secondary hover:text-primary hover:bg-surface/60 cursor-grab text-body"
       >
-        <Trash2 size={10} strokeWidth={2} />
-      </button>
+        {subAssets.length > 0 ? (
+          <button
+            data-testid={`asset-contents-toggle-${testIdPart(node.path)}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              setContentsOpen(!contentsOpen);
+            }}
+            className="text-muted hover:text-primary cursor-pointer shrink-0"
+            title={contentsOpen ? "Collapse contents" : "Expand contents"}
+          >
+            {contentsOpen ? (
+              <ChevronDown size={11} strokeWidth={2} />
+            ) : (
+              <ChevronRight size={11} strokeWidth={2} />
+            )}
+          </button>
+        ) : (
+          <span className="w-[11px] shrink-0" />
+        )}
+        {thumb ? (
+          <img src={thumb} alt="" className="w-6 h-6 object-contain shrink-0 rounded bg-surface border border-subtle" />
+        ) : (
+          <span className="text-muted">{iconForFile(node.name)}</span>
+        )}
+        <span className="truncate flex-1">{node.name}</span>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete(node.path);
+          }}
+          className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 shrink-0 cursor-pointer"
+          title="Remove asset"
+        >
+          <Trash2 size={10} strokeWidth={2} />
+        </button>
+      </div>
+      {contentsOpen && subAssets.length > 0 && (
+        <div className="pl-9">
+          {subAssets.map((subAsset) => (
+            <div
+              key={subAsset.id}
+              data-testid={`asset-subasset-${testIdPart(node.path)}-${testIdPart(subAsset.id)}`}
+              draggable
+              onDragStart={(e) => setFileDragPayload(e, subAsset)}
+              className="flex items-center gap-2 px-3 py-1 text-muted hover:text-primary hover:bg-surface/50 cursor-grab text-label"
+              title={`${subAsset.kind}: ${subAsset.id}`}
+            >
+              <Box size={11} strokeWidth={1.75} className="shrink-0" />
+              <span className="truncate flex-1">{subAsset.label}</span>
+              <span className="font-mono text-muted/60 shrink-0">{subAsset.id}</span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
