@@ -1,0 +1,283 @@
+import { describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import { createWorld, CommandBuffer, Hierarchy } from "@fnayr/ecs";
+import { MeshRenderer, threeEngineRegistry, Transform3D } from "./components";
+import { RenderRuntime } from "./runtime";
+import {
+  createPrimitiveRenderSystem,
+  createTransformSyncSystem,
+} from "./systems";
+
+function setup() {
+  const world = createWorld(threeEngineRegistry);
+  const runtime = new RenderRuntime(world);
+  const renderSync = createPrimitiveRenderSystem(runtime);
+  const transformSync = createTransformSyncSystem(runtime);
+
+  function frame(fn?: () => void) {
+    world.beginFrame();
+    fn?.();
+    const commands = new CommandBuffer(world);
+    renderSync(world, 0, commands);
+    transformSync(world, 0, commands);
+    commands.flush();
+    world.endFrame();
+  }
+
+  return { world, runtime, frame };
+}
+
+describe("three-engine primitive rendering", () => {
+  it("keeps render schemas serializable data, not Three.js objects", () => {
+    expect(Transform3D.type).toBe("object");
+    expect(MeshRenderer.type).toBe("object");
+    expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
+    expect(MeshRenderer.properties.material.type).toBe("object");
+  });
+
+  it("creates a Three mesh from MeshRenderer data", () => {
+    const { world, runtime, frame } = setup();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "box", width: 2, height: 3, depth: 4 },
+        material: {
+          kind: "standard",
+          color: [1, 0, 0, 1],
+          roughness: 0.25,
+          metalness: 0.75,
+        },
+        castShadow: true,
+        receiveShadow: true,
+      });
+    });
+
+    const obj = runtime.get(entity);
+    expect(obj).toBeInstanceOf(THREE.Mesh);
+    expect(runtime.scene.children).toEqual([obj]);
+
+    const mesh = obj as THREE.Mesh;
+    expect(mesh.geometry).toBeInstanceOf(THREE.BoxGeometry);
+    expect(mesh.castShadow).toBe(true);
+    expect(mesh.receiveShadow).toBe(true);
+
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.color.r).toBe(1);
+    expect(material.color.g).toBe(0);
+    expect(material.color.b).toBe(0);
+    expect(material.roughness).toBe(0.25);
+    expect(material.metalness).toBe(0.75);
+  });
+
+  it("applies Transform3D when the mesh is created and when it changes", () => {
+    const { world, runtime, frame } = setup();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "Transform3D", {
+        position: [1, 2, 3],
+        rotation: [0, 0, 0, 1],
+        scale: [2, 2, 2],
+      });
+      world.setComponent(entity, "MeshRenderer");
+    });
+
+    const obj = runtime.get(entity)!;
+    expect(obj.position.toArray()).toEqual([1, 2, 3]);
+    expect(obj.scale.toArray()).toEqual([2, 2, 2]);
+
+    frame(() => {
+      const transform = world.getMut(entity, "Transform3D")!;
+      transform.position = [4, 5, 6];
+      transform.scale = [0.5, 0.5, 0.5];
+    });
+
+    expect(obj.position.toArray()).toEqual([4, 5, 6]);
+    expect(obj.scale.toArray()).toEqual([0.5, 0.5, 0.5]);
+  });
+
+  it("updates geometry and material in place while disposing replaced geometry", () => {
+    const { world, runtime, frame } = setup();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+        material: {
+          kind: "standard",
+          color: [1, 0, 0, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    const mesh = runtime.get(entity) as THREE.Mesh;
+    const oldGeometry = mesh.geometry;
+    const disposeSpy = vi.spyOn(oldGeometry, "dispose");
+    const material = mesh.material as THREE.MeshStandardMaterial;
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer")!;
+      renderer.geometry = {
+        kind: "sphere",
+        radius: 3,
+        widthSegments: 16,
+        heightSegments: 8,
+      };
+      renderer.material.color = [0, 1, 0, 0.5];
+      renderer.material.roughness = 0.9;
+      renderer.material.metalness = 0.1;
+      renderer.castShadow = true;
+    });
+
+    expect(disposeSpy).toHaveBeenCalledTimes(1);
+    expect(mesh.geometry).not.toBe(oldGeometry);
+    expect(mesh.geometry).toBeInstanceOf(THREE.SphereGeometry);
+    expect(mesh.material).toBe(material);
+    expect(material.color.g).toBe(1);
+    expect(material.opacity).toBe(0.5);
+    expect(material.transparent).toBe(true);
+    expect(material.roughness).toBe(0.9);
+    expect(material.metalness).toBe(0.1);
+    expect(mesh.castShadow).toBe(true);
+  });
+
+  it("removing MeshRenderer deletes the object and disposes GPU resources", () => {
+    const { world, runtime, frame } = setup();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer");
+    });
+
+    const mesh = runtime.get(entity) as THREE.Mesh;
+    const geometryDispose = vi.spyOn(mesh.geometry, "dispose");
+    const materialDispose = vi.spyOn(mesh.material as THREE.Material, "dispose");
+
+    frame(() => {
+      world.removeComponent(entity, "MeshRenderer");
+    });
+
+    expect(runtime.get(entity)).toBeUndefined();
+    expect(runtime.scene.children).toHaveLength(0);
+    expect(geometryDispose).toHaveBeenCalledTimes(1);
+    expect(materialDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("destroying an entity cleans up the runtime object immediately", () => {
+    const { world, runtime, frame } = setup();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer");
+    });
+
+    const mesh = runtime.get(entity) as THREE.Mesh;
+    const geometryDispose = vi.spyOn(mesh.geometry, "dispose");
+
+    world.destroyEntity(entity);
+
+    expect(runtime.get(entity)).toBeUndefined();
+    expect(runtime.scene.children).toHaveLength(0);
+    expect(geometryDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("syncs ECS hierarchy into Three object parenting", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const hierarchy = new Hierarchy(world);
+    const renderSync = createPrimitiveRenderSystem(runtime);
+    const transformSync = createTransformSyncSystem(runtime, { hierarchy });
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      renderSync(world, 0, commands);
+      transformSync(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    const parent = world.createEntity();
+    const child = world.createEntity();
+
+    frame(() => {
+      world.setComponent(parent, "MeshRenderer");
+      world.setComponent(child, "MeshRenderer");
+      hierarchy.setParent(child, parent);
+    });
+
+    const parentObj = runtime.get(parent)!;
+    const childObj = runtime.get(child)!;
+
+    expect(parentObj.parent).toBe(runtime.scene);
+    expect(childObj.parent).toBe(parentObj);
+    expect(runtime.scene.children).toEqual([parentObj]);
+    expect(parentObj.children).toEqual([childObj]);
+  });
+
+  it("destroying a parent does not double-dispose tracked child objects", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const hierarchy = new Hierarchy(world);
+    const renderSync = createPrimitiveRenderSystem(runtime);
+    const transformSync = createTransformSyncSystem(runtime, { hierarchy });
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      renderSync(world, 0, commands);
+      transformSync(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    const parent = world.createEntity();
+    const child = world.createEntity();
+
+    frame(() => {
+      world.setComponent(parent, "MeshRenderer");
+      world.setComponent(child, "MeshRenderer");
+      hierarchy.setParent(child, parent);
+    });
+
+    const parentMesh = runtime.get(parent) as THREE.Mesh;
+    const childMesh = runtime.get(child) as THREE.Mesh;
+    const parentDispose = vi.spyOn(parentMesh.geometry, "dispose");
+    const childDispose = vi.spyOn(childMesh.geometry, "dispose");
+
+    world.destroyEntity(parent);
+
+    expect(runtime.get(parent)).toBeUndefined();
+    expect(runtime.get(child)).toBeUndefined();
+    expect(parentDispose).toHaveBeenCalledTimes(1);
+    expect(childDispose).toHaveBeenCalledTimes(1);
+  });
+
+  it("disposing the runtime removes all tracked objects", () => {
+    const { world, runtime, frame } = setup();
+    const first = world.createEntity();
+    const second = world.createEntity();
+
+    frame(() => {
+      world.setComponent(first, "MeshRenderer");
+      world.setComponent(second, "MeshRenderer");
+    });
+
+    const firstMesh = runtime.get(first) as THREE.Mesh;
+    const firstDispose = vi.spyOn(firstMesh.geometry, "dispose");
+
+    runtime.dispose();
+
+    expect(runtime.get(first)).toBeUndefined();
+    expect(runtime.get(second)).toBeUndefined();
+    expect(runtime.scene.children).toHaveLength(0);
+    expect(firstDispose).toHaveBeenCalledTimes(1);
+  });
+});

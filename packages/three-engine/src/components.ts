@@ -1,0 +1,101 @@
+import {
+  defineSchema,
+  s,
+  type InferSchema,
+} from "@fnayr/ecs";
+
+const finiteNumber = s.number({ finite: true });
+const colorChannel = s.number({ finite: true, min: 0, max: 1 });
+
+export const vec3Schema = defineSchema(
+  s.tuple([finiteNumber, finiteNumber, finiteNumber])
+);
+
+export const quatIdentitySchema = defineSchema({
+  ...s.tuple([
+    s.number({ finite: true, default: 0 }),
+    s.number({ finite: true, default: 0 }),
+    s.number({ finite: true, default: 0 }),
+    s.number({ finite: true, default: 1 }),
+  ]),
+  meta: { kind: "euler" },
+});
+
+export const scaleVec3Schema = defineSchema(
+  s.tuple([
+    s.number({ finite: true, default: 1 }),
+    s.number({ finite: true, default: 1 }),
+    s.number({ finite: true, default: 1 }),
+  ])
+);
+
+export const colorTuple = defineSchema({
+  ...s.tuple([
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+    s.number({ finite: true, min: 0, max: 1, default: 0.8 }),
+    s.number({ finite: true, min: 0, max: 1, default: 1 }),
+  ]),
+  meta: { kind: "color" },
+});
+
+export const Transform3D = defineSchema(
+  s.object({
+    position: vec3Schema,
+    rotation: quatIdentitySchema,
+    scale: scaleVec3Schema,
+  })
+);
+
+export const PrimitiveGeometry = defineSchema(
+  s.tagged("kind", {
+    box: s.object({
+      kind: s.literal("box"),
+      width: s.number({ finite: true, default: 1 }),
+      height: s.number({ finite: true, default: 1 }),
+      depth: s.number({ finite: true, default: 1 }),
+    }),
+    sphere: s.object({
+      kind: s.literal("sphere"),
+      radius: s.number({ finite: true, default: 0.5 }),
+      widthSegments: s.number({ integer: true, default: 32 }),
+      heightSegments: s.number({ integer: true, default: 16 }),
+    }),
+    plane: s.object({
+      kind: s.literal("plane"),
+      width: s.number({ finite: true, default: 1 }),
+      height: s.number({ finite: true, default: 1 }),
+    }),
+  })
+);
+
+export const StandardMaterial = defineSchema(
+  s.object({
+    kind: s.literal("standard"),
+    color: colorTuple,
+    roughness: s.number({ finite: true, min: 0, max: 1, default: 0.5 }),
+    metalness: s.number({ finite: true, min: 0, max: 1, default: 0 }),
+  })
+);
+
+export const MeshRenderer = defineSchema(
+  s.object({
+    geometry: PrimitiveGeometry,
+    material: StandardMaterial,
+    castShadow: s.boolean({ default: false }),
+    receiveShadow: s.boolean({ default: false }),
+  })
+);
+
+export const threeEngineRegistry = {
+  Transform3D,
+  MeshRenderer,
+} as const;
+
+export type Vec3 = InferSchema<typeof vec3Schema>;
+export type Quat = InferSchema<typeof quatIdentitySchema>;
+export type ColorRgba = InferSchema<typeof colorTuple>;
+export type Transform3DData = InferSchema<typeof Transform3D>;
+export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;
+export type StandardMaterialData = InferSchema<typeof StandardMaterial>;
+export type MeshRendererData = InferSchema<typeof MeshRenderer>;

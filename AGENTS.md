@@ -30,3 +30,4 @@ pnpm test:run     # Run workspace test suites
 
 ## Development Reminder
 - Run tests (`pnpm test:run`) whenever you add or change code.
+- Prefer test coverage that gives real confidence in the implemented behavior: cover the feature's main path, important edge cases, and cleanup/update semantics rather than only smoke-testing that code runs.

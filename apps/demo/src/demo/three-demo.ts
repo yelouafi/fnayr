@@ -140,9 +140,9 @@ const COLORS: [number, number, number, number][] = [
 const colorCycleSystem = (w: World<Registry>) => {
   if (!input.isKeyJustPressed("Space")) return;
   colorIndex = (colorIndex + 1) % COLORS.length;
-  for (const { entity } of w.query(["Spin", "MeshVisual"])) {
-    const mv = w.getMut(entity, "MeshVisual")! as any;
-    mv.color = COLORS[colorIndex];
+  for (const { entity } of w.query(["Spin", "MeshRenderer"])) {
+    const mv = w.getMut(entity, "MeshRenderer")! as any;
+    mv.material.color = COLORS[colorIndex];
   }
 };
 
@@ -165,10 +165,16 @@ world.setComponent(box, "Transform3D", {
   rotation: [0, 0, 0, 1],
   scale: [1, 1, 1],
 });
-world.setComponent(box, "MeshVisual", {
+world.setComponent(box, "MeshRenderer", {
   geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-  color: [0.9, 0.15, 0.15, 1],
-  texture: { kind: "asset", type: "texture", uri: "" },
+  material: {
+    kind: "standard",
+    color: [0.9, 0.15, 0.15, 1],
+    roughness: 0.5,
+    metalness: 0,
+  },
+  castShadow: false,
+  receiveShadow: false,
 });
 world.setComponent(box, "Spin", { speed: 1 });
 
@@ -179,10 +185,16 @@ world.setComponent(ground, "Transform3D", {
   rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2], // rotate -90deg around X
   scale: [10, 10, 1],
 });
-world.setComponent(ground, "MeshVisual", {
+world.setComponent(ground, "MeshRenderer", {
   geometry: { kind: "plane", width: 1, height: 1 },
-  color: [0.2, 0.7, 0.2, 1],
-  texture: { kind: "asset", type: "texture", uri: "" },
+  material: {
+    kind: "standard",
+    color: [0.2, 0.7, 0.2, 1],
+    roughness: 0.5,
+    metalness: 0,
+  },
+  castShadow: false,
+  receiveShadow: false,
 });
 
 // Run the render sync manually to build the initial scene graph

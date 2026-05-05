@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import {
+  legacyMeshVisualToMeshRenderer,
+  migrateLoadedComponents,
+} from "./migration";
+
+describe("rendering component migrations", () => {
+  it("converts legacy MeshVisual data into canonical MeshRenderer data", () => {
+    const migrated = legacyMeshVisualToMeshRenderer({
+      geometry: { kind: "plane", width: 2, height: 3 },
+      color: [0.2, 0.4, 0.6, 0.8],
+      texture: { kind: "asset", type: "texture", uri: "old.png" },
+    });
+
+    expect(migrated).toEqual({
+      geometry: { kind: "plane", width: 2, height: 3 },
+      material: {
+        kind: "standard",
+        color: [0.2, 0.4, 0.6, 0.8],
+        roughness: 0.5,
+        metalness: 0,
+      },
+      castShadow: false,
+      receiveShadow: false,
+    });
+  });
+
+  it("loads unknown legacy MeshVisual as MeshRenderer", () => {
+    const migrated = migrateLoadedComponents(
+      { Meta: { name: "Ground" } },
+      {
+        MeshVisual: {
+          geometry: { kind: "box", width: 1, height: 2, depth: 3 },
+          color: [1, 0, 0, 1],
+        },
+      }
+    );
+
+    expect(migrated.MeshVisual).toBeUndefined();
+    expect(migrated.MeshRenderer).toMatchObject({
+      geometry: { kind: "box", width: 1, height: 2, depth: 3 },
+      material: { color: [1, 0, 0, 1] },
+    });
+  });
+
+  it("keeps existing MeshRenderer data when both old and new names are present", () => {
+    const meshRenderer = {
+      geometry: { kind: "sphere", radius: 1, widthSegments: 8, heightSegments: 4 },
+      material: {
+        kind: "standard",
+        color: [0, 1, 0, 1],
+        roughness: 0.25,
+        metalness: 0.5,
+      },
+      castShadow: true,
+      receiveShadow: true,
+    };
+
+    const migrated = migrateLoadedComponents(
+      { MeshRenderer: meshRenderer },
+      { MeshVisual: { color: [1, 0, 0, 1] } }
+    );
+
+    expect(migrated.MeshRenderer).toBe(meshRenderer);
+  });
+});

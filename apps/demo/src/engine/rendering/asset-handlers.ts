@@ -10,14 +10,19 @@ import type { TextureAsset } from "./loaders/texture-loader";
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;
 
 // Concrete data shapes for typed assertions (mirrors schema-derived values)
-type Transform3DData = { position: number[]; rotation: number[]; scale: number[] };
+type Transform3DData = {
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  scale: [number, number, number];
+};
 
 type GltfAsset = { gltf: { scene: THREE.Object3D } };
 
-type MeshVisualData = {
+type MeshRendererData = {
   geometry: unknown;
-  color: [number, number, number, number];
-  texture: { type: string; uri: string; sub?: string; options?: Record<string, unknown> };
+  material: {
+    color: [number, number, number, number];
+  };
 };
 
 /* ------------------------------------------------------------------ */
@@ -86,7 +91,7 @@ export function createModelHandler(): AssetTypeHandler<RenderRegistry, ThreeBind
 
 export function createTextureHandler(): AssetTypeHandler<RenderRegistry, ThreeBinding<RenderRegistry>> {
   return {
-    componentType: "MeshVisual",
+    componentType: "MeshRenderer",
     onReady: (entity, asset, _slot, _world, binding) => {
       const obj = binding.get(entity);
       if (obj && obj instanceof THREE.Mesh) {
@@ -101,13 +106,13 @@ export function createTextureHandler(): AssetTypeHandler<RenderRegistry, ThreeBi
     onAdded: (entity, world, binding) => {
       const obj = binding.get(entity);
       if (obj && obj instanceof THREE.Mesh) {
-        const mv = world.getComponent(entity, "MeshVisual" as any) as MeshVisualData | undefined;
+        const mv = world.getComponent(entity, "MeshRenderer" as any) as MeshRendererData | undefined;
         if (mv) {
           const mat = obj.material as THREE.MeshStandardMaterial;
-          mat.color.setRGB(mv.color[0], mv.color[1], mv.color[2]);
-          mat.opacity = mv.color[3];
+          mat.color.setRGB(mv.material.color[0], mv.material.color[1], mv.material.color[2]);
+          mat.opacity = mv.material.color[3];
           const wasTransparent = mat.transparent;
-          mat.transparent = mv.color[3] < 1;
+          mat.transparent = mv.material.color[3] < 1;
           if (mat.transparent !== wasTransparent) mat.needsUpdate = true;
         }
       }
@@ -115,13 +120,13 @@ export function createTextureHandler(): AssetTypeHandler<RenderRegistry, ThreeBi
     onUpdated: (entity, world, binding) => {
       const obj = binding.get(entity);
       if (obj && obj instanceof THREE.Mesh) {
-        const mv = world.getComponent(entity, "MeshVisual" as any) as MeshVisualData | undefined;
+        const mv = world.getComponent(entity, "MeshRenderer" as any) as MeshRendererData | undefined;
         if (mv) {
           const mat = obj.material as THREE.MeshStandardMaterial;
-          mat.color.setRGB(mv.color[0], mv.color[1], mv.color[2]);
-          mat.opacity = mv.color[3];
+          mat.color.setRGB(mv.material.color[0], mv.material.color[1], mv.material.color[2]);
+          mat.opacity = mv.material.color[3];
           const wasTransparent = mat.transparent;
-          mat.transparent = mv.color[3] < 1;
+          mat.transparent = mv.material.color[3] < 1;
           if (mat.transparent !== wasTransparent) mat.needsUpdate = true;
         }
       }

@@ -34,12 +34,12 @@ describe("Rendering bridge", () => {
     return { world, binding, frame };
   }
 
-  it("MeshVisual added → Mesh appears in scene", () => {
+  it("MeshRenderer added → Mesh appears in scene", () => {
     const { world, binding, frame } = setup();
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
 
     expect(binding.scene.children).toHaveLength(1);
@@ -57,7 +57,7 @@ describe("Rendering bridge", () => {
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       });
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
 
     const obj = binding.get(entity)!;
@@ -71,7 +71,7 @@ describe("Rendering bridge", () => {
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
     expect(binding.scene.children).toHaveLength(1);
 
@@ -80,17 +80,17 @@ describe("Rendering bridge", () => {
     expect(binding.get(entity)).toBeUndefined();
   });
 
-  it("MeshVisual removed → Mesh removed from scene", () => {
+  it("MeshRenderer removed → Mesh removed from scene", () => {
     const { world, binding, frame } = setup();
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
     expect(binding.scene.children).toHaveLength(1);
 
     frame(() => {
-      world.removeComponent(entity, "MeshVisual");
+      world.removeComponent(entity, "MeshRenderer");
     });
 
     expect(binding.scene.children).toHaveLength(0);
@@ -103,10 +103,16 @@ describe("Rendering bridge", () => {
     let entities: number[];
     frame(() => {
       entities = world.spawn(3, {
-        MeshVisual: {
+        MeshRenderer: {
           geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-          color: [0.8, 0.8, 0.8, 1],
-          texture: { kind: "asset", type: "texture", uri: "" },
+          material: {
+            kind: "standard",
+            color: [0.8, 0.8, 0.8, 1],
+            roughness: 0.5,
+            metalness: 0,
+          },
+          castShadow: false,
+          receiveShadow: false,
         },
         Transform3D: (i: number) => ({
           position: [i * 2, 0, 0] as [number, number, number],
@@ -131,7 +137,7 @@ describe("Rendering bridge", () => {
 
     frame(() => {
       world.setComponent(entity, "Transform3D");
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
 
     const obj = binding.get(entity)!;
@@ -147,15 +153,21 @@ describe("Rendering bridge", () => {
     expect(obj.quaternion.w).toBe(1);
   });
 
-  it("color update → material color changes via MeshVisual", () => {
+  it("color update → material color changes via MeshRenderer", () => {
     const { world, binding, frame } = setup();
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual", {
+      world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        color: [1, 0, 0, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [1, 0, 0, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       });
     });
 
@@ -166,8 +178,8 @@ describe("Rendering bridge", () => {
     expect(mat.color.b).toBe(0);
 
     frame(() => {
-      const mv = world.getMut(entity, "MeshVisual")! as any;
-      mv.color = [0, 1, 0, 1];
+      const mv = world.getMut(entity, "MeshRenderer")! as any;
+      mv.material.color = [0, 1, 0, 1];
     });
 
     expect(mat.color.r).toBe(0);
@@ -185,7 +197,7 @@ describe("Rendering bridge", () => {
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       });
-      world.setComponent(entity, "MeshVisual");
+      world.setComponent(entity, "MeshRenderer");
     });
 
     frame(() => {
@@ -204,10 +216,16 @@ describe("Rendering bridge", () => {
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual", {
+      world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        color: [0.8, 0.8, 0.8, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       });
     });
 
@@ -215,7 +233,7 @@ describe("Rendering bridge", () => {
     expect(mesh.geometry).toBeInstanceOf(THREE.BoxGeometry);
 
     frame(() => {
-      const mv = world.getMut(entity, "MeshVisual")! as any;
+      const mv = world.getMut(entity, "MeshRenderer")! as any;
       mv.geometry = {
         kind: "sphere",
         radius: 0.5,
@@ -232,10 +250,16 @@ describe("Rendering bridge", () => {
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual", {
+      world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        color: [0.8, 0.8, 0.8, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       });
     });
 

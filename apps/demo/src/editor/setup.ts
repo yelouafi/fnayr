@@ -89,10 +89,16 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
     rotation: [0, 0, 0, 1],
     scale: [1, 1, 1],
   });
-  world.setComponent(box, "MeshVisual", {
+  world.setComponent(box, "MeshRenderer", {
     geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-    color: [0.9, 0.15, 0.15, 1],
-    texture: { kind: "asset", type: "texture", uri: "" },
+    material: {
+      kind: "standard",
+      color: [0.9, 0.15, 0.15, 1],
+      roughness: 0.5,
+      metalness: 0,
+    },
+    castShadow: false,
+    receiveShadow: false,
   });
 
   const ground = world.createEntity();
@@ -102,10 +108,16 @@ export function createEditorSession(canvas: HTMLCanvasElement): EditorSession {
     rotation: [-Math.SQRT1_2, 0, 0, Math.SQRT1_2],
     scale: [10, 10, 1],
   });
-  world.setComponent(ground, "MeshVisual", {
+  world.setComponent(ground, "MeshRenderer", {
     geometry: { kind: "plane", width: 1, height: 1 },
-    color: [0.2, 0.7, 0.2, 1],
-    texture: { kind: "asset", type: "texture", uri: "" },
+    material: {
+      kind: "standard",
+      color: [0.2, 0.7, 0.2, 1],
+      roughness: 0.5,
+      metalness: 0,
+    },
+    castShadow: false,
+    receiveShadow: false,
   });
 
   // Lights as ECS entities

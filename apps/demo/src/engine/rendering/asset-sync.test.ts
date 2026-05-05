@@ -639,22 +639,22 @@ describe("Asset sync", () => {
     warnSpy.mockRestore();
   });
 
-  // ---- 16. Variant transition: mesh→model via remove MeshVisual + add ModelVisual ----
+  // ---- 16. Variant transition: mesh→model via remove MeshRenderer + add ModelVisual ----
   it("variant transition mesh→model: model replaces mesh after resolve", async () => {
     const { world, binding, scene, mock, frame } = setup();
     const entity = world.createEntity();
 
-    // Start with MeshVisual
+    // Start with MeshRenderer
     frame(() => {
-      world.setComponent(entity, "MeshVisual" as any);
+      world.setComponent(entity, "MeshRenderer" as any);
     });
 
     expect(binding.has(entity)).toBe(true);
     expect(binding.get(entity)).toBeInstanceOf(THREE.Mesh);
 
-    // Switch to ModelVisual: remove MeshVisual, add ModelVisual
+    // Switch to ModelVisual: remove MeshRenderer, add ModelVisual
     frame(() => {
-      world.removeComponent(entity, "MeshVisual" as any);
+      world.removeComponent(entity, "MeshRenderer" as any);
       world.setComponent(entity, "ModelVisual" as any, {
         asset: { kind: "asset", type: "glb", uri: "robot.glb" },
       });
@@ -896,12 +896,12 @@ describe("Asset sync", () => {
     const entity = world.createEntity();
 
     frame(() => {
-      world.setComponent(entity, "MeshVisual" as any);
+      world.setComponent(entity, "MeshRenderer" as any);
     });
     expect(binding.get(entity)).toBeInstanceOf(THREE.Mesh);
 
     frame(() => {
-      world.removeComponent(entity, "MeshVisual" as any);
+      world.removeComponent(entity, "MeshRenderer" as any);
       world.setComponent(entity, "ModelVisual" as any, {
         asset: { kind: "asset", type: "glb", uri: "robot.glb" },
       });
@@ -1100,10 +1100,10 @@ describe("Asset sync", () => {
 
     expect(binding.get(entity)).toBeInstanceOf(THREE.Group);
 
-    // Switch to MeshVisual: remove ModelVisual, add MeshVisual
+    // Switch to MeshRenderer: remove ModelVisual, add MeshRenderer
     frame(() => {
       world.removeComponent(entity, "ModelVisual" as any);
-      world.setComponent(entity, "MeshVisual" as any);
+      world.setComponent(entity, "MeshRenderer" as any);
     });
 
     // Slot should be cleaned up (ModelVisual removed)
@@ -1650,13 +1650,13 @@ describe("Asset sync", () => {
     frame();
     expect(binding.get(entity)).toBeInstanceOf(THREE.Group);
 
-    // Switch to MeshVisual
+    // Switch to MeshRenderer
     frame(() => {
       world.removeComponent(entity, "ModelVisual" as any);
-      world.setComponent(entity, "MeshVisual" as any);
+      world.setComponent(entity, "MeshRenderer" as any);
     });
 
-    expect(world.hasComponent(entity, "MeshVisual" as any)).toBe(true);
+    expect(world.hasComponent(entity, "MeshRenderer" as any)).toBe(true);
     expect(binding.has(entity)).toBe(true);
     expect(binding.get(entity)).toBeInstanceOf(THREE.Mesh);
   });

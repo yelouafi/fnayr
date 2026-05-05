@@ -1,0 +1,27 @@
+{
+  "name": "@fnayr/three-engine",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./components": "./src/components.ts",
+    "./runtime": "./src/runtime.ts",
+    "./systems": "./src/systems.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@fnayr/ecs": "workspace:*",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.182.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.5"
+  }
+}

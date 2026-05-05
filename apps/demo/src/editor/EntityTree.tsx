@@ -23,10 +23,16 @@ const PRESETS: Preset[] = [
     name: "Cube",
     icon: <Box {...iconProps} />,
     components: {
-      MeshVisual: {
+      MeshRenderer: {
         geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        color: [0.8, 0.8, 0.8, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       },
     },
   },
@@ -35,10 +41,16 @@ const PRESETS: Preset[] = [
     name: "Sphere",
     icon: <Circle {...iconProps} />,
     components: {
-      MeshVisual: {
+      MeshRenderer: {
         geometry: { kind: "sphere", radius: 0.5, widthSegments: 32, heightSegments: 16 },
-        color: [0.8, 0.8, 0.8, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       },
     },
   },
@@ -47,10 +59,16 @@ const PRESETS: Preset[] = [
     name: "Plane",
     icon: <Square {...iconProps} />,
     components: {
-      MeshVisual: {
+      MeshRenderer: {
         geometry: { kind: "plane", width: 1, height: 1 },
-        color: [0.8, 0.8, 0.8, 1],
-        texture: { kind: "asset", type: "texture", uri: "" },
+        material: {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       },
     },
   },

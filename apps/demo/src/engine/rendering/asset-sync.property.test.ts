@@ -218,7 +218,7 @@ function assertCrossSystemInvariants(
     if (!slots.has(sk)) perSlotLastVersion.delete(sk);
   }
 
-  // No bound object without VisualRenderer in this test setup.
+  // No bound object without ModelVisual in this test setup.
   for (const entity of entities) {
     const hasModel = world.hasComponent(entity, "ModelVisual" as any);
     if (!hasModel) {
@@ -285,7 +285,7 @@ function assertCrossSystemInvariants(
   const stats = assetManager.getStats();
   expect(stats.total).toBe(stats.loading + stats.ready + stats.error);
 
-  // In this setup, binding size cannot exceed live VisualRenderer count.
+  // In this setup, binding size cannot exceed live ModelVisual count.
   let modelCount = 0;
   for (const entity of entities) {
     if (world.hasComponent(entity, "ModelVisual" as any)) modelCount++;

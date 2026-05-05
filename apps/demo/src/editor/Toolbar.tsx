@@ -4,6 +4,7 @@ import { useEditor, useSelectedEntity, useProjectFolder } from "./useEditor";
 import { worldToJson } from "../engine/ecs/bridge";
 import { parseWorld } from "../engine/world";
 import { renderingRegistry } from "../engine/rendering/components";
+import { migrateLoadedComponents } from "../engine/rendering/migration";
 import type { ComponentType, ComponentData } from "../engine/ecs/types";
 
 type Registry = typeof renderingRegistry;
@@ -153,9 +154,11 @@ export function Toolbar() {
     for (const entityData of parsed.world.entities) {
       const newEntity = world.createEntity();
       idMap.set(entityData.id, newEntity);
-      for (const [compName, compValue] of Object.entries(
-        entityData.components
-      )) {
+      const components = migrateLoadedComponents(
+        entityData.components,
+        entityData.unknownComponents
+      );
+      for (const [compName, compValue] of Object.entries(components)) {
         if (compValue !== undefined) {
           world.setComponent(
             newEntity,

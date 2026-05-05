@@ -181,10 +181,16 @@ export function Viewport({ session }: Props) {
         asset: { kind: "asset", type: "glb", uri, sub: "", options: {} },
       });
     } else if (type === "texture") {
-      world.setComponent(entity, "MeshVisual", {
+      world.setComponent(entity, "MeshRenderer", {
         geometry: { kind: "plane", width: 2, height: 2 },
-        color: [1, 1, 1, 1],
-        texture: { kind: "asset", type: "texture", uri, sub: "", options: {} },
+        material: {
+          kind: "standard",
+          color: [1, 1, 1, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        castShadow: false,
+        receiveShadow: false,
       });
     }
 

@@ -1,28 +1,6 @@
 import { s, defineSchema } from "../schema";
-import { vec3Schema } from "../math";
 import { assetRef } from "../asset";
-
-const finiteNumber = s.number({ finite: true });
-
-/** Quaternion with identity default [0, 0, 0, 1] */
-export const quatIdentitySchema = defineSchema({
-  ...s.tuple([
-    s.number({ finite: true, default: 0 }),
-    s.number({ finite: true, default: 0 }),
-    s.number({ finite: true, default: 0 }),
-    s.number({ finite: true, default: 1 }),
-  ]),
-  meta: { kind: "euler" },
-});
-
-/** Vec3 with default [1, 1, 1] for scale */
-export const scaleVec3Schema = defineSchema(
-  s.tuple([
-    s.number({ finite: true, default: 1 }),
-    s.number({ finite: true, default: 1 }),
-    s.number({ finite: true, default: 1 }),
-  ])
-);
+import { MeshRenderer, Transform3D } from "@fnayr/three-engine";
 
 /** RGBA color tuple with default opaque light gray [0.8, 0.8, 0.8, 1.0] */
 export const colorTuple = defineSchema({
@@ -44,40 +22,6 @@ export const colorRgbTuple = defineSchema({
   ]),
   meta: { kind: "color" },
 });
-
-export const Transform3D = defineSchema(
-  s.object({
-    position: vec3Schema,
-    rotation: quatIdentitySchema,
-    scale: scaleVec3Schema,
-  })
-);
-
-export const MeshVisual = defineSchema(
-  s.object({
-    geometry: s.tagged("kind", {
-      box: s.object({
-        kind: s.literal("box"),
-        width: s.number({ finite: true, default: 1 }),
-        height: s.number({ finite: true, default: 1 }),
-        depth: s.number({ finite: true, default: 1 }),
-      }),
-      sphere: s.object({
-        kind: s.literal("sphere"),
-        radius: s.number({ finite: true, default: 0.5 }),
-        widthSegments: s.number({ integer: true, default: 32 }),
-        heightSegments: s.number({ integer: true, default: 16 }),
-      }),
-      plane: s.object({
-        kind: s.literal("plane"),
-        width: s.number({ finite: true, default: 1 }),
-        height: s.number({ finite: true, default: 1 }),
-      }),
-    }),
-    color: colorTuple,
-    texture: assetRef("texture", { hidden: ["sub", "options"] }),
-  })
-);
 
 export const ModelVisual = defineSchema(
   s.object({
@@ -158,7 +102,7 @@ export const Meta = defineSchema(
 export const renderingRegistry = {
   Meta,
   Transform3D,
-  MeshVisual,
+  MeshRenderer,
   ModelVisual,
   Spin,
   DirectionalLight,
