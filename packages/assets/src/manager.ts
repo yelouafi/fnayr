@@ -1,4 +1,4 @@
-import type { AssetEntry, AssetLoader } from "./types";
+import type { AssetEntry, AssetLoader, AssetUriResolver } from "./types";
 
 function canonicalStringify(value: unknown): string {
   if (value === null || value === undefined) return JSON.stringify(null);
@@ -19,7 +19,7 @@ export class AssetManager {
   private _firstOptions = new Map<string, string>();
   private _warnedDivergent = new Set<string>();
 
-  uriResolver?: (uri: string) => Promise<string>;
+  uriResolver?: AssetUriResolver;
 
   static cacheKey(type: string, uri: string): string {
     return `${type}::${uri}`;
@@ -76,7 +76,9 @@ export class AssetManager {
     const capturedEntry = entry;
 
     const loadPromise = this.uriResolver
-      ? this.uriResolver(uri).catch(() => uri).then((loadUri) => loader.load(loadUri, options))
+      ? Promise.resolve(this.uriResolver(uri, { type, options }))
+          .catch(() => uri)
+          .then((loadUri) => loader.load(loadUri, options))
       : loader.load(uri, options);
 
     loadPromise.then(

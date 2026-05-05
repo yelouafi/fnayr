@@ -5,7 +5,11 @@ import {
   type ValidationIssue,
 } from "@fnayr/ecs";
 import { AssetManager } from "./manager";
-import type { AssetEntry } from "./types";
+import type {
+  AssetEntry,
+  AssetUriResolver,
+  AssetUriResolverContext,
+} from "./types";
 
 export type AssetRefDescriptor = {
   type: string;
@@ -59,15 +63,19 @@ export type AssetDependencyDiscoveryOptions = {
 
 export type AssetGraphPreloadOptions = AssetDependencyDiscoveryOptions & {
   onMissingLoader?: "skip" | "throw";
+  stableUriScheme?: string;
+  uriMode?: "resolved" | "stable";
 };
 
 export type AssetGraphPreloadRequest = ResolvedAssetDependency & {
   key: string;
+  requestUri: string;
   entry: AssetEntry;
 };
 
 export type AssetGraphPreloadMissing = ResolvedAssetDependency & {
   key: string;
+  requestUri: string;
   reason: "missingLoader";
 };
 
@@ -75,6 +83,13 @@ export type AssetGraphPreloadResult = {
   requested: AssetGraphPreloadRequest[];
   missing: AssetGraphPreloadMissing[];
   release(): void;
+};
+
+export type ManifestUriResolverOptions = {
+  next?: AssetUriResolver;
+  onUnknownId?: "throw" | "passthrough";
+  scheme?: string;
+  validateType?: boolean;
 };
 
 const AssetDependencySchema = defineSchema(
@@ -295,6 +310,10 @@ function dependencyKey(dependency: ResolvedAssetDependency): string {
   return `${dependency.type}::${dependency.uri}::${dependency.sub ?? ""}`;
 }
 
+function stableAssetUri(id: string, scheme = "asset"): string {
+  return `${scheme}:${id}`;
+}
+
 export function collectAssetManifestDependencies(
   manifest: AssetManifest,
   idOrEntry: string | AssetManifestEntry,
@@ -372,6 +391,7 @@ export function preloadAssetGraph(
   idOrEntry: string | AssetManifestEntry,
   options: AssetGraphPreloadOptions = {}
 ): AssetGraphPreloadResult {
+  const stableScheme = options.stableUriScheme ?? "asset";
   const refs = collectAssetManifestDependencies(manifest, idOrEntry, {
     includeSelf: options.includeSelf ?? true,
     recursive: options.recursive ?? true,
@@ -391,11 +411,16 @@ export function preloadAssetGraph(
   };
 
   for (const ref of refs) {
-    const key = AssetManager.cacheKey(ref.type, ref.uri);
+    const requestUri =
+      options.uriMode === "stable" && ref.id
+        ? stableAssetUri(ref.id, stableScheme)
+        : ref.uri;
+    const key = AssetManager.cacheKey(ref.type, requestUri);
     if (!assetManager.hasLoader(ref.type)) {
       const missingLoader: AssetGraphPreloadMissing = {
         ...ref,
         key,
+        requestUri,
         reason: "missingLoader",
       };
       if (options.onMissingLoader === "throw") {
@@ -408,10 +433,11 @@ export function preloadAssetGraph(
       continue;
     }
 
-    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    const entry = assetManager.request(ref.type, requestUri, ref.options);
     requested.push({
       ...ref,
       key,
+      requestUri,
       entry,
     });
   }
@@ -420,5 +446,47 @@ export function preloadAssetGraph(
     requested,
     missing,
     release,
+  };
+}
+
+export function createManifestUriResolver(
+  manifest: AssetManifest,
+  options: ManifestUriResolverOptions = {}
+): AssetUriResolver {
+  const scheme = options.scheme ?? "asset";
+  const prefix = `${scheme}:`;
+  const onUnknownId = options.onUnknownId ?? "throw";
+  const validateType = options.validateType ?? true;
+
+  return async (
+    uri: string,
+    context?: AssetUriResolverContext
+  ): Promise<string> => {
+    let resolvedUri = uri;
+
+    if (uri.startsWith(prefix)) {
+      const id = uri.slice(prefix.length);
+      const entry = getAssetManifestEntry(manifest, id);
+      if (!entry) {
+        if (onUnknownId === "passthrough") {
+          resolvedUri = uri;
+        } else {
+          throw new Error(`Unknown asset manifest id "${id}"`);
+        }
+      } else {
+        if (
+          validateType &&
+          context?.type !== undefined &&
+          context.type !== entry.type
+        ) {
+          throw new Error(
+            `Asset manifest id "${id}" is type "${entry.type}", not "${context.type}"`
+          );
+        }
+        resolvedUri = entry.uri;
+      }
+    }
+
+    return options.next ? options.next(resolvedUri, context) : resolvedUri;
   };
 }

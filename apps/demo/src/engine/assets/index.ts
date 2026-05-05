@@ -1,8 +1,13 @@
 export type { AssetStatus, AssetEntry, AssetLoader } from "@fnayr/assets";
+export type {
+  AssetUriResolver,
+  AssetUriResolverContext,
+} from "@fnayr/assets";
 export { AssetManager } from "@fnayr/assets";
 export {
   AssetManifestSchema,
   collectAssetManifestDependencies,
+  createManifestUriResolver,
   getAssetManifestEntry,
   parseAssetManifest,
   preloadAssetGraph,
@@ -21,6 +26,7 @@ export type {
   AssetManifestParseOptions,
   AssetManifestParseResult,
   AssetRefDescriptor,
+  ManifestUriResolverOptions,
   ResolvedAssetDependency,
 } from "@fnayr/assets";
 export {

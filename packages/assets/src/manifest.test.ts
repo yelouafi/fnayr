@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AssetManager } from "./manager";
 import {
   collectAssetManifestDependencies,
+  createManifestUriResolver,
   getAssetManifestEntry,
   parseAssetManifest,
   preloadAssetGraph,
@@ -436,6 +437,7 @@ describe("asset manifest", () => {
         type: "texture",
         uri: "textures/missing.png",
         key: "texture::textures/missing.png",
+        requestUri: "textures/missing.png",
         reason: "missingLoader",
       },
     ]);
@@ -451,5 +453,166 @@ describe("asset manifest", () => {
     expect(
       assetManager.peek(AssetManager.cacheKey("material", "materials/mat.json"))
     ).toBeUndefined();
+  });
+
+  it("resolves stable manifest asset URIs and passes raw URIs through", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+        },
+      ],
+    });
+    const resolve = createManifestUriResolver(manifest);
+
+    await expect(resolve("asset:mat", { type: "material" })).resolves.toBe(
+      "materials/mat.json"
+    );
+    await expect(resolve("materials/raw.json", { type: "material" })).resolves.toBe(
+      "materials/raw.json"
+    );
+  });
+
+  it("reports unknown stable ids and type mismatches", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+        },
+      ],
+    });
+    const resolve = createManifestUriResolver(manifest);
+
+    await expect(resolve("asset:missing", { type: "material" })).rejects.toThrow(
+      'Unknown asset manifest id "missing"'
+    );
+    await expect(resolve("asset:mat", { type: "texture" })).rejects.toThrow(
+      'Asset manifest id "mat" is type "material", not "texture"'
+    );
+    await expect(
+      createManifestUriResolver(manifest, {
+        onUnknownId: "passthrough",
+      })("asset:missing", { type: "material" })
+    ).resolves.toBe("asset:missing");
+    await expect(
+      createManifestUriResolver(manifest, {
+        validateType: false,
+      })("asset:mat", { type: "texture" })
+    ).resolves.toBe("materials/mat.json");
+  });
+
+  it("composes manifest URI resolution with another resolver", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+        },
+      ],
+    });
+    const next = vi.fn((uri: string) => `/api/assets/file/${uri}`);
+    const resolve = createManifestUriResolver(manifest, { next });
+
+    await expect(resolve("asset:mat", { type: "material" })).resolves.toBe(
+      "/api/assets/file/materials/mat.json"
+    );
+    expect(next).toHaveBeenCalledWith("materials/mat.json", {
+      type: "material",
+    });
+  });
+
+  it("lets AssetManager load stable manifest URIs through the resolver", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+        },
+      ],
+    });
+    const assetManager = new AssetManager();
+    const materialLoader = deferredLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.uriResolver = createManifestUriResolver(manifest);
+
+    assetManager.request("material", "asset:mat", { quality: "preview" });
+    await flush();
+
+    expect(materialLoader.loader.load).toHaveBeenCalledWith(
+      "materials/mat.json",
+      { quality: "preview" }
+    );
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "asset:mat"))
+        ?.refCount
+    ).toBe(1);
+  });
+
+  it("can warm stable manifest URIs so runtime stable refs find the same cache", async () => {
+    const { manifest } = parseAssetManifest({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ id: "base" }],
+        },
+        {
+          id: "base",
+          type: "texture",
+          uri: "textures/base.png",
+        },
+      ],
+    });
+    const assetManager = new AssetManager();
+    const materialLoader = deferredLoader();
+    const textureLoader = deferredLoader();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+    assetManager.uriResolver = createManifestUriResolver(manifest);
+
+    const warmup = preloadAssetGraph(assetManager, manifest, "mat", {
+      uriMode: "stable",
+    });
+    await flush();
+
+    expect(warmup.requested.map((request) => request.key)).toEqual([
+      "material::asset:mat",
+      "texture::asset:base",
+    ]);
+    expect(materialLoader.loader.load).toHaveBeenCalledWith(
+      "materials/mat.json",
+      undefined
+    );
+    expect(textureLoader.loader.load).toHaveBeenCalledWith(
+      "textures/base.png",
+      undefined
+    );
+
+    assetManager.request("material", "asset:mat");
+    assetManager.request("texture", "asset:base");
+
+    expect(materialLoader.loader.load).toHaveBeenCalledTimes(1);
+    expect(textureLoader.loader.load).toHaveBeenCalledTimes(1);
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "asset:mat"))
+        ?.refCount
+    ).toBe(2);
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "asset:base"))
+        ?.refCount
+    ).toBe(2);
+
+    warmup.release();
+    expect(
+      assetManager.peek(AssetManager.cacheKey("material", "asset:mat"))
+        ?.refCount
+    ).toBe(1);
   });
 });

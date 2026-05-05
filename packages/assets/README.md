@@ -56,6 +56,7 @@ For editor and import workflows, `@fnayr/assets` also exposes an optional manife
 ```ts
 import {
   collectAssetManifestDependencies,
+  createManifestUriResolver,
   parseAssetManifest,
   preloadAssetGraph,
 } from "@fnayr/assets";
@@ -80,10 +81,13 @@ const deps = collectAssetManifestDependencies(
   "mat-painted-metal"
 );
 
+assetManager.uriResolver = createManifestUriResolver(manifest);
+
 const warmup = preloadAssetGraph(
   assetManager,
   manifest,
-  "mat-painted-metal"
+  "mat-painted-metal",
+  { uriMode: "stable" }
 );
 
 // Later, release the warmup refs when the editor/view no longer needs them.
@@ -92,7 +96,15 @@ warmup.release();
 
 Manifest entries provide stable IDs, labels, tags, thumbnails, import metadata, and declared dependencies. Dependency refs can point at another manifest entry by `id`, or stay as direct `{ type, uri }` refs. This is a catalog layer for tools; it does not replace direct ECS asset refs or force a loading policy.
 
-`preloadAssetGraph` is optional. It requests the selected manifest entry and its declared dependency graph through the normal `AssetManager`, so declared sibling assets begin loading immediately and still use normal cache de-duping, ref-counting, and release behavior.
+`createManifestUriResolver` lets ECS data use stable manifest IDs:
+
+```ts
+{ type: "material", uri: "asset:mat-painted-metal" }
+```
+
+The resolver maps `asset:mat-painted-metal` to the manifest entry URI before the loader runs. Raw URIs still pass through unchanged.
+
+`preloadAssetGraph` is optional. It requests the selected manifest entry and its declared dependency graph through the normal `AssetManager`, so declared sibling assets begin loading immediately and still use normal cache de-duping, ref-counting, and release behavior. Use `uriMode: "stable"` when your runtime ECS refs are authored as `asset:<id>` so warmup and runtime requests share the same cache keys.
 
 ## Boundary
 
