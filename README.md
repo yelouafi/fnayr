@@ -2,7 +2,7 @@
 
 A lightweight, schema-driven **Entity Component System** (ECS) engine for TypeScript. Define your components with schemas, build worlds from JSON, and run game logic with systems, queries, events, and hierarchy — all fully typed.
 
-Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, and shared API/editor types live in `packages/shared`.
+Built as a pnpm monorepo. The Vite + React demo app lives in `apps/demo`, the API server lives in `apps/server`, core schema helpers live in `packages/schema`, the ECS runtime lives in `packages/ecs`, and shared API/editor types live in `packages/shared`.
 
 ## Table of Contents
 
@@ -62,7 +62,7 @@ Before you can create worlds and entities, you describe what your components loo
 A registry is just an object mapping component names to schemas. Use the `s` helper:
 
 ```ts
-import { s } from "./apps/demo/src/engine";
+import { s } from "@fnayr/schema";
 
 const registry = {
   Transform: s.object({
@@ -133,14 +133,15 @@ Once you have a registry, the runtime API (under the `ecs` namespace) lets you c
 ### Creating a World
 
 ```ts
-import { ecs, s } from "./apps/demo/src/engine";
+import { createWorld, Scheduler } from "@fnayr/ecs";
+import { s } from "@fnayr/schema";
 
 const registry = {
   Position: s.object({ x: s.number(), y: s.number() }),
   Velocity: s.object({ x: s.number(), y: s.number() }),
 };
 
-const world = ecs.createWorld(registry);
+const world = createWorld(registry);
 
 const entity = world.createEntity();
 world.setComponent(entity, "Position", { x: 0, y: 0 });
@@ -152,7 +153,7 @@ world.setComponent(entity, "Velocity", { x: 2, y: 1 });
 Systems are just functions. The scheduler calls them every frame with the world and a delta time:
 
 ```ts
-const scheduler = new ecs.Scheduler(world);
+const scheduler = new Scheduler(world);
 
 scheduler.addSystem((world, dt) => {
   for (const { entity, components } of world.query(["Position", "Velocity"])) {

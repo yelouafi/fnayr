@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { defineSchema, getDefault } from "./schema";
+import { defineSchema, getDefault } from ".";
 
 describe("getDefault", () => {
   it("materializes scalar defaults and overrides", () => {

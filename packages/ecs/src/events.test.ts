@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { s } from "../schema";
+import { s } from "@fnayr/schema";
 import { EventBus } from "./events";
 import { createWorld } from "./world";
 

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-pnpm monorepo with a Vite + React demo app, an API server, and a shared package.
+pnpm monorepo with a Vite + React demo app, an API server, core packages, and a shared package.
 
 ## Commands
 
@@ -22,7 +22,7 @@ pnpm test:run     # Run workspace test suites
 ## Architecture
 
 - **Engine architecture**: See [engine-architecture.md](engine-architecture.md) for detailed documentation of the schema system and ECS runtime.
-- **Workspace layout**: `apps/demo` (Vite app), `apps/server` (API), `packages/shared` (shared types/helpers)
+- **Workspace layout**: `apps/demo` (Vite app), `apps/server` (API), `packages/schema` (schema builders/defaults), `packages/ecs` (ECS runtime), `packages/shared` (shared types/helpers)
 - **Demo entry flow**: `apps/demo/index.html` → `apps/demo/src/main.tsx` (mounts React root with StrictMode) → `apps/demo/src/App.tsx`
 - **Demo build**: Vite with `@vitejs/plugin-react` (automatic JSX transform)
 - **TypeScript**: Strict mode, ES2020 target, bundler module resolution, no emit (type-check only)

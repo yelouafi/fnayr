@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { s } from "../schema";
+import { s } from "@fnayr/schema";
 import { createWorld } from "./world";
 
 describe("EcsWorld change tracking", () => {

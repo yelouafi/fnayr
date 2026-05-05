@@ -26,16 +26,11 @@ The engine is a TypeScript game/application engine built around two main pillars
 Both layers are designed to be fully generic over user-defined registries, giving strong type inference throughout.
 
 ```
-apps/demo/src/engine/
-├── schema.ts          # Schema type definitions and builder (`s.*`)
-├── validate.ts        # Runtime validation against schemas
-├── materialize.ts     # Default-filling + validation (deserialize path)
-├── codec.ts           # Serialize / deserialize between runtime values and JSON
-├── math.ts            # Math codecs (Vec2, Vec3, Mat4, Color, etc.)
-├── asset.ts           # Asset reference schema and codec
-├── world.ts           # JSON ↔ World parse/serialize (data-level, no ECS runtime)
-├── index.ts           # Public re-exports
-└── ecs/
+packages/schema/
+└── src/index.ts       # Schema type definitions, builder (`s.*`), and defaults
+
+packages/ecs/
+└── src/
     ├── types.ts       # Core ECS type definitions and interfaces
     ├── entity.ts      # EntityManager — generational entity IDs
     ├── storage.ts     # SparseSetStore — component storage
@@ -44,6 +39,19 @@ apps/demo/src/engine/
     ├── commands.ts    # CommandBuffer — deferred mutation
     ├── hierarchy.ts   # Hierarchy — parent-child entity relationships
     ├── events.ts      # EventBus — frame-buffered event system
+    └── index.ts       # ECS re-exports
+
+apps/demo/src/engine/
+├── schema.ts          # Compatibility re-export for `@fnayr/schema`
+├── validate.ts        # Runtime validation against schemas
+├── materialize.ts     # Default-filling + validation (deserialize path)
+├── codec.ts           # Serialize / deserialize between runtime values and JSON
+├── math.ts            # Math codecs (Vec2, Vec3, Mat4, Color, etc.)
+├── asset.ts           # Asset reference schema and codec
+├── world.ts           # JSON ↔ World parse/serialize (data-level, no ECS runtime)
+├── index.ts           # Public re-exports
+└── ecs/
+    ├── *.ts           # Compatibility re-exports for `@fnayr/ecs`
     ├── bridge.ts      # JSON ↔ EcsWorld hydration/serialization
     └── index.ts       # ECS re-exports
 ```
