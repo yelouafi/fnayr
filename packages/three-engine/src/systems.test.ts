@@ -585,6 +585,8 @@ describe("three-engine primitive rendering", () => {
     );
     secondWheel.name = "Wheel";
     source.add(body, firstWheel, secondWheel);
+    const texture = new THREE.Texture();
+    texture.name = "body-albedo";
 
     const clone = instantiateGltfModel(
       { gltf: { scene: source } },
@@ -598,6 +600,11 @@ describe("three-engine primitive rendering", () => {
             color: [0.2, 0.4, 0.6, 1],
             roughness: 0.25,
             metalness: 0.75,
+            baseColorTexture: {
+              kind: "asset",
+              type: "texture",
+              uri: "textures/body.png",
+            },
           },
           "mesh/Wheel-2": {
             kind: "standard",
@@ -606,6 +613,8 @@ describe("three-engine primitive rendering", () => {
             metalness: 0,
           },
         },
+        textureResolver: (ref) =>
+          ref.uri === "textures/body.png" ? texture : undefined,
       }
     );
     const [clonedBody, clonedFirstWheel, clonedSecondWheel] =
@@ -617,6 +626,15 @@ describe("three-engine primitive rendering", () => {
     );
     expect((clonedBody.material as THREE.MeshStandardMaterial).color.b).toBeCloseTo(
       0.6
+    );
+    expect((clonedBody.material as THREE.MeshStandardMaterial).map).toBeInstanceOf(
+      THREE.Texture
+    );
+    expect((clonedBody.material as THREE.MeshStandardMaterial).map).not.toBe(
+      texture
+    );
+    expect((clonedBody.material as THREE.MeshStandardMaterial).map?.name).toBe(
+      "body-albedo"
     );
     expect(clonedFirstWheel.material).toBeInstanceOf(THREE.MeshBasicMaterial);
     expect(clonedSecondWheel.material).toBeInstanceOf(

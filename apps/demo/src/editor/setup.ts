@@ -15,6 +15,7 @@ import {
   createMaterialHandler,
   createModelHandler,
   createModelMaterialOverrideHandler,
+  createModelMaterialOverrideTextureHandler,
   createTextureHandler,
 } from "../engine/rendering/systems";
 import type { SlotEntry } from "../engine/rendering/systems";
@@ -35,6 +36,7 @@ import { AssetManager } from "@fnayr/assets";
 import {
   isMaterialAsset,
   type MaterialResolver,
+  type TextureResolver,
 } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "../engine/rendering/constants";
 import { EditorStore } from "./EditorStore";
@@ -150,6 +152,13 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
         : undefined;
     },
   };
+  const textureResolver: TextureResolver = (ref) => {
+    const entry = assetManager.peek(AssetManager.cacheKey(ref.type, ref.uri));
+    const asset = entry?.asset as { texture?: unknown } | undefined;
+    return entry?.status === "ready" && asset?.texture instanceof THREE.Texture
+      ? asset.texture
+      : undefined;
+  };
   const assetManifestStore = new AssetManifestStore(
     projectFolder,
     assetManager,
@@ -170,10 +179,16 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const modelMaterialOverrideDependencySync =
     createModelMaterialOverrideDependencySystem(assetManager, slots);
   const assetResolver = new AssetResolver<Registry, ThreeBinding<Registry>>();
-  assetResolver.register(createModelHandler({ materialResolver }) as any);
   assetResolver.register(
-    createModelMaterialOverrideHandler({ materialResolver }) as any
+    createModelHandler({ materialResolver, textureResolver }) as any
   );
+  assetResolver.register(
+    createModelMaterialOverrideHandler({
+      materialResolver,
+      textureResolver,
+    }) as any
+  );
+  assetResolver.register(createModelMaterialOverrideTextureHandler() as any);
   assetResolver.register(createMaterialHandler() as any);
   assetResolver.register(createTextureHandler() as any);
   const assetResolveSync = createAssetResolveSystem(assetManager, binding as any, slots, assetResolver as any);

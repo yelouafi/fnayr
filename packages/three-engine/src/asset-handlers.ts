@@ -15,8 +15,11 @@ import {
 } from "./materials";
 import {
   applyGltfMaterialOverrides,
+  applyGltfMaterialOverrideTexture,
+  clearGltfMaterialOverrideTexture,
   instantiateGltfModel,
   type GltfAsset,
+  type TextureResolver,
 } from "./systems";
 import type { TextureAsset } from "./loaders/texture-loader";
 
@@ -114,7 +117,8 @@ function applyCurrentModelMaterialOverrides<R extends ComponentRegistry>(
   entity: number,
   world: Parameters<AssetTypeHandler<R, RenderRuntime<R>>["onReady"]>[3],
   runtime: RenderRuntime<R>,
-  materialResolver?: MaterialResolver
+  materialResolver?: MaterialResolver,
+  textureResolver?: TextureResolver
 ): void {
   const obj = runtime.get(entity);
   if (!obj) {
@@ -125,12 +129,14 @@ function applyCurrentModelMaterialOverrides<R extends ComponentRegistry>(
   applyGltfMaterialOverrides(
     obj,
     data?.asset.options?.materialOverrides,
-    materialResolver
+    materialResolver,
+    textureResolver
   );
 }
 
 export type ModelHandlerOptions = {
   materialResolver?: MaterialResolver;
+  textureResolver?: TextureResolver;
 };
 
 export function createModelHandler<
@@ -151,6 +157,7 @@ export function createModelHandler<
         sub: slot.sub,
         materialOverrides: data?.asset.options?.materialOverrides,
         materialResolver: options.materialResolver,
+        textureResolver: options.textureResolver,
       });
     },
     onClear: (entity, _world, runtime) => {
@@ -161,7 +168,8 @@ export function createModelHandler<
         entity,
         world,
         runtime,
-        options.materialResolver
+        options.materialResolver,
+        options.textureResolver
       );
     },
   };
@@ -182,7 +190,8 @@ export function createModelMaterialOverrideHandler<
         entity,
         world,
         runtime,
-        options.materialResolver
+        options.materialResolver,
+        options.textureResolver
       );
     },
     onClear: (entity, world, runtime) => {
@@ -190,8 +199,43 @@ export function createModelMaterialOverrideHandler<
         entity,
         world,
         runtime,
-        options.materialResolver
+        options.materialResolver,
+        options.textureResolver
       );
+    },
+  };
+}
+
+export function createModelMaterialOverrideTextureHandler<
+  R extends ComponentRegistry = ComponentRegistry,
+>(): AssetTypeHandler<R, RenderRuntime<R>> {
+  return {
+    componentType: "ModelRenderer",
+    slotFilter: (slot) =>
+      slot.type === "texture" &&
+      slot.path[0] === "asset" &&
+      slot.path[1] === "options" &&
+      slot.path[2] === "materialOverrides" &&
+      typeof slot.path[3] === "string" &&
+      typeof slot.path[4] === "string",
+    onReady: (entity, asset, slot, _world, runtime) => {
+      const obj = runtime.get(entity);
+      if (!obj) {
+        return;
+      }
+      applyGltfMaterialOverrideTexture(
+        obj,
+        slot.path[3],
+        slot.path[4],
+        (asset as TextureAsset).texture
+      );
+    },
+    onClear: (entity, _world, runtime, slot) => {
+      const obj = runtime.get(entity);
+      if (!obj || !slot?.path[3] || !slot.path[4]) {
+        return;
+      }
+      clearGltfMaterialOverrideTexture(obj, slot.path[3], slot.path[4]);
     },
   };
 }

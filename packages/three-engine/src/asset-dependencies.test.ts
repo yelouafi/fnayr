@@ -57,6 +57,18 @@ const modelMaterialOverrideSlotKey = (entity: number, target: string) =>
     "materialOverrides",
     target,
   ]);
+const modelMaterialOverrideTextureSlotKey = (
+  entity: number,
+  target: string,
+  dataKey: string
+) =>
+  assetSlotKey(entity, "ModelRenderer", [
+    "asset",
+    "options",
+    "materialOverrides",
+    target,
+    dataKey,
+  ]);
 
 describe("material asset dependency system", () => {
   it("projects loaded material texture refs into synthetic texture slots", async () => {
@@ -318,5 +330,123 @@ describe("model material override dependency system", () => {
     expect(
       assetManager.peek(AssetManager.cacheKey("material", "materials/paint.json"))
     ).toBeUndefined();
+  });
+
+  it("requests texture refs from inline and material-asset glTF overrides", async () => {
+    const world = createWorld(threeEngineRegistry);
+    const assetManager = new AssetManager();
+    const materialLoader = createMockLoader<MaterialAsset>();
+    const textureLoader = createMockLoader<TextureAsset>();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+    const slots = new Map<string, SlotEntry>();
+    const dependencies = createModelMaterialOverrideDependencySystem<
+      typeof threeEngineRegistry
+    >(assetManager, slots);
+    const entity = world.createEntity();
+    const textureSlotKey = modelMaterialOverrideTextureSlotKey(
+      entity,
+      "mesh/RobotMesh",
+      "baseColorTexture"
+    );
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      dependencies(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    frame(() => {
+      world.setComponent(entity, "ModelRenderer", {
+        asset: {
+          kind: "asset",
+          type: "glb",
+          uri: "models/robot.glb",
+          options: {
+            materialOverrides: {
+              "mesh/RobotMesh": {
+                kind: "standard",
+                color: [0.2, 0.3, 0.4, 1],
+                roughness: 0.5,
+                metalness: 0,
+                baseColorTexture: {
+                  kind: "asset",
+                  type: "texture",
+                  uri: "textures/inline.png",
+                },
+              },
+            },
+          },
+        },
+      });
+    });
+
+    expect(slots.get(textureSlotKey)).toMatchObject({
+      componentType: "ModelRenderer",
+      path: [
+        "asset",
+        "options",
+        "materialOverrides",
+        "mesh/RobotMesh",
+        "baseColorTexture",
+      ],
+      type: "texture",
+      uri: "textures/inline.png",
+      status: "pending",
+    });
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "textures/inline.png"))
+        ?.refCount
+    ).toBe(1);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "ModelRenderer");
+      if (renderer) {
+        renderer.asset.options = {
+          materialOverrides: {
+            "mesh/RobotMesh": {
+              kind: "material",
+              type: "material",
+              uri: "materials/paint.json",
+            },
+          },
+        };
+      }
+    });
+
+    expect(slots.get(textureSlotKey)?.status).toBe("cleared");
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "textures/inline.png"))
+    ).toBeUndefined();
+
+    materialLoader.resolve("materials/paint.json", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "textures/from-material.png",
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    frame();
+
+    expect(slots.get(textureSlotKey)).toMatchObject({
+      type: "texture",
+      uri: "textures/from-material.png",
+      status: "pending",
+    });
+    expect(
+      assetManager.peek(
+        AssetManager.cacheKey("texture", "textures/from-material.png")
+      )?.refCount
+    ).toBe(1);
   });
 });

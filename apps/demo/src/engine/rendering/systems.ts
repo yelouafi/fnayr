@@ -35,6 +35,7 @@ export {
   createMaterialHandler,
   createModelHandler,
   createModelMaterialOverrideHandler,
+  createModelMaterialOverrideTextureHandler,
   createTextureHandler,
 } from "./asset-handlers";
 export { applyTransform } from "@fnayr/three-engine";

@@ -6,6 +6,7 @@ import {
   createMaterialHandler,
   createModelHandler,
   createModelMaterialOverrideHandler,
+  createModelMaterialOverrideTextureHandler,
   createTextureHandler,
 } from "./asset-handlers";
 import type { TextureAsset } from "./loaders";
@@ -237,6 +238,91 @@ describe("three-engine asset handlers", () => {
     expect((clonedPanel.material as THREE.MeshStandardMaterial).metalness).toBe(
       0.9
     );
+  });
+
+  it("applies and clears glTF material override texture slots", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const entity = world.createEntity();
+    const source = new THREE.Group();
+    const panel = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    panel.name = "Panel";
+    source.add(panel);
+
+    world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "robot.glb",
+        options: {
+          materialOverrides: {
+            "mesh/Panel": {
+              kind: "standard",
+              color: [0.3, 0.4, 0.5, 1],
+              roughness: 0.2,
+              metalness: 0.9,
+              baseColorTexture: {
+                kind: "asset",
+                type: "texture",
+                uri: "textures/panel.png",
+              },
+            },
+          },
+        },
+      },
+    });
+
+    createModelHandler<typeof threeEngineRegistry>().onReady(
+      entity,
+      { gltf: { scene: source } },
+      createSlot({
+        key: "glb::robot.glb",
+        componentType: "ModelRenderer",
+        path: ["asset"],
+        pathKey: "asset",
+        type: "glb",
+        uri: "robot.glb",
+      }),
+      world,
+      runtime
+    );
+    const clone = runtime.get(entity)!;
+    const clonedPanel = clone.getObjectByName("Panel") as THREE.Mesh;
+    const handler =
+      createModelMaterialOverrideTextureHandler<typeof threeEngineRegistry>();
+    const slot = createSlot({
+      key: "texture::textures/panel.png",
+      componentType: "ModelRenderer",
+      path: [
+        "asset",
+        "options",
+        "materialOverrides",
+        "mesh/Panel",
+        "baseColorTexture",
+      ],
+      pathKey:
+        "asset.options.materialOverrides.mesh/Panel.baseColorTexture",
+      type: "texture",
+      uri: "textures/panel.png",
+    });
+
+    handler.onReady(
+      entity,
+      textureAsset("panel-albedo"),
+      slot,
+      world,
+      runtime
+    );
+
+    const material = clonedPanel.material as THREE.MeshStandardMaterial;
+    expect(material.map).toBeInstanceOf(THREE.Texture);
+    expect(material.map?.name).toBe("panel-albedo");
+
+    handler.onClear?.(entity, world, runtime, slot);
+    expect(material.map).toBeNull();
   });
 
   it("applies and clears texture assets on standard materials", () => {

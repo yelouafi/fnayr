@@ -12,13 +12,18 @@ import type {
   MaterialGraphData,
   MeshRendererData,
   PrimitiveGeometryData,
+  StandardMaterialData,
+  TextureAssetRefData,
   Transform3DData,
 } from "./components";
 import {
   applyMaterial,
+  clearStandardMaterialTexture,
   createMaterial,
   createStandardMaterial,
   resolveMaterialGraphIfAvailable,
+  standardMaterialTextureSlots,
+  type StandardMaterialTextureMaterialKey,
   type MaterialResolver,
 } from "./materials";
 import type { RenderRuntime } from "./runtime";
@@ -74,6 +79,18 @@ export type GltfAsset = {
   gltf: { scene: THREE.Object3D };
 };
 
+export type TextureResolver =
+  | ((ref: TextureAssetRefData) => THREE.Texture | undefined)
+  | {
+      resolveTexture(ref: TextureAssetRefData): THREE.Texture | undefined;
+    }
+  | {
+      getTexture(ref: TextureAssetRefData): THREE.Texture | undefined;
+    }
+  | {
+      get(uri: string, sub?: string): THREE.Texture | undefined;
+    };
+
 export type InstantiateGltfModelOptions<R extends ComponentRegistry> = {
   entity: number;
   world: World<R>;
@@ -81,6 +98,7 @@ export type InstantiateGltfModelOptions<R extends ComponentRegistry> = {
   sub?: string;
   materialOverrides?: Record<string, MaterialGraphData>;
   materialResolver?: MaterialResolver;
+  textureResolver?: TextureResolver;
   transformComponent?: ComponentType<R>;
 };
 
@@ -278,11 +296,90 @@ function findModelSubMesh(
 const originalMaterialKey = "__fnayrOriginalMaterial";
 const overrideMaterialKey = "__fnayrOverrideMaterial";
 
-function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
-  if (Array.isArray(material)) {
-    material.forEach((entry) => entry.dispose());
+function callTextureResolver(
+  resolver: TextureResolver | undefined,
+  ref: TextureAssetRefData
+): THREE.Texture | undefined {
+  if (!resolver) {
+    return undefined;
+  }
+  if (typeof resolver === "function") {
+    return resolver(ref);
+  }
+  if ("resolveTexture" in resolver) {
+    return resolver.resolveTexture(ref);
+  }
+  if ("getTexture" in resolver) {
+    return resolver.getTexture(ref);
+  }
+  return resolver.get(ref.uri, ref.sub);
+}
+
+function getTextureSlotByDataKey(
+  dataKey: string
+):
+  | {
+      dataKey: string;
+      materialKey: StandardMaterialTextureMaterialKey;
+    }
+  | undefined {
+  return Object.values(standardMaterialTextureSlots).find(
+    (slot) => slot.dataKey === dataKey
+  );
+}
+
+function applyTextureToStandardMaterial(
+  material: THREE.MeshStandardMaterial,
+  dataKey: string,
+  texture: THREE.Texture
+): void {
+  const slot = getTextureSlotByDataKey(dataKey);
+  if (!slot) {
     return;
   }
+
+  clearStandardMaterialTexture(material, slot.materialKey);
+  material[slot.materialKey] = texture.clone();
+  material.needsUpdate = true;
+}
+
+function applyResolvedMaterialTextures(
+  material: THREE.MeshStandardMaterial,
+  data: StandardMaterialData,
+  textureResolver?: TextureResolver
+): void {
+  for (const { dataKey } of Object.values(standardMaterialTextureSlots)) {
+    const textureRef = data[dataKey];
+    if (!textureRef) {
+      continue;
+    }
+
+    const texture = callTextureResolver(textureResolver, textureRef);
+    if (texture) {
+      applyTextureToStandardMaterial(material, dataKey, texture);
+    }
+  }
+}
+
+function disposeStandardMaterialTextures(material: THREE.Material): void {
+  if (!(material instanceof THREE.MeshStandardMaterial)) {
+    return;
+  }
+
+  for (const { materialKey } of Object.values(standardMaterialTextureSlots)) {
+    clearStandardMaterialTexture(material, materialKey);
+  }
+}
+
+function disposeMaterial(material: THREE.Material | THREE.Material[]): void {
+  if (Array.isArray(material)) {
+    material.forEach((entry) => {
+      disposeStandardMaterialTextures(entry);
+      entry.dispose();
+    });
+    return;
+  }
+  disposeStandardMaterialTextures(material);
   material.dispose();
 }
 
@@ -312,7 +409,8 @@ function restoreOriginalMaterial(mesh: THREE.Mesh): void {
 export function applyGltfMaterialOverrides(
   clone: THREE.Object3D,
   materialOverrides: Record<string, MaterialGraphData> | undefined,
-  materialResolver?: MaterialResolver
+  materialResolver?: MaterialResolver,
+  textureResolver?: TextureResolver
 ): void {
   clone.traverse((node) => {
     if ((node as THREE.Mesh).isMesh) {
@@ -338,9 +436,44 @@ export function applyGltfMaterialOverrides(
 
     ensureOriginalMaterial(mesh);
     const overrideMaterial = createStandardMaterial(resolved);
+    applyResolvedMaterialTextures(
+      overrideMaterial,
+      resolved,
+      textureResolver
+    );
     mesh.material = overrideMaterial;
     mesh.userData[overrideMaterialKey] = overrideMaterial;
   }
+}
+
+export function applyGltfMaterialOverrideTexture(
+  clone: THREE.Object3D,
+  target: string,
+  dataKey: string,
+  texture: THREE.Texture
+): void {
+  const mesh = findModelSubMesh(clone, target);
+  const material = mesh?.material;
+  if (!(material instanceof THREE.MeshStandardMaterial)) {
+    return;
+  }
+
+  applyTextureToStandardMaterial(material, dataKey, texture);
+}
+
+export function clearGltfMaterialOverrideTexture(
+  clone: THREE.Object3D,
+  target: string,
+  dataKey: string
+): void {
+  const mesh = findModelSubMesh(clone, target);
+  const material = mesh?.material;
+  const slot = getTextureSlotByDataKey(dataKey);
+  if (!(material instanceof THREE.MeshStandardMaterial) || !slot) {
+    return;
+  }
+
+  clearStandardMaterialTexture(material, slot.materialKey);
 }
 
 function applyModelSubSelection(
@@ -385,7 +518,8 @@ export function instantiateGltfModel<R extends ComponentRegistry>(
   applyGltfMaterialOverrides(
     clone,
     options.materialOverrides,
-    options.materialResolver
+    options.materialResolver,
+    options.textureResolver
   );
 
   const transform = options.world.getComponent(

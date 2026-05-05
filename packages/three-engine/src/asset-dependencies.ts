@@ -17,6 +17,7 @@ import type {
 import {
   isMaterialAsset,
   isMaterialAssetRefData,
+  isStandardMaterialData,
   standardMaterialTextureSlots,
   type StandardMaterialTexturePath,
 } from "./materials";
@@ -113,6 +114,32 @@ function modelMaterialOverrideSlotKey(entity: number, target: string): string {
   );
 }
 
+function modelMaterialOverrideTexturePath(
+  target: string,
+  dataKey: string
+): string[] {
+  return [...modelMaterialOverridePathRoot, target, dataKey];
+}
+
+function modelMaterialOverrideTextureSlotKey(
+  entity: number,
+  target: string,
+  dataKey: string
+): string {
+  return assetSlotKey(
+    entity,
+    modelComponentType,
+    modelMaterialOverrideTexturePath(target, dataKey)
+  );
+}
+
+function modelMaterialOverrideTexturePathKey(
+  target: string,
+  dataKey: string
+): string {
+  return `${modelMaterialOverridePathRoot.join(".")}.${target}.${dataKey}`;
+}
+
 function isModelMaterialOverrideSlot(slot: SlotEntry): boolean {
   return (
     slot.componentType === modelComponentType &&
@@ -122,25 +149,13 @@ function isModelMaterialOverrideSlot(slot: SlotEntry): boolean {
   );
 }
 
-function getModelMaterialOverrideRefs<R extends ComponentRegistry>(
-  entity: number,
-  world: World<R>
-): Map<string, MaterialAssetRefData> {
-  const data = world.getComponent(entity, modelComponentType as any) as
-    | ModelRendererData
-    | undefined;
-  const overrides = data?.asset.options?.materialOverrides;
-  const refs = new Map<string, MaterialAssetRefData>();
-  if (!overrides) {
-    return refs;
-  }
-
-  for (const [target, material] of Object.entries(overrides)) {
-    if (isMaterialAssetRefData(material)) {
-      refs.set(target, material);
-    }
-  }
-  return refs;
+function isModelMaterialOverrideTextureSlot(slot: SlotEntry): boolean {
+  return (
+    isModelMaterialOverrideSlot(slot) &&
+    slot.type === "texture" &&
+    typeof slot.path[3] === "string" &&
+    typeof slot.path[4] === "string"
+  );
 }
 
 function markSlotCleared(
@@ -393,6 +408,116 @@ function requestMaterialAssetTextureSlot(
   }
 }
 
+function requestModelMaterialOverrideTextureSlot(
+  entity: number,
+  target: string,
+  dataKey: string,
+  ref: TextureAssetRefData,
+  assetManager: AssetManager,
+  slots: Map<string, SlotEntry>
+): void {
+  const key = modelMaterialOverrideTextureSlotKey(entity, target, dataKey);
+  const existing = slots.get(key);
+
+  if (!ref.uri) {
+    if (existing) {
+      markSlotCleared(assetManager, existing);
+    }
+    return;
+  }
+
+  if (existing?.status === "cleared") {
+    slots.delete(key);
+  }
+
+  const current = existing?.status === "cleared" ? undefined : existing;
+  const hasLoader = assetManager.hasLoader(ref.type);
+  const cacheKey = hasLoader ? AssetManager.cacheKey(ref.type, ref.uri) : "";
+
+  if (!current) {
+    if (!hasLoader) {
+      console.warn(
+        `No loader registered for asset type "${ref.type}" (entity ${entity}, component ${modelComponentType})`
+      );
+      slots.set(key, {
+        key: "",
+        componentType: modelComponentType,
+        path: modelMaterialOverrideTexturePath(target, dataKey),
+        pathKey: modelMaterialOverrideTexturePathKey(target, dataKey),
+        type: ref.type,
+        uri: ref.uri,
+        options: ref.options,
+        version: 0,
+        sub: ref.sub,
+        status: "failed",
+        clearOnPending: false,
+      });
+      return;
+    }
+
+    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    slots.set(key, {
+      key: cacheKey,
+      componentType: modelComponentType,
+      path: modelMaterialOverrideTexturePath(target, dataKey),
+      pathKey: modelMaterialOverrideTexturePathKey(target, dataKey),
+      type: ref.type,
+      uri: ref.uri,
+      options: ref.options,
+      version: 0,
+      sub: ref.sub,
+      status: entry.status === "error" ? "failed" : "pending",
+      clearOnPending: false,
+    });
+    return;
+  }
+
+  current.removeOnClear = false;
+
+  if (cacheKey !== current.key) {
+    if (current.key !== "") {
+      assetManager.release(current.key);
+    }
+    const wasActive = current.status === "active";
+    current.key = cacheKey;
+    current.type = ref.type;
+    current.uri = ref.uri;
+    current.options = ref.options;
+    current.sub = ref.sub;
+    current.version++;
+    current.clearOnPending = wasActive;
+
+    if (!hasLoader) {
+      console.warn(
+        `No loader registered for asset type "${ref.type}" (entity ${entity}, component ${modelComponentType})`
+      );
+      current.status = "failed";
+      return;
+    }
+
+    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    current.status = entry.status === "error" ? "failed" : "pending";
+    return;
+  }
+
+  if (ref.sub !== current.sub) {
+    current.sub = ref.sub;
+    current.version++;
+    if (current.status === "active") {
+      current.status = "pending";
+      current.clearOnPending = true;
+    }
+    return;
+  }
+
+  if (current.key !== "" && !assetManager.peek(current.key)) {
+    assetManager.request(ref.type, ref.uri, ref.options);
+    current.status = "pending";
+    current.version++;
+    current.clearOnPending = false;
+  }
+}
+
 function syncMaterialAssetTextureSlots(
   entity: number,
   asset: unknown,
@@ -495,21 +620,65 @@ function syncModelMaterialOverrideSlotsForEntity<R extends ComponentRegistry>(
   assetManager: AssetManager,
   slots: Map<string, SlotEntry>
 ): void {
-  const refs = getModelMaterialOverrideRefs(entity, world);
+  const data = world.getComponent(entity, modelComponentType as any) as
+    | ModelRendererData
+    | undefined;
+  const overrides = data?.asset.options?.materialOverrides;
   const desiredKeys = new Set<string>();
+  const desiredTextureKeys = new Set<string>();
 
-  for (const [target, ref] of refs) {
-    const path = modelMaterialOverridePath(target);
-    const key = modelMaterialOverrideSlotKey(entity, target);
-    desiredKeys.add(key);
-    requestMaterialRefSlot(
-      entity,
-      modelComponentType,
-      path,
-      ref,
-      assetManager,
-      slots
-    );
+  function syncTextureRefs(
+    target: string,
+    material: unknown
+  ): void {
+    if (!isStandardMaterialData(material)) {
+      return;
+    }
+
+    for (const { dataKey } of Object.values(standardMaterialTextureSlots)) {
+      const ref = material[dataKey];
+      if (!ref) {
+        continue;
+      }
+
+      const key = modelMaterialOverrideTextureSlotKey(entity, target, dataKey);
+      desiredTextureKeys.add(key);
+      requestModelMaterialOverrideTextureSlot(
+        entity,
+        target,
+        dataKey,
+        ref,
+        assetManager,
+        slots
+      );
+    }
+  }
+
+  for (const [target, material] of Object.entries(overrides ?? {})) {
+    if (isMaterialAssetRefData(material)) {
+      const path = modelMaterialOverridePath(target);
+      const key = modelMaterialOverrideSlotKey(entity, target);
+      desiredKeys.add(key);
+      requestMaterialRefSlot(
+        entity,
+        modelComponentType,
+        path,
+        material,
+        assetManager,
+        slots
+      );
+
+      const slot = slots.get(key);
+      if (slot?.key) {
+        const entry = assetManager.peek(slot.key);
+        if (entry?.status === "ready" && isMaterialAsset(entry.asset)) {
+          syncTextureRefs(target, entry.asset.material);
+        }
+      }
+      continue;
+    }
+
+    syncTextureRefs(target, material);
   }
 
   for (const [key, slot] of slots) {
@@ -517,7 +686,18 @@ function syncModelMaterialOverrideSlotsForEntity<R extends ComponentRegistry>(
       continue;
     }
     const parsed = parseSlotKey(key);
-    if (parsed?.entity === entity && !desiredKeys.has(key)) {
+    if (
+      parsed?.entity === entity &&
+      slot.type === "material" &&
+      !desiredKeys.has(key)
+    ) {
+      markSlotCleared(assetManager, slot);
+    }
+    if (
+      parsed?.entity === entity &&
+      isModelMaterialOverrideTextureSlot(slot) &&
+      !desiredTextureKeys.has(key)
+    ) {
       markSlotCleared(assetManager, slot);
     }
   }
@@ -537,6 +717,15 @@ export function createModelMaterialOverrideDependencySystem<
     }
     for (const entity of world.getUpdated(modelComponentType as any)) {
       dirty.add(entity);
+    }
+    for (const [key, slot] of slots) {
+      if (!isModelMaterialOverrideSlot(slot) || slot.type !== "material") {
+        continue;
+      }
+      const parsed = parseSlotKey(key);
+      if (parsed) {
+        dirty.add(parsed.entity);
+      }
     }
 
     for (const entity of dirty) {
