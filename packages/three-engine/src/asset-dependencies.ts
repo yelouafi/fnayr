@@ -1,0 +1,331 @@
+import {
+  AssetManager,
+  assetSlotKey,
+  type SlotEntry,
+} from "@fnayr/assets";
+import type {
+  ComponentRegistry,
+  System,
+  World,
+} from "@fnayr/ecs";
+import type {
+  MaterialAssetRefData,
+  MeshRendererData,
+  TextureAssetRefData,
+} from "./components";
+import {
+  isMaterialAsset,
+  isMaterialAssetRefData,
+  standardMaterialTextureSlots,
+  type StandardMaterialTexturePath,
+} from "./materials";
+
+type SlotKeyParts = {
+  entity: number;
+  componentType: string;
+};
+
+const meshComponentType = "MeshRenderer";
+const materialAssetPathRoot = "materialAsset";
+
+function parseSlotKey(key: string): SlotKeyParts | undefined {
+  const firstColon = key.indexOf(":");
+  if (firstColon < 0) {
+    return undefined;
+  }
+  const secondColon = key.indexOf(":", firstColon + 1);
+  const entity = Number(key.substring(0, firstColon));
+  if (!Number.isInteger(entity)) {
+    return undefined;
+  }
+  return {
+    entity,
+    componentType:
+      secondColon < 0
+        ? key.substring(firstColon + 1)
+        : key.substring(firstColon + 1, secondColon),
+  };
+}
+
+function materialAssetTexturePath(dataKey: string): string[] {
+  return [materialAssetPathRoot, dataKey];
+}
+
+function materialAssetTextureSlotKey(entity: number, dataKey: string): string {
+  return assetSlotKey(
+    entity,
+    meshComponentType,
+    materialAssetTexturePath(dataKey)
+  );
+}
+
+function isMaterialSlot(slot: SlotEntry): boolean {
+  return (
+    slot.componentType === meshComponentType &&
+    slot.type === "material" &&
+    slot.pathKey === "material"
+  );
+}
+
+function isMaterialAssetTextureSlot(slot: SlotEntry): boolean {
+  return (
+    slot.componentType === meshComponentType &&
+    slot.path[0] === materialAssetPathRoot
+  );
+}
+
+function getMaterialRef<R extends ComponentRegistry>(
+  entity: number,
+  world: World<R>
+): MaterialAssetRefData | undefined {
+  const data = world.getComponent(entity, meshComponentType as any) as
+    | MeshRendererData
+    | undefined;
+  if (!data || !isMaterialAssetRefData(data.material)) {
+    return undefined;
+  }
+  return data.material;
+}
+
+function materialRefMatchesSlot(
+  ref: MaterialAssetRefData,
+  slot: SlotEntry
+): boolean {
+  return ref.type === slot.type && ref.uri === slot.uri && ref.sub === slot.sub;
+}
+
+function markSlotCleared(
+  assetManager: AssetManager,
+  slot: SlotEntry
+): void {
+  if (slot.status === "cleared") {
+    return;
+  }
+  if (slot.key !== "") {
+    assetManager.release(slot.key);
+  }
+  slot.key = "";
+  slot.status = "cleared";
+  slot.clearOnPending = true;
+  slot.removeOnClear = true;
+  slot.version++;
+}
+
+function clearMaterialAssetTextureSlots(
+  entity: number,
+  assetManager: AssetManager,
+  slots: Map<string, SlotEntry>
+): void {
+  for (const { dataKey } of Object.values(standardMaterialTextureSlots)) {
+    const slot = slots.get(materialAssetTextureSlotKey(entity, dataKey));
+    if (slot) {
+      markSlotCleared(assetManager, slot);
+    }
+  }
+}
+
+function requestMaterialAssetTextureSlot(
+  entity: number,
+  pathKey: StandardMaterialTexturePath,
+  ref: TextureAssetRefData,
+  assetManager: AssetManager,
+  slots: Map<string, SlotEntry>
+): void {
+  const dataKey = standardMaterialTextureSlots[pathKey].dataKey;
+  const key = materialAssetTextureSlotKey(entity, dataKey);
+  const existing = slots.get(key);
+
+  if (!ref.uri) {
+    if (existing) {
+      markSlotCleared(assetManager, existing);
+    }
+    return;
+  }
+
+  if (existing?.status === "cleared") {
+    slots.delete(key);
+  }
+
+  const current = existing?.status === "cleared" ? undefined : existing;
+  const hasLoader = assetManager.hasLoader(ref.type);
+  const cacheKey = hasLoader ? AssetManager.cacheKey(ref.type, ref.uri) : "";
+
+  if (!current) {
+    if (!hasLoader) {
+      console.warn(
+        `No loader registered for asset type "${ref.type}" (entity ${entity}, component ${meshComponentType})`
+      );
+      slots.set(key, {
+        key: "",
+        componentType: meshComponentType,
+        path: materialAssetTexturePath(dataKey),
+        pathKey,
+        type: ref.type,
+        uri: ref.uri,
+        options: ref.options,
+        version: 0,
+        sub: ref.sub,
+        status: "failed",
+        clearOnPending: false,
+      });
+      return;
+    }
+
+    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    slots.set(key, {
+      key: cacheKey,
+      componentType: meshComponentType,
+      path: materialAssetTexturePath(dataKey),
+      pathKey,
+      type: ref.type,
+      uri: ref.uri,
+      options: ref.options,
+      version: 0,
+      sub: ref.sub,
+      status: entry.status === "error" ? "failed" : "pending",
+      clearOnPending: false,
+    });
+    return;
+  }
+
+  current.removeOnClear = false;
+
+  if (cacheKey !== current.key) {
+    if (current.key !== "") {
+      assetManager.release(current.key);
+    }
+    const wasActive = current.status === "active";
+    current.key = cacheKey;
+    current.type = ref.type;
+    current.uri = ref.uri;
+    current.options = ref.options;
+    current.sub = ref.sub;
+    current.version++;
+    current.clearOnPending = wasActive;
+
+    if (!hasLoader) {
+      console.warn(
+        `No loader registered for asset type "${ref.type}" (entity ${entity}, component ${meshComponentType})`
+      );
+      current.status = "failed";
+      return;
+    }
+
+    const entry = assetManager.request(ref.type, ref.uri, ref.options);
+    current.status = entry.status === "error" ? "failed" : "pending";
+    return;
+  }
+
+  if (ref.sub !== current.sub) {
+    current.sub = ref.sub;
+    current.version++;
+    if (current.status === "active") {
+      current.status = "pending";
+      current.clearOnPending = true;
+    }
+    return;
+  }
+
+  if (current.key !== "" && !assetManager.peek(current.key)) {
+    assetManager.request(ref.type, ref.uri, ref.options);
+    current.status = "pending";
+    current.version++;
+    current.clearOnPending = false;
+  }
+}
+
+function syncMaterialAssetTextureSlots(
+  entity: number,
+  asset: unknown,
+  assetManager: AssetManager,
+  slots: Map<string, SlotEntry>
+): void {
+  if (!isMaterialAsset(asset)) {
+    clearMaterialAssetTextureSlots(entity, assetManager, slots);
+    return;
+  }
+
+  for (const [pathKey, textureSlot] of Object.entries(
+    standardMaterialTextureSlots
+  ) as [StandardMaterialTexturePath, (typeof standardMaterialTextureSlots)[StandardMaterialTexturePath]][]) {
+    const ref = asset.material[textureSlot.dataKey];
+    if (ref) {
+      requestMaterialAssetTextureSlot(
+        entity,
+        pathKey,
+        ref,
+        assetManager,
+        slots
+      );
+    } else {
+      const slot = slots.get(
+        materialAssetTextureSlotKey(entity, textureSlot.dataKey)
+      );
+      if (slot) {
+        markSlotCleared(assetManager, slot);
+      }
+    }
+  }
+}
+
+export function createMaterialAssetDependencySystem<
+  R extends ComponentRegistry = ComponentRegistry,
+>(
+  assetManager: AssetManager,
+  slots: Map<string, SlotEntry>
+): System<R> {
+  return (world) => {
+    const entitiesWithMaterialSlots = new Set<number>();
+
+    for (const [key, slot] of slots) {
+      if (!isMaterialSlot(slot)) {
+        continue;
+      }
+      const parsed = parseSlotKey(key);
+      if (!parsed || parsed.componentType !== meshComponentType) {
+        continue;
+      }
+
+      const entity = parsed.entity;
+      entitiesWithMaterialSlots.add(entity);
+
+      const ref = getMaterialRef(entity, world);
+      const shouldClear =
+        !world.isAlive(entity) ||
+        !world.hasComponent(entity, meshComponentType as any) ||
+        !ref ||
+        !materialRefMatchesSlot(ref, slot) ||
+        slot.status === "cleared" ||
+        slot.clearOnPending;
+
+      if (shouldClear) {
+        clearMaterialAssetTextureSlots(entity, assetManager, slots);
+        continue;
+      }
+
+      if (slot.key === "") {
+        continue;
+      }
+
+      const entry = assetManager.peek(slot.key);
+      if (entry?.status === "ready") {
+        syncMaterialAssetTextureSlots(
+          entity,
+          entry.asset,
+          assetManager,
+          slots
+        );
+      }
+    }
+
+    for (const [key, slot] of slots) {
+      if (!isMaterialAssetTextureSlot(slot)) {
+        continue;
+      }
+      const parsed = parseSlotKey(key);
+      if (!parsed || !entitiesWithMaterialSlots.has(parsed.entity)) {
+        markSlotCleared(assetManager, slot);
+      }
+    }
+  };
+}

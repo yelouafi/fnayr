@@ -10,6 +10,7 @@ import {
   createAssetRequestSystem,
   createAssetResolveSystem,
   AssetResolver,
+  createMaterialAssetDependencySystem,
   createMaterialHandler,
   createModelHandler,
   createTextureHandler,
@@ -142,6 +143,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
 
   const renderSync = createRenderSyncSystem(binding);
   const assetRequestSync = createAssetRequestSystem(assetManager, slots, renderingRegistry);
+  const materialAssetDependencySync = createMaterialAssetDependencySystem(
+    assetManager,
+    slots
+  );
   const assetResolver = new AssetResolver<Registry, ThreeBinding<Registry>>();
   assetResolver.register(createModelHandler() as any);
   assetResolver.register(createMaterialHandler() as any);
@@ -228,6 +233,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   renderSync(world, 0, commands);
   cameraSync(world, 0, commands);
   assetRequestSync(world as any, 0, commands as any);
+  materialAssetDependencySync(world as any, 0, commands as any);
   assetResolveSync(world as any, 0, commands as any);
   lightSync(world, 0, commands);
   backgroundSync(world, 0, commands);
@@ -250,6 +256,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     renderSync(world, 0, commands);
     cameraSync(world, 0, commands);
     assetRequestSync(world as any, 0, commands as any);
+    materialAssetDependencySync(world as any, 0, commands as any);
     assetResolveSync(world as any, 0, commands as any);
     lightSync(world, 0, commands);
     backgroundSync(world, 0, commands);

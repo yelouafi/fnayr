@@ -1,6 +1,24 @@
 export type { AssetStatus, AssetEntry, AssetLoader } from "./types";
 export { AssetManager } from "./manager";
 export {
+  AssetManifestSchema,
+  collectAssetManifestDependencies,
+  getAssetManifestEntry,
+  parseAssetManifest,
+  resolveAssetManifestDependency,
+} from "./manifest";
+export type {
+  AssetDependencyDiscoveryOptions,
+  AssetManifest,
+  AssetManifestDependency,
+  AssetManifestEntry,
+  AssetManifestIssue,
+  AssetManifestParseOptions,
+  AssetManifestParseResult,
+  AssetRefDescriptor,
+  ResolvedAssetDependency,
+} from "./manifest";
+export {
   createAssetRequestSystem,
   createAssetResolveSystem,
   AssetResolver,

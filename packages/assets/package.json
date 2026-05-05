@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./manifest": "./src/manifest.ts",
     "./manager": "./src/manager.ts",
     "./systems": "./src/systems.ts",
     "./types": "./src/types.ts"

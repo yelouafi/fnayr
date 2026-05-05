@@ -28,6 +28,7 @@ import {
   createRenderSurface,
   createLightSyncSystem,
   createRenderSyncSystem,
+  createMaterialAssetDependencySystem,
   createMaterialHandler,
   createModelHandler,
   createTextureHandler,
@@ -471,12 +472,18 @@ world.setComponent(cube, "MeshRenderer", {
 });
 ```
 
-Material refs use the same generic asset request system as model and texture refs. Register `MaterialAssetLoader` with `@fnayr/assets`, then register the Three material handler so the loaded asset can update the runtime mesh material:
+Material refs use the same generic asset request system as model and texture refs. Register `MaterialAssetLoader` with `@fnayr/assets`, run the material dependency system after asset requests, then register the Three material handler so the loaded asset can update the runtime mesh material:
 
 ```ts
-import { MaterialAssetLoader, createMaterialHandler } from "@fnayr/three-engine";
+import {
+  MaterialAssetLoader,
+  createMaterialAssetDependencySystem,
+  createMaterialHandler,
+} from "@fnayr/three-engine";
 
 assets.registerLoader("material", new MaterialAssetLoader());
+
+const materialDependencies = createMaterialAssetDependencySystem(assets, slots);
 resolver.register(createMaterialHandler());
 ```
 
@@ -489,11 +496,18 @@ resolver.register(createMaterialHandler());
     color: [0.2, 0.4, 0.9, 1],
     roughness: 0.35,
     metalness: 0.1,
+    baseColorTexture: {
+      kind: "asset",
+      type: "texture",
+      uri: "textures/painted-metal-base.png",
+    },
   },
 }
 ```
 
-The handler applies that standard material to the `THREE.MeshStandardMaterial` projection. The authored ref stays ECS data, so changing `uri`, `sub`, or `options` goes back through the asset slot lifecycle.
+The dependency system projects texture refs from the loaded material asset into texture slots owned by that material asset. Those slots still resolve through `createTextureHandler`, so material assets and inline materials share the same runtime map application and cleanup path.
+
+The handler applies that standard material to the `THREE.MeshStandardMaterial` projection. The authored ref stays ECS data, so changing `uri`, `sub`, or `options` goes back through the asset slot lifecycle and releases old material-owned texture dependencies.
 
 `materialResolver` is still available on the render sync system for direct in-memory libraries or tests:
 

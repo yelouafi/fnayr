@@ -1,0 +1,233 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  AssetManager,
+  assetSlotKey,
+  createAssetRequestSystem,
+  type SlotEntry,
+} from "@fnayr/assets";
+import {
+  CommandBuffer,
+  createWorld,
+} from "@fnayr/ecs";
+import type { AssetLoader } from "@fnayr/assets";
+import {
+  createMaterialAssetDependencySystem,
+} from "./asset-dependencies";
+import { threeEngineRegistry } from "./components";
+import type { MaterialAsset } from "./materials";
+import type { TextureAsset } from "./loaders";
+
+function createMockLoader<T>() {
+  const pending = new Map<string, { resolve: (asset: T) => void }>();
+  const disposed: T[] = [];
+  const loader: AssetLoader<T> = {
+    load: vi.fn(
+      (uri: string) =>
+        new Promise<T>((resolve) => {
+          pending.set(uri, { resolve });
+        })
+    ),
+    dispose: vi.fn((asset: T) => {
+      disposed.push(asset);
+    }),
+  };
+
+  return {
+    loader,
+    disposed,
+    resolve(uri: string, asset: T) {
+      const entry = pending.get(uri);
+      if (entry) {
+        entry.resolve(asset);
+        pending.delete(uri);
+      }
+    },
+  };
+}
+
+const materialSlotKey = (entity: number) =>
+  assetSlotKey(entity, "MeshRenderer", ["material"]);
+const materialAssetTextureSlotKey = (entity: number, textureName: string) =>
+  assetSlotKey(entity, "MeshRenderer", ["materialAsset", textureName]);
+
+describe("material asset dependency system", () => {
+  it("projects loaded material texture refs into synthetic texture slots", async () => {
+    const world = createWorld(threeEngineRegistry);
+    const assetManager = new AssetManager();
+    const materialLoader = createMockLoader<MaterialAsset>();
+    const textureLoader = createMockLoader<TextureAsset>();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+    const slots = new Map<string, SlotEntry>();
+    const request = createAssetRequestSystem<typeof threeEngineRegistry>(
+      assetManager,
+      slots,
+      threeEngineRegistry
+    );
+    const dependencies = createMaterialAssetDependencySystem<
+      typeof threeEngineRegistry
+    >(
+      assetManager,
+      slots
+    );
+    const entity = world.createEntity();
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      request(world, 0, commands);
+      dependencies(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "plane", width: 1, height: 1 },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "materials/paint.json",
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    materialLoader.resolve("materials/paint.json", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "textures/albedo.png",
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    frame();
+
+    const textureSlot = slots.get(
+      materialAssetTextureSlotKey(entity, "baseColorTexture")
+    );
+    expect(slots.get(materialSlotKey(entity))?.status).toBe("pending");
+    expect(textureSlot).toMatchObject({
+      componentType: "MeshRenderer",
+      path: ["materialAsset", "baseColorTexture"],
+      pathKey: "material.baseColorTexture",
+      type: "texture",
+      uri: "textures/albedo.png",
+      status: "pending",
+    });
+    expect(
+      assetManager.peek(
+        AssetManager.cacheKey("texture", "textures/albedo.png")
+      )?.refCount
+    ).toBe(1);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer");
+      if (renderer) {
+        renderer.castShadow = true;
+      }
+    });
+
+    expect(
+      assetManager.peek(
+        AssetManager.cacheKey("texture", "textures/albedo.png")
+      )?.refCount
+    ).toBe(1);
+    expect(
+      slots.get(materialAssetTextureSlotKey(entity, "baseColorTexture"))
+        ?.status
+    ).toBe("pending");
+  });
+
+  it("clears material asset texture slots when the material ref is replaced", async () => {
+    const world = createWorld(threeEngineRegistry);
+    const assetManager = new AssetManager();
+    const materialLoader = createMockLoader<MaterialAsset>();
+    const textureLoader = createMockLoader<TextureAsset>();
+    assetManager.registerLoader("material", materialLoader.loader);
+    assetManager.registerLoader("texture", textureLoader.loader);
+    const slots = new Map<string, SlotEntry>();
+    const request = createAssetRequestSystem<typeof threeEngineRegistry>(
+      assetManager,
+      slots,
+      threeEngineRegistry
+    );
+    const dependencies = createMaterialAssetDependencySystem<
+      typeof threeEngineRegistry
+    >(
+      assetManager,
+      slots
+    );
+    const entity = world.createEntity();
+
+    function frame(fn?: () => void) {
+      world.beginFrame();
+      fn?.();
+      const commands = new CommandBuffer(world);
+      request(world, 0, commands);
+      dependencies(world, 0, commands);
+      commands.flush();
+      world.endFrame();
+    }
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer", {
+        geometry: { kind: "plane", width: 1, height: 1 },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "materials/paint.json",
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    materialLoader.resolve("materials/paint.json", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "textures/albedo.png",
+        },
+      },
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    frame();
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer");
+      if (renderer) {
+        renderer.material = {
+          kind: "standard",
+          color: [0.2, 0.3, 0.4, 1],
+          roughness: 0.25,
+          metalness: 0.35,
+        };
+      }
+    });
+
+    const textureSlot = slots.get(
+      materialAssetTextureSlotKey(entity, "baseColorTexture")
+    );
+    expect(textureSlot?.status).toBe("cleared");
+    expect(
+      assetManager.peek(
+        AssetManager.cacheKey("texture", "textures/albedo.png")
+      )
+    ).toBeUndefined();
+  });
+});

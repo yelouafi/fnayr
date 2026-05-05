@@ -43,6 +43,45 @@ Slot map keys include the asset-ref path so one component can own several asset 
 
 Handlers receive the `SlotEntry`, including `slot.path` and `slot.pathKey`, so renderer packages can apply or clear exactly the texture channel that changed.
 
+## Manifest
+
+Direct asset refs remain the runtime path:
+
+```ts
+{ type: "texture", uri: "textures/base.png" }
+```
+
+For editor and import workflows, `@fnayr/assets` also exposes an optional manifest format:
+
+```ts
+import {
+  collectAssetManifestDependencies,
+  parseAssetManifest,
+} from "@fnayr/assets";
+
+const { manifest, issues } = parseAssetManifest({
+  assets: [
+    {
+      id: "mat-painted-metal",
+      type: "material",
+      uri: "materials/painted-metal.json",
+      label: "Painted Metal",
+      dependencies: [
+        { type: "texture", uri: "textures/painted-metal-base.png" },
+        { type: "texture", uri: "textures/painted-metal-normal.png" },
+      ],
+    },
+  ],
+});
+
+const deps = collectAssetManifestDependencies(
+  manifest,
+  "mat-painted-metal"
+);
+```
+
+Manifest entries provide stable IDs, labels, tags, thumbnails, import metadata, and declared dependencies. Dependency refs can point at another manifest entry by `id`, or stay as direct `{ type, uri }` refs. This is a catalog layer for tools; it does not replace direct ECS asset refs or force a loading policy.
+
 ## Boundary
 
 This package owns:
@@ -53,5 +92,6 @@ This package owns:
 - slot lifecycle and retry behavior
 - schema introspection for asset refs
 - resolver callback dispatch
+- optional manifest parsing and dependency discovery
 
 Renderer-specific loaders and handlers belong in renderer packages or apps.

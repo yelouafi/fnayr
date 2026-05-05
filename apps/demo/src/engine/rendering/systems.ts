@@ -37,6 +37,7 @@ export {
   createTextureHandler,
 } from "./asset-handlers";
 export { applyTransform } from "@fnayr/three-engine";
+export { createMaterialAssetDependencySystem } from "@fnayr/three-engine";
 
 type RenderRegistry = typeof renderingRegistry & ComponentRegistry;
 type RenderResources = typeof renderingResources;

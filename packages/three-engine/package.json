@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./asset-dependencies": "./src/asset-dependencies.ts",
     "./asset-handlers": "./src/asset-handlers.ts",
     "./cameras": "./src/cameras.ts",
     "./components": "./src/components.ts",

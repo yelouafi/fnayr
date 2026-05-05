@@ -1,3 +1,4 @@
+export * from "./asset-dependencies";
 export * from "./asset-handlers";
 export * from "./cameras";
 export * from "./components";

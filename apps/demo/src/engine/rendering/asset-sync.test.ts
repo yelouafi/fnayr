@@ -12,6 +12,7 @@ import {
   createAssetRequestSystem,
   createAssetResolveSystem,
   AssetResolver,
+  createMaterialAssetDependencySystem,
   createMaterialHandler,
   createModelHandler,
   createTextureHandler,
@@ -202,6 +203,10 @@ function setupTextureMaterials() {
     slots,
     renderingRegistry
   );
+  const materialDependencies = createMaterialAssetDependencySystem(
+    assetManager,
+    slots
+  );
   const resolver = new AssetResolver();
   resolver.register(createMaterialHandler() as any);
   resolver.register(createTextureHandler() as any);
@@ -224,6 +229,14 @@ function setupTextureMaterials() {
     const requestCommands = new CommandBuffer(world);
     assetRequest(world as any, 0, requestCommands as any);
     requestCommands.flush();
+
+    const materialDependencyCommands = new CommandBuffer(world);
+    materialDependencies(
+      world as any,
+      0,
+      materialDependencyCommands as any
+    );
+    materialDependencyCommands.flush();
 
     const resolveCommands = new CommandBuffer(world);
     textureResolve(world as any, 0, resolveCommands as any);
@@ -267,6 +280,8 @@ const meshTextureSlotKey = (entity: number) =>
   `${entity}:MeshRenderer:material.baseColorTexture`;
 const meshMaterialTextureSlotKey = (entity: number, textureName: string) =>
   `${entity}:MeshRenderer:material.${textureName}`;
+const meshMaterialAssetTextureSlotKey = (entity: number, textureName: string) =>
+  `${entity}:MeshRenderer:materialAsset.${textureName}`;
 const meshMaterialSlotKey = (entity: number) => `${entity}:MeshRenderer:material`;
 
 /* ------------------------------------------------------------------ */
@@ -901,6 +916,191 @@ describe("Asset sync", () => {
     expect(material.color.b).toBe(0.4);
     expect(material.roughness).toBe(0.25);
     expect(material.metalness).toBe(0.35);
+  });
+
+  it("MeshRenderer material asset texture refs request and apply texture dependencies", async () => {
+    const { world, binding, assetManager, slots, materialMock, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer" as any, {
+        geometry: { kind: "plane", width: 1, height: 1 },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "mat-textured",
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    materialMock.resolve("mat-textured", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.4,
+        metalness: 0.2,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "albedo-a.png",
+        },
+        normalTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "normal-a.png",
+        },
+      },
+    });
+    await tick();
+    frame();
+
+    const baseSlot = meshMaterialAssetTextureSlotKey(
+      entity,
+      "baseColorTexture"
+    );
+    const normalSlot = meshMaterialAssetTextureSlotKey(entity, "normalTexture");
+
+    expect(slots.get(meshMaterialSlotKey(entity))?.status).toBe("active");
+    expect(slots.get(baseSlot)).toMatchObject({
+      path: ["materialAsset", "baseColorTexture"],
+      pathKey: "material.baseColorTexture",
+      status: "pending",
+      uri: "albedo-a.png",
+    });
+    expect(slots.get(normalSlot)).toMatchObject({
+      path: ["materialAsset", "normalTexture"],
+      pathKey: "material.normalTexture",
+      status: "pending",
+      uri: "normal-a.png",
+    });
+
+    textureMock.resolve("albedo-a.png", createMockTexture("albedo-a"));
+    textureMock.resolve("normal-a.png", createMockTexture("normal-a"));
+    await tick();
+    frame();
+
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    const baseMap = material.map;
+    expect(baseMap?.name).toBe("albedo-a");
+    expect(material.normalMap?.name).toBe("normal-a");
+    expect(slots.get(baseSlot)?.status).toBe("active");
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "albedo-a.png"))
+        ?.refCount
+    ).toBe(1);
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.castShadow = true;
+    });
+
+    expect(slots.get(baseSlot)?.status).toBe("active");
+    expect(material.map).toBe(baseMap);
+  });
+
+  it("MeshRenderer material asset texture refs release when material assets change", async () => {
+    const { world, binding, assetManager, slots, materialMock, textureMock, frame } =
+      setupTextureMaterials();
+    const entity = world.createEntity();
+
+    frame(() => {
+      world.setComponent(entity, "MeshRenderer" as any, {
+        geometry: { kind: "plane", width: 1, height: 1 },
+        material: {
+          kind: "material",
+          type: "material",
+          uri: "mat-a",
+        },
+        castShadow: false,
+        receiveShadow: false,
+      });
+    });
+
+    materialMock.resolve("mat-a", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "albedo-a.png",
+        },
+      },
+    });
+    await tick();
+    frame();
+    textureMock.resolve("albedo-a.png", createMockTexture("albedo-a"));
+    await tick();
+    frame();
+
+    const baseSlot = meshMaterialAssetTextureSlotKey(
+      entity,
+      "baseColorTexture"
+    );
+    const mesh = binding.get(entity) as THREE.Mesh;
+    const material = mesh.material as THREE.MeshStandardMaterial;
+    expect(material.map?.name).toBe("albedo-a");
+    expect(slots.get(baseSlot)?.status).toBe("active");
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material = {
+        kind: "material",
+        type: "material",
+        uri: "mat-b",
+      };
+    });
+
+    expect(slots.has(baseSlot)).toBe(false);
+    expect(material.map).toBeNull();
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "albedo-a.png"))
+    ).toBeUndefined();
+
+    materialMock.resolve("mat-b", {
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.2,
+        metalness: 0.1,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "albedo-b.png",
+        },
+      },
+    });
+    await tick();
+    frame();
+
+    expect(slots.get(baseSlot)?.uri).toBe("albedo-b.png");
+    textureMock.resolve("albedo-b.png", createMockTexture("albedo-b"));
+    await tick();
+    frame();
+
+    expect(material.map?.name).toBe("albedo-b");
+
+    frame(() => {
+      const renderer = world.getMut(entity, "MeshRenderer" as any) as any;
+      renderer.material = {
+        kind: "standard",
+        color: [0.2, 0.3, 0.4, 1],
+        roughness: 0.25,
+        metalness: 0.35,
+      };
+    });
+
+    expect(slots.has(baseSlot)).toBe(false);
+    expect(material.map).toBeNull();
+    expect(
+      assetManager.peek(AssetManager.cacheKey("texture", "albedo-b.png"))
+    ).toBeUndefined();
   });
 
   it("MeshRenderer baseColorTexture URI changes clear the old map while the new texture is pending", async () => {
