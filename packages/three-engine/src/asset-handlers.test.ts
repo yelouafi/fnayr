@@ -11,6 +11,9 @@ import { createPrimitiveRenderSystem } from "./systems";
 function createSlot(overrides: Partial<SlotEntry> = {}): SlotEntry {
   return {
     key: "texture::asset",
+    componentType: "MeshRenderer",
+    path: ["material", "baseColorTexture"],
+    pathKey: "material.baseColorTexture",
     type: "texture",
     uri: "asset",
     version: 0,

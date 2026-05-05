@@ -14,6 +14,7 @@ import {
   AssetResolver,
   createModelHandler,
   createTextureHandler,
+  findAssetRefPaths,
 } from "./systems";
 import type { SlotEntry } from "./systems";
 import { createLightSyncSystem } from "./lights";
@@ -257,6 +258,10 @@ async function tick() {
   await new Promise((r) => setTimeout(r, 0));
 }
 
+const modelSlotKey = (entity: number) => `${entity}:ModelRenderer:asset`;
+const meshTextureSlotKey = (entity: number) =>
+  `${entity}:MeshRenderer:material.baseColorTexture`;
+
 /* ------------------------------------------------------------------ */
 /*  Tests                                                              */
 /* ------------------------------------------------------------------ */
@@ -274,7 +279,7 @@ describe("Asset sync", () => {
     });
 
     // Slot is pending, placeholder Group exists in binding
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("pending");
     expect(binding.has(entity)).toBe(true);
     expect(binding.get(entity)).toBeInstanceOf(THREE.Group);
@@ -309,7 +314,7 @@ describe("Asset sync", () => {
     await tick();
     frame(); // e1 now active
 
-    expect(slots.get(`${e1}:ModelRenderer`)?.status).toBe("active");
+    expect(slots.get(modelSlotKey(e1))?.status).toBe("active");
 
     // Add a SECOND entity with the same URI
     const e2 = world.createEntity();
@@ -320,7 +325,7 @@ describe("Asset sync", () => {
     });
 
     // Path B cache hit: should be active in the same frame
-    expect(slots.get(`${e2}:ModelRenderer`)?.status).toBe("active");
+    expect(slots.get(modelSlotKey(e2))?.status).toBe("active");
     expect(binding.has(e2)).toBe(true);
   });
 
@@ -339,7 +344,7 @@ describe("Asset sync", () => {
     frame(); // Model bound
 
     expect(binding.has(entity)).toBe(true);
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(true);
 
     // Remove the component
@@ -366,7 +371,7 @@ describe("Asset sync", () => {
         asset: { kind: "asset", type: "glb", uri: "robot.glb" },
       });
     });
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(true);
 
     // Destroy entity
@@ -400,7 +405,7 @@ describe("Asset sync", () => {
     await tick();
     frame(); // active
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("active");
     expect(binding.has(entity)).toBe(true);
 
@@ -438,7 +443,7 @@ describe("Asset sync", () => {
     await tick();
     frame(); // active
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     const slotBefore = { ...slots.get(sk)! };
     expect(slotBefore.status).toBe("active");
 
@@ -471,7 +476,7 @@ describe("Asset sync", () => {
     await tick();
     frame(); // active, full clone
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("active");
 
     // Update sub to "arm"
@@ -564,7 +569,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(false);
     // Placeholder Group still created by renderSync for ModelRenderer
     expect(binding.has(entity)).toBe(true);
@@ -582,7 +587,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(false);
 
     // Update to a real URI
@@ -616,7 +621,7 @@ describe("Asset sync", () => {
     await tick();
     frame(); // active
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("active");
     expect(binding.has(entity)).toBe(true);
 
@@ -642,7 +647,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(true);
     expect(slots.get(sk)?.status).toBe("failed");
     expect(warnSpy).toHaveBeenCalled();
@@ -730,7 +735,7 @@ describe("Asset sync", () => {
       );
     });
 
-    const sk = `${entity}:MeshRenderer`;
+    const sk = meshTextureSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("pending");
     expect(slots.get(sk)?.uri).toBe("diffuse.png");
     expect(textureMock.pending.has("diffuse.png")).toBe(true);
@@ -766,7 +771,7 @@ describe("Asset sync", () => {
     await tick();
     frame();
 
-    const sk = `${entity}:MeshRenderer`;
+    const sk = meshTextureSlotKey(entity);
     const mesh = binding.get(entity) as THREE.Mesh;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const oldMap = material.map!;
@@ -813,7 +818,7 @@ describe("Asset sync", () => {
     await tick();
     frame();
 
-    const sk = `${entity}:MeshRenderer`;
+    const sk = meshTextureSlotKey(entity);
     const mesh = binding.get(entity) as THREE.Mesh;
     const material = mesh.material as THREE.MeshStandardMaterial;
     const oldMap = material.map!;
@@ -932,7 +937,7 @@ describe("Asset sync", () => {
     await tick();
     frame();
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("failed");
   });
 
@@ -949,7 +954,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("failed");
 
     // Remove component, frame → no crash
@@ -1003,7 +1008,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.has(sk)).toBe(true);
 
     // Remove ModelRenderer before resolve
@@ -1028,7 +1033,7 @@ describe("Asset sync", () => {
     const { world, slots, mock, frame, assetRequest } = setup();
     const entity = world.createEntity();
     const loadSpy = vi.spyOn(mock.loader, "load");
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     const key = AssetManager.cacheKey("glb", "bad.glb");
 
     frame(() => {
@@ -1055,7 +1060,7 @@ describe("Asset sync", () => {
   it("URI key switch clears active model binding before new asset is ready", async () => {
     const { world, binding, scene, slots, mock, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1113,7 +1118,7 @@ describe("Asset sync", () => {
   it("failed slot remains failed when only sub changes", async () => {
     const { world, slots, mock, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1144,7 +1149,7 @@ describe("Asset sync", () => {
   it("pending slot sub change advances generation", () => {
     const { world, slots, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1178,7 +1183,7 @@ describe("Asset sync", () => {
   it("failed slot sub change advances generation", async () => {
     const { world, slots, mock, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1211,7 +1216,7 @@ describe("Asset sync", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { world, slots, assetManager, assetRequest, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1298,7 +1303,7 @@ describe("Asset sync", () => {
     });
 
     // Slot should be cleaned up (ModelRenderer removed)
-    expect(slots.has(`${entity}:ModelRenderer`)).toBe(false);
+    expect(slots.has(modelSlotKey(entity))).toBe(false);
     // Binding should be a mesh now
     expect(binding.has(entity)).toBe(true);
     expect(binding.get(entity)).toBeInstanceOf(THREE.Mesh);
@@ -1318,7 +1323,7 @@ describe("Asset sync", () => {
     await tick();
     frame();
 
-    expect(slots.get(`${e1}:ModelRenderer`)?.status).toBe("failed");
+    expect(slots.get(modelSlotKey(e1))?.status).toBe("failed");
 
     const e2 = world.createEntity();
     frame(() => {
@@ -1328,7 +1333,7 @@ describe("Asset sync", () => {
     });
     frame();
 
-    expect(slots.get(`${e2}:ModelRenderer`)?.status).toBe("failed");
+    expect(slots.get(modelSlotKey(e2))?.status).toBe("failed");
   });
 
   // ---- 30b. Active model should clear when switching to URI already cached as error ----
@@ -1346,7 +1351,7 @@ describe("Asset sync", () => {
     frame();
 
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
         asset: { kind: "asset", type: "glb", uri: "good.glb" },
@@ -1423,7 +1428,7 @@ describe("Asset sync", () => {
 
     // No double-release: entry cleaned up once
     expect(assetManager.peek(key)).toBeUndefined();
-    expect(slots.has(`${entity}:ModelRenderer`)).toBe(false);
+    expect(slots.has(modelSlotKey(entity))).toBe(false);
   });
 
   // ---- 33. Multiple writes same frame coalesce to one effective transition ----
@@ -1451,7 +1456,7 @@ describe("Asset sync", () => {
       mr2.asset = { kind: "asset", type: "glb", uri: "c.glb" };
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     // System sees only the final value (c.glb), not intermediate (b.glb)
     expect(slots.get(sk)?.uri).toBe("c.glb");
     expect(slots.get(sk)?.status).toBe("pending");
@@ -1527,7 +1532,7 @@ describe("Asset sync", () => {
       });
     });
 
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
     expect(slots.get(sk)?.status).toBe("failed");
     expect(slots.get(sk)?.key).toBe("");
     // No entry in asset manager (no loader, so no request was made)
@@ -1541,7 +1546,7 @@ describe("Asset sync", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { world, slots, assetManager, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1576,7 +1581,7 @@ describe("Asset sync", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { world, slots, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1601,7 +1606,7 @@ describe("Asset sync", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { world, slots, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {
@@ -1643,7 +1648,7 @@ describe("Asset sync", () => {
     await tick();
     frame();
 
-    expect(slots.get(`${entity}:ModelRenderer`)?.status).toBe("failed");
+    expect(slots.get(modelSlotKey(entity))?.status).toBe("failed");
     loadSpy.mockClear();
 
     // Call retryFailed twice — should produce at most one new request
@@ -1755,10 +1760,10 @@ describe("Asset sync", () => {
     warnSpy.mockRestore();
   });
 
-  // ---- 42. Schema walker rejects multiple AssetRef fields per component ----
-  it("schema walker rejects multiple AssetRef fields per component", () => {
+  // ---- 42. Schema walker supports multiple AssetRef fields per component ----
+  it("schema walker supports multiple AssetRef fields per component", () => {
     const { assetManager } = setup();
-    const badRegistry = {
+    const multiRegistry = {
       MultiAsset: {
         type: "object" as const,
         properties: {
@@ -1776,9 +1781,13 @@ describe("Asset sync", () => {
       },
     };
 
+    expect(findAssetRefPaths(multiRegistry).get("MultiAsset")).toEqual([
+      ["asset1"],
+      ["asset2"],
+    ]);
     expect(() =>
-      createAssetRequestSystem(assetManager, new Map(), badRegistry)
-    ).toThrow(/Multiple AssetRef fields/);
+      createAssetRequestSystem(assetManager, new Map(), multiRegistry)
+    ).not.toThrow();
   });
 
   // ---- 43. Per-entity clone independence; source disposed only at zero refCount ----
@@ -1857,7 +1866,7 @@ describe("Asset sync", () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { world, binding, slots, mock, frame } = setup();
     const entity = world.createEntity();
-    const sk = `${entity}:ModelRenderer`;
+    const sk = modelSlotKey(entity);
 
     frame(() => {
       world.setComponent(entity, "ModelRenderer" as any, {

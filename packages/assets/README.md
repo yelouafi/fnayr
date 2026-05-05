@@ -30,9 +30,18 @@ const resolveAssets = createAssetResolveSystem(
 );
 ```
 
-`createAssetRequestSystem` finds schema fields marked with `meta: { kind: "assetRef" }`, requests those assets, tracks per-entity slots, and releases cache references when components change, clear, or disappear.
+`createAssetRequestSystem` finds schema fields marked with `meta: { kind: "assetRef" }`, requests those assets, tracks per-entity-per-path slots, and releases cache references when components change, clear, or disappear.
 
 `createAssetResolveSystem` watches pending slots and calls registered handlers when cached assets become ready or need to be cleared.
+
+Slot map keys include the asset-ref path so one component can own several asset references:
+
+```txt
+12:MeshRenderer:material.baseColorTexture
+12:MeshRenderer:material.normalTexture
+```
+
+Handlers receive the `SlotEntry`, including `slot.path` and `slot.pathKey`, so renderer packages can apply or clear exactly the texture channel that changed.
 
 ## Boundary
 

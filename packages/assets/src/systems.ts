@@ -13,13 +13,17 @@ import { AssetManager } from "./manager";
 
 export type SlotEntry = {
   key: string;
+  componentType: string;
+  path: string[];
+  pathKey: string;
   type: string;
   uri: string;
   options?: Record<string, unknown>;
   version: number;
   sub?: string;
-  status: "pending" | "active" | "failed";
+  status: "pending" | "active" | "failed" | "cleared";
   clearOnPending: boolean;
+  removeOnClear?: boolean;
 };
 
 /* ------------------------------------------------------------------ */
@@ -28,8 +32,8 @@ export type SlotEntry = {
 
 export function findAssetRefPaths(
   registry: Record<string, SchemaLike>,
-): Map<string, string[]> {
-  const result = new Map<string, string[]>();
+): Map<string, string[][]> {
+  const result = new Map<string, string[][]>();
 
   function walk(schema: SchemaLike, path: string[]): string[][] {
     if (schema.meta?.kind === "assetRef") return [path];
@@ -66,16 +70,49 @@ export function findAssetRefPaths(
 
   for (const [componentType, schema] of Object.entries(registry)) {
     const paths = walk(schema as SchemaLike, []);
-    if (paths.length > 1) {
-      throw new Error(
-        `Multiple AssetRef fields per component not yet supported: ${componentType}`,
-      );
-    }
-    if (paths.length === 1) {
-      result.set(componentType, paths[0]);
+    if (paths.length > 0) {
+      result.set(componentType, paths);
     }
   }
   return result;
+}
+
+export function assetRefPathKey(path: string[]): string {
+  return path.length === 0 ? "$" : path.join(".");
+}
+
+export function assetSlotKey(
+  entity: number,
+  componentType: string,
+  path: string[],
+): string {
+  return `${entity}:${componentType}:${assetRefPathKey(path)}`;
+}
+
+function parseAssetSlotKey(
+  slotKey: string,
+): { entity: number; componentType: string; pathKey: string } | undefined {
+  const firstColon = slotKey.indexOf(":");
+  if (firstColon < 0) {
+    return undefined;
+  }
+  const secondColon = slotKey.indexOf(":", firstColon + 1);
+  const entity = Number(slotKey.substring(0, firstColon));
+  if (!Number.isInteger(entity)) {
+    return undefined;
+  }
+  if (secondColon < 0) {
+    return {
+      entity,
+      componentType: slotKey.substring(firstColon + 1),
+      pathKey: "",
+    };
+  }
+  return {
+    entity,
+    componentType: slotKey.substring(firstColon + 1, secondColon),
+    pathKey: slotKey.substring(secondColon + 1),
+  };
 }
 
 export function getNestedValue(obj: unknown, path: string[]): unknown {
@@ -102,17 +139,12 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
   // Pre-compute asset-ref paths per component type
   const assetRefPaths = findAssetRefPaths(registry);
 
-  function slotKey(entity: number, componentType: string): string {
-    return `${entity}:${componentType}`;
-  }
-
   function extractRef(
     entity: number,
     componentType: string,
+    path: string[],
     world: World<R>,
   ): { type: string; uri: string; sub?: string; options?: Record<string, unknown> } | undefined {
-    const path = assetRefPaths.get(componentType);
-    if (!path) return undefined;
     const component = world.getComponent(entity, componentType as any);
     if (!component) return undefined;
     const ref = getNestedValue(component, path);
@@ -123,11 +155,13 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
   function handleAdded(
     entity: number,
     componentType: string,
+    path: string[],
     world: World<R>,
   ): void {
-    const ref = extractRef(entity, componentType, world);
+    const ref = extractRef(entity, componentType, path, world);
     if (!ref) return;
-    const sk = slotKey(entity, componentType);
+    const pathKey = assetRefPathKey(path);
+    const sk = assetSlotKey(entity, componentType, path);
 
     if (!ref.uri) {
       // Empty URI on add: skip (no slot created)
@@ -140,6 +174,9 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
       );
       slots.set(sk, {
         key: "",
+        componentType,
+        path: [...path],
+        pathKey,
         type: ref.type,
         uri: ref.uri,
         options: ref.options,
@@ -155,6 +192,9 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
     const entry = assetManager.request(ref.type, ref.uri, ref.options);
     slots.set(sk, {
       key: cacheKey,
+      componentType,
+      path: [...path],
+      pathKey,
       type: ref.type,
       uri: ref.uri,
       options: ref.options,
@@ -165,33 +205,53 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
     });
   }
 
+  function markSlotCleared(sk: string): void {
+    const slot = slots.get(sk);
+    if (!slot) {
+      return;
+    }
+    if (slot.key !== "") {
+      assetManager.release(slot.key);
+    }
+    slot.key = "";
+    slot.status = "cleared";
+    slot.clearOnPending = true;
+    slot.removeOnClear = true;
+    slot.version++;
+  }
+
   function handleUpdated(
     entity: number,
     componentType: string,
+    path: string[],
     world: World<R>,
-    emptyUriCleanup: Set<string>,
   ): void {
-    const ref = extractRef(entity, componentType, world);
+    const ref = extractRef(entity, componentType, path, world);
+    const sk = assetSlotKey(entity, componentType, path);
     if (!ref) {
-      // Variant switched away from asset-bearing (e.g. model→mesh): clean up existing slot
-      const sk = slotKey(entity, componentType);
-      if (slots.has(sk)) {
-        emptyUriCleanup.add(sk);
-      }
+      // Variant switched away from this asset-bearing path.
+      markSlotCleared(sk);
       return;
     }
-    const sk = slotKey(entity, componentType);
     const existing = slots.get(sk);
 
     // No existing slot → treat like getAdded
     if (!existing) {
-      handleAdded(entity, componentType, world);
+      handleAdded(entity, componentType, path, world);
       return;
     }
 
+    if (existing.status === "cleared") {
+      slots.delete(sk);
+      handleAdded(entity, componentType, path, world);
+      return;
+    }
+
+    existing.removeOnClear = false;
+
     // URI became empty → schedule cleanup
     if (!ref.uri) {
-      emptyUriCleanup.add(sk);
+      markSlotCleared(sk);
       return;
     }
 
@@ -277,48 +337,41 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
   }
 
   const system = ((world: World<R>, _dt: number, _commands: Commands<R>) => {
-    const emptyUriCleanup = new Set<string>();
-
     // Process each asset-bearing component type
-    for (const componentType of assetRefPaths.keys()) {
+    for (const [componentType, paths] of assetRefPaths) {
       // Handle added
       for (const entity of world.getAdded(componentType as any)) {
-        handleAdded(entity, componentType, world);
+        for (const path of paths) {
+          handleAdded(entity, componentType, path, world);
+        }
       }
 
       // Handle updated
       for (const entity of world.getUpdated(componentType as any)) {
-        handleUpdated(entity, componentType, world, emptyUriCleanup);
+        for (const path of paths) {
+          handleUpdated(entity, componentType, path, world);
+        }
       }
 
       // Handle removed
       for (const entity of world.getRemoved(componentType as any)) {
-        const sk = slotKey(entity, componentType);
-        const slot = slots.get(sk);
-        if (slot) {
-          if (slot.key !== "") {
-            assetManager.release(slot.key);
+        for (const path of paths) {
+          const sk = assetSlotKey(entity, componentType, path);
+          const slot = slots.get(sk);
+          if (slot) {
+            if (slot.key !== "") {
+              assetManager.release(slot.key);
+            }
+            slots.delete(sk);
           }
-          slots.delete(sk);
         }
-      }
-    }
-
-    // Empty-URI cleanup pass
-    for (const sk of emptyUriCleanup) {
-      const slot = slots.get(sk);
-      if (slot) {
-        if (slot.key !== "") {
-          assetManager.release(slot.key);
-        }
-        slots.delete(sk);
       }
     }
 
     // Dead-entity prune
     for (const [sk, slot] of slots) {
-      const entityId = parseInt(sk.split(":")[0], 10);
-      if (!world.isAlive(entityId)) {
+      const parsed = parseAssetSlotKey(sk);
+      if (!parsed || !world.isAlive(parsed.entity)) {
         if (slot.key !== "") {
           assetManager.release(slot.key);
         }
@@ -332,6 +385,8 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
     let failed = 0;
     for (const slot of slots.values()) {
       switch (slot.status) {
+        case "cleared":
+          break;
         case "pending":
           pending++;
           break;
@@ -343,7 +398,7 @@ export function createAssetRequestSystem<R extends ComponentRegistry>(
           break;
       }
     }
-    const total = slots.size;
+    const total = pending + ready + failed;
     if (options?.onLoadingStats) {
       options.onLoadingStats({ pending, ready, failed, total });
     }
@@ -385,6 +440,7 @@ export type AssetClearHandler<R extends ComponentRegistry, Ctx = unknown> = (
   entity: number,
   world: World<R>,
   ctx: Ctx,
+  slot?: SlotEntry,
 ) => void;
 
 export type ComponentSyncHandler<R extends ComponentRegistry, Ctx = unknown> = (
@@ -431,60 +487,59 @@ export function createAssetResolveSystem<R extends ComponentRegistry, Ctx>(
   return (world: World<R>, _dt: number, _commands: Commands<R>) => {
     const handlers = resolver.getHandlers();
 
-    // 1. Per-handler: empty-URI cleanup on updated components + clear on pending
-    for (const handler of handlers) {
-      if (handler.onClear) {
-        for (const entity of world.getUpdated(handler.componentType as any)) {
-          if (handler.filter && !handler.filter(entity, world)) continue;
-          // Check for empty URI by looking at the slot
-          const sk = `${entity}:${handler.componentType}`;
-          const slot = slots.get(sk);
-          if (!slot) {
-            // Component updated but no slot = variant switched away or empty URI
-            handler.onClear(entity, world, ctx);
-          }
-        }
-      }
-    }
-
-    // 2. Pre-clear pass: slots with clearOnPending
+    // 1. Pre-clear pass: slots with clearOnPending or cleared tombstones
     for (const [sk, slot] of slots) {
-      if ((slot.status === "pending" || slot.status === "failed") && slot.clearOnPending) {
-        const colonIdx = sk.indexOf(":");
-        const entityId = parseInt(sk.substring(0, colonIdx), 10);
-        const componentType = sk.substring(colonIdx + 1);
-        if (!world.isAlive(entityId) || !world.hasComponent(entityId, componentType as any)) continue;
-        const matchingHandlers = resolver.getHandlersForComponent(componentType);
+      const needsClear =
+        slot.status === "cleared" ||
+        ((slot.status === "pending" || slot.status === "failed") &&
+          slot.clearOnPending);
+      if (needsClear) {
+        const parsed = parseAssetSlotKey(sk);
+        if (
+          !parsed ||
+          !world.isAlive(parsed.entity) ||
+          !world.hasComponent(parsed.entity, parsed.componentType as any)
+        ) {
+          slots.delete(sk);
+          continue;
+        }
+        const matchingHandlers = resolver.getHandlersForComponent(parsed.componentType);
         for (const handler of matchingHandlers) {
-          if (handler.filter && !handler.filter(entityId, world)) continue;
+          if (handler.filter && !handler.filter(parsed.entity, world)) continue;
           if (handler.onClear) {
-            handler.onClear(entityId, world, ctx);
+            handler.onClear(parsed.entity, world, ctx, slot);
           }
         }
-        slot.clearOnPending = false;
+        if (slot.status === "cleared" || slot.removeOnClear) {
+          slots.delete(sk);
+        } else {
+          slot.clearOnPending = false;
+        }
       }
     }
 
-    // 3. Resolve pending slots via peek()
+    // 2. Resolve pending slots via peek()
     for (const [sk, slot] of slots) {
       if (slot.status !== "pending") continue;
       if (slot.key === "") continue;
 
-      const colonIdx = sk.indexOf(":");
-      const entityId = parseInt(sk.substring(0, colonIdx), 10);
-      const componentType = sk.substring(colonIdx + 1);
+      const parsed = parseAssetSlotKey(sk);
+      if (!parsed) continue;
 
-      if (!world.isAlive(entityId) || !world.hasComponent(entityId, componentType as any)) continue;
+      if (
+        !world.isAlive(parsed.entity) ||
+        !world.hasComponent(parsed.entity, parsed.componentType as any)
+      ) continue;
 
       const entry = assetManager.peek(slot.key);
       if (!entry) continue;
 
       if (entry.status === "ready") {
-        const matchingHandlers = resolver.getHandlersForComponent(componentType);
+        const matchingHandlers = resolver.getHandlersForComponent(parsed.componentType);
         let handled = false;
         for (const handler of matchingHandlers) {
-          if (handler.filter && !handler.filter(entityId, world)) continue;
-          handler.onReady(entityId, entry.asset, slot, world, ctx);
+          if (handler.filter && !handler.filter(parsed.entity, world)) continue;
+          handler.onReady(parsed.entity, entry.asset, slot, world, ctx);
           handled = true;
         }
         if (handled || matchingHandlers.length === 0) {
@@ -495,7 +550,7 @@ export function createAssetResolveSystem<R extends ComponentRegistry, Ctx>(
       }
     }
 
-    // 4. Component sync callbacks (onAdded/onUpdated/onRemoved)
+    // 3. Component sync callbacks (onAdded/onUpdated/onRemoved)
     for (const handler of handlers) {
       if (handler.onAdded) {
         for (const entity of world.getAdded(handler.componentType as any)) {
