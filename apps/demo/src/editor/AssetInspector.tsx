@@ -1,5 +1,6 @@
 import {
   Box,
+  Copy,
   FileIcon,
   Film,
   FolderOpen,
@@ -9,7 +10,7 @@ import {
   Save,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   StandardMaterial,
   type StandardMaterialData,
@@ -21,7 +22,32 @@ import {
   useThumbnailCache,
 } from "./useEditor";
 import { SchemaField } from "./fields/SchemaField";
-import type { GltfSubAsset } from "./gltfManifestIndex";
+import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
+
+type TexturePreviewState =
+  | { status: "idle"; src: null; width: null; height: null }
+  | { status: "loading"; src: null; width: null; height: null }
+  | { status: "ready"; src: string; width: number; height: number }
+  | { status: "error"; src: null; width: null; height: null };
+
+const initialTexturePreview: TexturePreviewState = {
+  status: "idle",
+  src: null,
+  width: null,
+  height: null,
+};
+
+const gltfGroupOrder: GltfSubAssetKind[] = [
+  "scene",
+  "node",
+  "mesh",
+  "material",
+  "animation",
+  "camera",
+  "skin",
+  "texture",
+  "image",
+];
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
@@ -78,11 +104,236 @@ function getGltfSubAssets(value: unknown): GltfSubAsset[] {
   });
 }
 
-function InfoRow({ label, value }: { label: string; value: ReactNode }) {
+function groupGltfSubAssets(subAssets: GltfSubAsset[]) {
+  const groups = new Map<GltfSubAssetKind, GltfSubAsset[]>();
+  for (const subAsset of subAssets) {
+    const group = groups.get(subAsset.kind) ?? [];
+    group.push(subAsset);
+    groups.set(subAsset.kind, group);
+  }
+
+  return gltfGroupOrder
+    .map((kind) => ({ kind, items: groups.get(kind) ?? [] }))
+    .filter((group) => group.items.length > 0);
+}
+
+function gltfSubAssetDetail(subAsset: GltfSubAsset): string {
+  switch (subAsset.kind) {
+    case "scene":
+      return subAsset.nodes ? `${subAsset.nodes.length} nodes` : "scene";
+    case "node":
+      return subAsset.mesh !== undefined ? `mesh ${subAsset.mesh}` : "node";
+    case "mesh":
+      return subAsset.primitiveCount !== undefined
+        ? `${subAsset.primitiveCount} primitives`
+        : "mesh";
+    case "material":
+      return "material";
+    case "animation":
+      return subAsset.channelCount !== undefined
+        ? `${subAsset.channelCount} channels`
+        : "animation";
+    case "camera":
+      return subAsset.cameraType ?? "camera";
+    case "skin":
+      return subAsset.jointCount !== undefined
+        ? `${subAsset.jointCount} joints`
+        : "skin";
+    case "texture":
+      return subAsset.source !== undefined
+        ? `image ${subAsset.source}`
+        : "texture";
+    case "image":
+      return subAsset.mimeType ?? subAsset.uri ?? "image";
+  }
+}
+
+async function readImageSize(src: string): Promise<{
+  width: number;
+  height: number;
+}> {
+  return new Promise((resolve, reject) => {
+    const img = new window.Image();
+    img.onload = () => {
+      resolve({
+        width: img.naturalWidth || img.width,
+        height: img.naturalHeight || img.height,
+      });
+    };
+    img.onerror = () => reject(new Error("Failed to load image"));
+    img.src = src;
+  });
+}
+
+async function writeClipboard(value: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    await navigator.clipboard.writeText(value);
+    return true;
+  }
+
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.select();
+  const copied = document.execCommand("copy");
+  textarea.remove();
+  return copied;
+}
+
+function InfoRow({
+  label,
+  value,
+  action,
+  testId,
+}: {
+  label: string;
+  value: ReactNode;
+  action?: ReactNode;
+  testId?: string;
+}) {
   return (
-    <div className="border-b border-subtle px-3 py-2">
+    <div data-testid={testId} className="border-b border-subtle px-3 py-2">
       <div className="text-muted text-label mb-0.5 font-medium">{label}</div>
-      <div className="text-secondary text-body break-words">{value}</div>
+      <div className="flex items-center gap-2 text-secondary text-body break-words">
+        <div className="min-w-0 flex-1 break-words">{value}</div>
+        {action}
+      </div>
+    </div>
+  );
+}
+
+function CopyButton({
+  value,
+  title,
+  testId,
+}: {
+  value: string;
+  title: string;
+  testId: string;
+}) {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) {
+      return;
+    }
+    const timeout = window.setTimeout(() => setCopied(false), 1200);
+    return () => window.clearTimeout(timeout);
+  }, [copied]);
+
+  return (
+    <button
+      type="button"
+      data-testid={testId}
+      onClick={async () => {
+        const didCopy = await writeClipboard(value).catch(() => false);
+        setCopied(didCopy);
+      }}
+      title={copied ? "Copied" : title}
+      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-muted hover:text-accent hover:bg-surface cursor-pointer"
+    >
+      <Copy size={12} strokeWidth={1.75} />
+    </button>
+  );
+}
+
+function TexturePreview({
+  fallbackSrc,
+  state,
+}: {
+  fallbackSrc: string | null;
+  state: TexturePreviewState;
+}) {
+  const src = state.src ?? fallbackSrc;
+  const dimensions =
+    state.status === "ready"
+      ? `${state.width} x ${state.height}`
+      : state.status === "loading"
+        ? "Loading..."
+        : state.status === "error"
+          ? "Unavailable"
+          : "Unknown";
+
+  return (
+    <>
+      <div
+        data-testid="asset-texture-preview"
+        className="border-b border-subtle bg-surface/30 px-3 py-3"
+      >
+        <div className="flex h-28 items-center justify-center rounded border border-subtle bg-surface/60 overflow-hidden">
+          {src ? (
+            <img
+              src={src}
+              alt=""
+              className="h-full w-full object-contain"
+              draggable={false}
+            />
+          ) : (
+            <Image size={28} strokeWidth={1.5} className="text-muted" />
+          )}
+        </div>
+      </div>
+      <InfoRow
+        label="dimensions"
+        value={dimensions}
+        testId="asset-texture-dimensions"
+      />
+    </>
+  );
+}
+
+function GltfSubAssetSummary({ subAssets }: { subAssets: GltfSubAsset[] }) {
+  const groups = groupGltfSubAssets(subAssets);
+  if (groups.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      data-testid="asset-gltf-subassets"
+      className="border-b border-subtle px-3 py-2"
+    >
+      <div className="text-muted text-label mb-2 font-medium">glb contents</div>
+      <div className="grid grid-cols-2 gap-2">
+        {groups.map((group) => (
+          <div
+            key={group.kind}
+            data-testid={`asset-gltf-group-${group.kind}`}
+            className="min-w-0 rounded border border-subtle bg-surface/40 px-2 py-1.5"
+          >
+            <div className="mb-1 flex items-center gap-2">
+              <span className="text-label text-secondary font-medium">
+                {group.kind}
+              </span>
+              <span className="ml-auto text-label text-muted">
+                {group.items.length}
+              </span>
+            </div>
+            <div className="flex flex-col gap-1">
+              {group.items.slice(0, 4).map((subAsset) => (
+                <div
+                  key={subAsset.id}
+                  className="min-w-0 text-label text-secondary"
+                  title={`${subAsset.label} - ${gltfSubAssetDetail(subAsset)}`}
+                >
+                  <div className="truncate">{subAsset.label}</div>
+                  <div className="truncate text-muted">
+                    {gltfSubAssetDetail(subAsset)}
+                  </div>
+                </div>
+              ))}
+              {group.items.length > 4 && (
+                <div className="text-label text-muted">
+                  +{group.items.length - 4} more
+                </div>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -101,6 +352,73 @@ export function AssetInspector() {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const texturePath =
+    selectedAsset?.kind === "file" && selectedAsset.assetType === "texture"
+      ? selectedAsset.path
+      : null;
+  const [texturePreview, setTexturePreview] =
+    useState<TexturePreviewState>(initialTexturePreview);
+
+  useEffect(() => {
+    if (!texturePath || !projectFolder.isOpen) {
+      setTexturePreview(initialTexturePreview);
+      return;
+    }
+
+    let cancelled = false;
+    let objectUrl: string | null = null;
+    const path = texturePath;
+
+    setTexturePreview({
+      status: "loading",
+      src: null,
+      width: null,
+      height: null,
+    });
+
+    async function loadTexturePreview() {
+      try {
+        const file = await projectFolder.getFile(path);
+        if (cancelled) {
+          return;
+        }
+
+        objectUrl = URL.createObjectURL(file);
+        const size = await readImageSize(objectUrl);
+        if (cancelled) {
+          return;
+        }
+
+        setTexturePreview({
+          status: "ready",
+          src: objectUrl,
+          width: size.width,
+          height: size.height,
+        });
+      } catch {
+        if (!cancelled) {
+          if (objectUrl) {
+            URL.revokeObjectURL(objectUrl);
+          }
+          setTexturePreview({
+            status: "error",
+            src: null,
+            width: null,
+            height: null,
+          });
+        }
+      }
+    }
+
+    loadTexturePreview();
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [projectFolder, texturePath]);
 
   if (!selectedAsset) {
     return null;
@@ -185,33 +503,35 @@ export function AssetInspector() {
             </>
           ) : (
             <>
-              <InfoRow label="stable uri" value={selectedAsset.stableUri} />
+              <InfoRow
+                label="stable uri"
+                value={
+                  <span className="font-mono text-label">
+                    {selectedAsset.stableUri}
+                  </span>
+                }
+                action={
+                  <CopyButton
+                    value={selectedAsset.stableUri}
+                    title="Copy stable URI"
+                    testId="asset-copy-stable-uri"
+                  />
+                }
+                testId="asset-stable-uri"
+              />
               {selectedAsset.catalogId && (
                 <InfoRow label="catalog id" value={selectedAsset.catalogId} />
               )}
               {selectedAsset.catalogLabel && (
                 <InfoRow label="label" value={selectedAsset.catalogLabel} />
               )}
-              {gltfSubAssets.length > 0 && (
-                <div className="border-b border-subtle px-3 py-2">
-                  <div className="text-muted text-label mb-1 font-medium">
-                    glb contents
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    {gltfSubAssets.slice(0, 10).map((subAsset) => (
-                      <div
-                        key={subAsset.id}
-                        className="flex items-center gap-2 text-label text-secondary"
-                      >
-                        <span className="text-muted">{subAsset.kind}</span>
-                        <span className="min-w-0 flex-1 truncate">
-                          {subAsset.label}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
+              {selectedAsset.assetType === "texture" && (
+                <TexturePreview
+                  fallbackSrc={thumbnail}
+                  state={texturePreview}
+                />
               )}
+              <GltfSubAssetSummary subAssets={gltfSubAssets} />
             </>
           )}
         </div>

@@ -166,6 +166,11 @@ test("imports assets through the editor catalog and authors stable asset refs", 
     .toContainText("albedo.png");
   await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
     .toContainText("asset:textures-albedo");
+  await expect(page.getByTestId("asset-texture-preview")).toBeVisible();
+  await expect(page.getByTestId("asset-texture-dimensions")).toContainText(
+    "1 x 1"
+  );
+  await expect(page.getByTestId("asset-copy-stable-uri")).toBeVisible();
   await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
 
   await page.getByText("Box", { exact: true }).click();
@@ -303,6 +308,17 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     .toContainText("robot.glb");
   await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
     .toContainText("asset:models-robot");
+  await expect(page.getByTestId("asset-copy-stable-uri")).toBeVisible();
+  await expect(page.getByTestId("asset-gltf-subassets")).toBeVisible();
+  await expect(page.getByTestId("asset-gltf-group-node")).toContainText(
+    "RobotRoot"
+  );
+  await expect(page.getByTestId("asset-gltf-group-mesh")).toContainText(
+    "RobotMesh"
+  );
+  await expect(page.getByTestId("asset-gltf-group-material")).toContainText(
+    "RobotPaint"
+  );
   await page.getByTestId("asset-contents-toggle-models-robot-glb").click();
 
   const nodeSubAsset = page.getByTestId(
