@@ -10,9 +10,20 @@ import {
   RefreshCw,
   FolderOpen,
   Plus,
+  Palette,
+  Save,
   Trash2,
   AlertTriangle,
+  X,
 } from "lucide-react";
+import {
+  createDefaultMaterialAsset,
+  materializeMaterialAsset,
+  StandardMaterial,
+  stringifyMaterialAsset,
+  type MaterialAsset,
+  type StandardMaterialData,
+} from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
   useEditor,
@@ -27,6 +38,7 @@ import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import type { GltfSubAsset } from "./gltfManifestIndex";
+import { SchemaField } from "./fields/SchemaField";
 
 type Registry = typeof renderingRegistry;
 
@@ -64,8 +76,40 @@ function testIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
 
+function slugifyMaterialName(value: string): string {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "material";
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function collectFilePaths(nodes: TreeNode[], paths = new Set<string>()): Set<string> {
+  for (const node of nodes) {
+    if (node.kind === "file") {
+      paths.add(node.path);
+    } else {
+      collectFilePaths(node.children, paths);
+    }
+  }
+  return paths;
+}
+
+function uniqueMaterialPath(name: string, tree: TreeNode[]): string {
+  const existing = collectFilePaths(tree);
+  const base = slugifyMaterialName(name);
+  let path = `materials/${base}.material.json`;
+  let suffix = 2;
+  while (existing.has(path)) {
+    path = `materials/${base}-${suffix}.material.json`;
+    suffix++;
+  }
+  return path;
 }
 
 function getRenderableGltfSubAssets(
@@ -99,6 +143,8 @@ function iconForFile(name: string) {
       return <Film {...props} />;
     case "audioClip":
       return <Music {...props} />;
+    case "material":
+      return <Palette {...props} />;
     default:
       return <FileIcon {...props} />;
   }
@@ -109,6 +155,7 @@ type FileEntryProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
+  onEditMaterial: (path: string) => void;
 };
 
 function FileEntry({
@@ -116,11 +163,14 @@ function FileEntry({
   thumbnailCache,
   assetManifestStore,
   onDelete,
+  onEditMaterial,
 }: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
   const catalogEntry = assetManifestStore.getEntryByUri(node.path);
   const subAssets = getRenderableGltfSubAssets(assetManifestStore, node.path);
   const [contentsOpen, setContentsOpen] = useState(false);
+  const assetType = catalogEntry?.type ?? inferAssetType(node.name);
+  const isMaterial = assetType === "material";
   const stableUri = catalogEntry
     ? assetManifestStore.stableUriForEntry(catalogEntry)
     : node.path;
@@ -145,6 +195,11 @@ function FileEntry({
         data-testid={`asset-entry-${testIdPart(node.path)}`}
         draggable
         onDragStart={(e) => setFileDragPayload(e)}
+        onClick={() => {
+          if (isMaterial) {
+            onEditMaterial(node.path);
+          }
+        }}
         className="group flex items-center gap-2 px-3 py-1 text-secondary hover:text-primary hover:bg-surface/60 cursor-grab text-body"
       >
         {subAssets.length > 0 ? (
@@ -210,6 +265,7 @@ type DirEntryProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
+  onEditMaterial: (path: string) => void;
 };
 
 function DirEntry({
@@ -217,6 +273,7 @@ function DirEntry({
   thumbnailCache,
   assetManifestStore,
   onDelete,
+  onEditMaterial,
 }: DirEntryProps) {
   const [open, setOpen] = useState(false);
 
@@ -234,9 +291,9 @@ function DirEntry({
         <div className="pl-3">
           {node.children.map((child) =>
             child.kind === "directory" ? (
-              <DirEntry key={child.path} node={child} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} />
+              <DirEntry key={child.path} node={child} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} onEditMaterial={onEditMaterial} />
             ) : (
-              <FileEntry key={child.path} node={child as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} />
+              <FileEntry key={child.path} node={child as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} onEditMaterial={onEditMaterial} />
             ),
           )}
         </div>
@@ -245,14 +302,97 @@ function DirEntry({
   );
 }
 
+type MaterialAssetEditorProps = {
+  path: string;
+  value: MaterialAsset;
+  issues: string[];
+  dirty: boolean;
+  saving: boolean;
+  onChange: (value: MaterialAsset) => void;
+  onSave: () => void;
+  onClose: () => void;
+};
+
+function MaterialAssetEditor({
+  path,
+  value,
+  issues,
+  dirty,
+  saving,
+  onChange,
+  onSave,
+  onClose,
+}: MaterialAssetEditorProps) {
+  return (
+    <div
+      data-testid="material-asset-editor"
+      className="border-t border-subtle bg-panel-alt"
+    >
+      <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+        <Palette size={13} strokeWidth={1.75} className="text-muted shrink-0" />
+        <span className="min-w-0 flex-1 truncate text-secondary text-label font-medium">
+          {path.split("/").pop() ?? path}
+        </span>
+        <button
+          type="button"
+          data-testid="material-asset-save"
+          disabled={!dirty || saving}
+          onClick={onSave}
+          title="Save material"
+          className="flex h-6 w-6 items-center justify-center rounded text-muted hover:text-accent hover:bg-surface disabled:opacity-30 disabled:hover:text-muted disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
+        >
+          <Save size={12} strokeWidth={1.75} />
+        </button>
+        <button
+          type="button"
+          onClick={onClose}
+          title="Close material"
+          className="flex h-6 w-6 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
+        >
+          <X size={12} strokeWidth={1.75} />
+        </button>
+      </div>
+      {issues.length > 0 && (
+        <div className="border-b border-subtle px-3 py-2 text-label text-amber-300">
+          {issues.slice(0, 2).map((issue) => (
+            <div key={issue} className="truncate" title={issue}>
+              {issue}
+            </div>
+          ))}
+        </div>
+      )}
+      <div
+        data-testid="material-asset-fields"
+        className="max-h-[260px] overflow-y-auto px-3 py-2"
+      >
+        <SchemaField
+          value={value.material}
+          schema={StandardMaterial}
+          onChange={(material) =>
+            onChange({
+              ...value,
+              material: material as StandardMaterialData,
+            })
+          }
+        />
+      </div>
+    </div>
+  );
+}
+
 export function AssetBrowser() {
-  const { world } = useEditor();
+  const { world, reloadAsset } = useEditor();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [materialPath, setMaterialPath] = useState<string | null>(null);
+  const [materialDraft, setMaterialDraft] = useState<MaterialAsset | null>(null);
+  const [materialIssues, setMaterialIssues] = useState<string[]>([]);
+  const [materialDirty, setMaterialDirty] = useState(false);
+  const [materialSaving, setMaterialSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const refresh = useCallback(() => {
@@ -291,6 +431,94 @@ export function AssetBrowser() {
     refresh();
   }
 
+  async function openMaterialAsset(path: string) {
+    setMaterialPath(path);
+    setMaterialDirty(false);
+    try {
+      const file = await projectFolder.getFile(path);
+      const raw = JSON.parse(await file.text());
+      const result = materializeMaterialAsset(raw);
+      setMaterialDraft(result.value);
+      setMaterialIssues(
+        result.issues.map((issue) => `${issue.path}: ${issue.message}`)
+      );
+    } catch (error) {
+      setMaterialDraft(createDefaultMaterialAsset());
+      setMaterialIssues([
+        error instanceof Error ? error.message : "Failed to load material",
+      ]);
+    }
+  }
+
+  async function handleCreateMaterial() {
+    const name = window.prompt("Material name:", "New Material");
+    if (!name) {
+      return;
+    }
+    const path = uniqueMaterialPath(name, tree);
+    const asset = createDefaultMaterialAsset();
+
+    try {
+      await projectFolder.writeTextFile(
+        path,
+        stringifyMaterialAsset(asset),
+        "application/json"
+      );
+      assetManifestStore.upsertImportedAsset({
+        uri: path,
+        type: "material",
+        label: name.trim() || undefined,
+      });
+      await assetManifestStore.save();
+      setMaterialPath(path);
+      setMaterialDraft(asset);
+      setMaterialIssues([]);
+      setMaterialDirty(false);
+      refresh();
+    } catch (err) {
+      console.warn("Failed to create material asset:", err);
+    }
+  }
+
+  async function handleSaveMaterial() {
+    if (!materialPath || !materialDraft) {
+      return;
+    }
+
+    const result = materializeMaterialAsset(materialDraft);
+    setMaterialIssues(
+      result.issues.map((issue) => `${issue.path}: ${issue.message}`)
+    );
+    if (result.issues.length > 0) {
+      return;
+    }
+
+    setMaterialSaving(true);
+    try {
+      await projectFolder.writeTextFile(
+        materialPath,
+        stringifyMaterialAsset(result.value),
+        "application/json"
+      );
+      const entry = assetManifestStore.upsertImportedAsset({
+        uri: materialPath,
+        type: "material",
+      });
+      await assetManifestStore.save();
+      reloadAsset("material", [
+        materialPath,
+        assetManifestStore.stableUriForEntry(entry),
+      ]);
+      setMaterialDraft(result.value);
+      setMaterialDirty(false);
+      refresh();
+    } catch (err) {
+      console.warn("Failed to save material asset:", err);
+    } finally {
+      setMaterialSaving(false);
+    }
+  }
+
   async function handleDelete(path: string) {
     const catalogEntries = assetManifestStore.getEntriesByUri(path);
     const assetUris = [
@@ -327,6 +555,12 @@ export function AssetBrowser() {
       if (catalogEntries.length > 0) {
         assetManifestStore.removeEntriesByUri(path);
         await assetManifestStore.save();
+      }
+      if (materialPath === path) {
+        setMaterialPath(null);
+        setMaterialDraft(null);
+        setMaterialDirty(false);
+        setMaterialIssues([]);
       }
       refresh();
     } catch (err) {
@@ -401,6 +635,14 @@ export function AssetBrowser() {
         </button>
         <div className="flex items-center gap-0.5">
           <button
+            data-testid="create-material-asset"
+            onClick={handleCreateMaterial}
+            className="text-muted hover:text-accent cursor-pointer p-0.5 rounded hover:bg-surface"
+            title="Create material"
+          >
+            <Palette size={11} strokeWidth={2} />
+          </button>
+          <button
             onClick={handleBrowse}
             className="text-muted hover:text-accent cursor-pointer p-0.5 rounded hover:bg-surface"
             title="Add assets"
@@ -441,13 +683,33 @@ export function AssetBrowser() {
           ) : (
             tree.map((node) =>
               node.kind === "directory" ? (
-                <DirEntry key={node.path} node={node} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} />
+                <DirEntry key={node.path} node={node} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} onEditMaterial={openMaterialAsset} />
               ) : (
-                <FileEntry key={node.path} node={node as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} />
+                <FileEntry key={node.path} node={node as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} onEditMaterial={openMaterialAsset} />
               ),
             )
           )}
         </div>
+      )}
+      {materialPath && materialDraft && (
+        <MaterialAssetEditor
+          path={materialPath}
+          value={materialDraft}
+          issues={materialIssues}
+          dirty={materialDirty}
+          saving={materialSaving}
+          onChange={(next) => {
+            setMaterialDraft(next);
+            setMaterialDirty(true);
+          }}
+          onSave={handleSaveMaterial}
+          onClose={() => {
+            setMaterialPath(null);
+            setMaterialDraft(null);
+            setMaterialDirty(false);
+            setMaterialIssues([]);
+          }}
+        />
       )}
       <input
         ref={fileInputRef}

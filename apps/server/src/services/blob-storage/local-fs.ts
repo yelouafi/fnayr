@@ -12,6 +12,7 @@ const MIME_BY_EXT: Record<string, string> = {
   ".webp": "image/webp",
   ".glb": "model/gltf-binary",
   ".gltf": "model/gltf+json",
+  ".json": "application/json",
   ".fbx": "application/octet-stream",
   ".obj": "text/plain",
   ".mp4": "video/mp4",

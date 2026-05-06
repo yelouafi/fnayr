@@ -54,6 +54,19 @@ describe("LocalBlobStorage", () => {
     expect(result!.data).toEqual(data);
   });
 
+  it("reads JSON files with application/json mime", async () => {
+    const storage = createStorage();
+    await storage.write(
+      "materials/paint.material.json",
+      Buffer.from("{}"),
+      "application/json"
+    );
+
+    const result = await storage.read("materials/paint.material.json");
+
+    expect(result?.mime).toBe("application/json");
+  });
+
   it("delete file: exists returns false after", async () => {
     const storage = createStorage();
     const data = Buffer.from("to be deleted");

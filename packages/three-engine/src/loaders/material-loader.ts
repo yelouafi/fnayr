@@ -1,11 +1,8 @@
-import {
-  defineSchema,
-  materialize,
-  s,
-} from "@fnayr/ecs";
 import type { AssetLoader } from "@fnayr/assets";
-import { StandardMaterial } from "../components";
-import type { MaterialAsset } from "../materials";
+import {
+  materializeMaterialAsset,
+  type MaterialAsset,
+} from "../materials";
 
 type MaterialAssetResponse = {
   ok: boolean;
@@ -18,12 +15,6 @@ export type MaterialAssetFetch = (
   uri: string,
   options?: Record<string, unknown>
 ) => Promise<MaterialAssetResponse>;
-
-const MaterialAssetSchema = defineSchema(
-  s.object({
-    material: { ...StandardMaterial, required: true },
-  })
-);
 
 const defaultFetch: MaterialAssetFetch = (uri) => fetch(uri);
 
@@ -46,7 +37,7 @@ export class MaterialAssetLoader implements AssetLoader<MaterialAsset> {
     }
 
     const raw = await response.json();
-    const result = materialize(MaterialAssetSchema, raw);
+    const result = materializeMaterialAsset(raw);
     if (result.issues.length > 0) {
       const issues = result.issues
         .map((issue) => `${issue.path}: ${issue.message}`)

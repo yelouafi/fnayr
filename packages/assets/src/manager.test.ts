@@ -299,6 +299,82 @@ describe("AssetManager", () => {
     expect(mgr.peek(key)).toBeUndefined();
   });
 
+  it("reload keeps the cache entry and refCount while replacing a ready asset", async () => {
+    const mgr = new AssetManager();
+    const disposed: unknown[] = [];
+    const values = ["OLD", "NEW"];
+    const loader: AssetLoader<unknown> = {
+      load: vi.fn(() => Promise.resolve(values.shift())),
+      dispose: vi.fn((asset) => disposed.push(asset)),
+    };
+    mgr.registerLoader("material", loader);
+
+    const key = AssetManager.cacheKey("material", "materials/paint.json");
+    const entry = mgr.request("material", "materials/paint.json");
+    mgr.request("material", "materials/paint.json");
+    await flush();
+
+    expect(entry.status).toBe("ready");
+    expect(entry.asset).toBe("OLD");
+    expect(entry.refCount).toBe(2);
+
+    const reloaded = mgr.reload("material", "materials/paint.json");
+
+    expect(reloaded).toBe(entry);
+    expect(entry.status).toBe("loading");
+    expect(entry.asset).toBeUndefined();
+    expect(entry.refCount).toBe(2);
+    expect(disposed).toEqual(["OLD"]);
+
+    await flush();
+
+    expect(entry.status).toBe("ready");
+    expect(entry.asset).toBe("NEW");
+    expect(loader.load).toHaveBeenCalledTimes(2);
+    expect(mgr.drainReady().has(key)).toBe(true);
+  });
+
+  it("reload ignores stale in-flight loads for the same cache entry", async () => {
+    const mgr = new AssetManager();
+    const disposed: unknown[] = [];
+    let resolveFirst!: (value: unknown) => void;
+    let resolveSecond!: (value: unknown) => void;
+    let callCount = 0;
+    const loader: AssetLoader<unknown> = {
+      load: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            callCount++;
+            if (callCount === 1) {
+              resolveFirst = resolve;
+            } else {
+              resolveSecond = resolve;
+            }
+          })
+      ),
+      dispose: vi.fn((asset) => disposed.push(asset)),
+    };
+    mgr.registerLoader("material", loader);
+
+    const key = AssetManager.cacheKey("material", "materials/paint.json");
+    const entry = mgr.request("material", "materials/paint.json");
+    mgr.reload("material", "materials/paint.json");
+
+    resolveFirst("STALE");
+    await flush();
+
+    expect(disposed).toEqual(["STALE"]);
+    expect(entry.status).toBe("loading");
+    expect(entry.asset).toBeUndefined();
+
+    resolveSecond("FRESH");
+    await flush();
+
+    expect(entry.status).toBe("ready");
+    expect(entry.asset).toBe("FRESH");
+    expect(mgr.drainReady().has(key)).toBe(true);
+  });
+
   // ── invalidate should clear stale failed notifications ────
   it("invalidate(error) clears queued failed notification for that key", async () => {
     const mgr = new AssetManager();

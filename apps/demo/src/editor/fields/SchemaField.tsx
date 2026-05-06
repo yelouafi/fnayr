@@ -6,6 +6,7 @@ import type {
   EnumSchema,
   TaggedUnionSchema,
   OptionalSchema,
+  LiteralSchema,
 } from "../../engine/schema";
 import { getDefault } from "../../engine/schema";
 import { NumberField } from "./NumberField";
@@ -20,6 +21,14 @@ import { TagField } from "./TagField";
 import { TaggedUnionField } from "./TaggedUnionField";
 import { EulerField } from "./EulerField";
 import { AssetRefField } from "./AssetRefField";
+import { TextureSlotField, type TextureRef } from "./TextureSlotField";
+
+function isTextureAssetRefSchema(schema: SchemaLike): boolean {
+  if (schema.type !== "object" || schema.meta?.kind !== "assetRef") return false;
+  const typeProp = (schema as ObjectSchema).properties?.type;
+  if (typeProp?.type !== "literal") return false;
+  return (typeProp as LiteralSchema).value === "texture";
+}
 
 type Props = {
   value: unknown;
@@ -177,6 +186,16 @@ export function SchemaField({ value, schema, onChange }: Props) {
     case "optional": {
       const optSchema = schema as OptionalSchema;
       const enabled = value !== undefined && value !== null;
+
+      if (isTextureAssetRefSchema(optSchema.inner)) {
+        return (
+          <TextureSlotField
+            value={value as TextureRef | undefined}
+            onChange={onChange as (v: TextureRef | undefined) => void}
+          />
+        );
+      }
+
       return (
         <div className="flex flex-col gap-1.5">
           <label className="flex items-center gap-2 cursor-pointer">

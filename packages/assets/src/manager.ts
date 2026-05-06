@@ -18,6 +18,7 @@ export class AssetManager {
   private _justFailed = new Set<string>();
   private _firstOptions = new Map<string, string>();
   private _warnedDivergent = new Set<string>();
+  private _loadVersions = new WeakMap<AssetEntry, number>();
 
   uriResolver?: AssetUriResolver;
 
@@ -31,6 +32,59 @@ export class AssetManager {
 
   hasLoader(type: string): boolean {
     return this.loaders.has(type);
+  }
+
+  private loadIntoEntry(
+    type: string,
+    uri: string,
+    key: string,
+    entry: AssetEntry,
+    options?: Record<string, unknown>,
+  ): void {
+    const loader = this.loaders.get(type);
+    if (!loader) {
+      throw new Error(`No loader registered for asset type "${type}"`);
+    }
+
+    const capturedEntry = entry;
+    const loadVersion = (this._loadVersions.get(entry) ?? 0) + 1;
+    this._loadVersions.set(entry, loadVersion);
+    const loadPromise = this.uriResolver
+      ? Promise.resolve(this.uriResolver(uri, { type, options }))
+          .then((loadUri) => loader.load(loadUri, options))
+      : loader.load(uri, options);
+
+    loadPromise.then(
+      (asset) => {
+        // Stale-settle check: if the cache entry for this key is no longer
+        // the same object (released-and-re-requested, or released-and-gone),
+        // dispose the old asset and bail.
+        if (
+          this.cache.get(key) !== capturedEntry ||
+          this._loadVersions.get(capturedEntry) !== loadVersion
+        ) {
+          loader.dispose(asset);
+          return;
+        }
+        capturedEntry.status = "ready";
+        capturedEntry.asset = asset;
+        capturedEntry.error = undefined;
+        this._justReady.add(key);
+      },
+      (err: unknown) => {
+        if (
+          this.cache.get(key) !== capturedEntry ||
+          this._loadVersions.get(capturedEntry) !== loadVersion
+        ) {
+          return;
+        }
+        capturedEntry.status = "error";
+        capturedEntry.asset = undefined;
+        capturedEntry.error =
+          err instanceof Error ? err : new Error(String(err));
+        this._justFailed.add(key);
+      },
+    );
   }
 
   request(
@@ -72,39 +126,40 @@ export class AssetManager {
     this.cache.set(key, entry);
     this._firstOptions.set(key, canonicalStringify(options ?? null));
 
-    // Capture entry reference for stale-settle safety
-    const capturedEntry = entry;
-
-    const loadPromise = this.uriResolver
-      ? Promise.resolve(this.uriResolver(uri, { type, options }))
-          .then((loadUri) => loader.load(loadUri, options))
-      : loader.load(uri, options);
-
-    loadPromise.then(
-      (asset) => {
-        // Stale-settle check: if the cache entry for this key is no longer
-        // the same object (released-and-re-requested, or released-and-gone),
-        // dispose the old asset and bail.
-        if (this.cache.get(key) !== capturedEntry) {
-          loader.dispose(asset);
-          return;
-        }
-        capturedEntry.status = "ready";
-        capturedEntry.asset = asset;
-        this._justReady.add(key);
-      },
-      (err: unknown) => {
-        if (this.cache.get(key) !== capturedEntry) {
-          return;
-        }
-        capturedEntry.status = "error";
-        capturedEntry.error =
-          err instanceof Error ? err : new Error(String(err));
-        this._justFailed.add(key);
-      },
-    );
+    this.loadIntoEntry(type, uri, key, entry, options);
 
     return entry;
+  }
+
+  reload(
+    type: string,
+    uri: string,
+    options?: Record<string, unknown>,
+  ): AssetEntry {
+    const loader = this.loaders.get(type);
+    if (!loader) {
+      throw new Error(`No loader registered for asset type "${type}"`);
+    }
+
+    const key = AssetManager.cacheKey(type, uri);
+    const existing = this.cache.get(key);
+    if (!existing) {
+      return this.request(type, uri, options);
+    }
+
+    if (existing.status === "ready" && existing.asset !== undefined) {
+      loader.dispose(existing.asset);
+    }
+
+    existing.status = "loading";
+    existing.asset = undefined;
+    existing.error = undefined;
+    this._justReady.delete(key);
+    this._justFailed.delete(key);
+    this._firstOptions.set(key, canonicalStringify(options ?? null));
+    this._warnedDivergent.delete(key);
+    this.loadIntoEntry(type, uri, key, existing, options);
+    return existing;
   }
 
   release(key: string): void {

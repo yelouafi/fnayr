@@ -1,4 +1,12 @@
 import * as THREE from "three";
+import {
+  defineSchema,
+  materialize,
+  s,
+  type InferSchema,
+  type MaterializeResult,
+} from "@fnayr/ecs";
+import { StandardMaterial } from "./components";
 import type {
   MaterialAssetRefData,
   MaterialGraphData,
@@ -17,9 +25,13 @@ export type MaterialResolver =
       get(uri: string, sub?: string): StandardMaterialData | undefined;
     };
 
-export type MaterialAsset = {
-  material: StandardMaterialData;
-};
+export const MaterialAssetSchema = defineSchema(
+  s.object({
+    material: { ...StandardMaterial, required: true },
+  })
+);
+
+export type MaterialAsset = InferSchema<typeof MaterialAssetSchema>;
 
 export const defaultStandardMaterial: StandardMaterialData = {
   kind: "standard",
@@ -76,6 +88,22 @@ export function cloneStandardMaterialData(
   }
 
   return clone;
+}
+
+export function createDefaultMaterialAsset(): MaterialAsset {
+  return {
+    material: cloneStandardMaterialData(defaultStandardMaterial),
+  };
+}
+
+export function materializeMaterialAsset(
+  input: unknown
+): MaterializeResult<typeof MaterialAssetSchema> {
+  return materialize(MaterialAssetSchema, input);
+}
+
+export function stringifyMaterialAsset(asset: MaterialAsset): string {
+  return `${JSON.stringify(asset, null, 2)}\n`;
 }
 
 export function isStandardMaterialData(

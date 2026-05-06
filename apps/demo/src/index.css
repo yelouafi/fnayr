@@ -97,7 +97,7 @@
     height: 16px;
     cursor: pointer;
   }
-  input[type="range"]::-webkit-slider-track {
+  input[type="range"]::-webkit-slider-runnable-track {
     height: 3px;
     background: var(--color-subtle);
     border-radius: 2px;

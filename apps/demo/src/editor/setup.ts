@@ -64,6 +64,7 @@ export type EditorSession = {
   resolver: AssetUriResolver;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;
 };
 
@@ -165,6 +166,67 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     resolver
   );
   const slots: Map<string, SlotEntry> = new Map();
+
+  function reloadAsset(type: string, uris: string[]): void {
+    const uriSet = new Set(uris.filter(Boolean));
+    if (uriSet.size === 0) {
+      return;
+    }
+
+    const keys = new Set(
+      Array.from(uriSet, (entry) => AssetManager.cacheKey(type, entry))
+    );
+    const reloads = new Map<
+      string,
+      { type: string; uri: string; options?: Record<string, unknown> }
+    >();
+    const pendingSlotsByKey = new Map<string, SlotEntry[]>();
+
+    for (const slot of slots.values()) {
+      if (slot.type !== type) {
+        continue;
+      }
+      const slotKey =
+        slot.key || AssetManager.cacheKey(slot.type, slot.uri);
+      if (!keys.has(slotKey)) {
+        continue;
+      }
+      reloads.set(slotKey, {
+        type: slot.type,
+        uri: slot.uri,
+        options: slot.options,
+      });
+      const pendingSlots = pendingSlotsByKey.get(slotKey) ?? [];
+      pendingSlots.push(slot);
+      pendingSlotsByKey.set(slotKey, pendingSlots);
+    }
+
+    for (const uri of uriSet) {
+      const key = AssetManager.cacheKey(type, uri);
+      if (!reloads.has(key) && assetManager.peek(key)) {
+        reloads.set(key, { type, uri });
+      }
+    }
+
+    for (const [key, reload] of reloads) {
+      const matchingSlots = pendingSlotsByKey.get(key) ?? [];
+      if (assetManager.peek(key)) {
+        assetManager.reload(reload.type, reload.uri, reload.options);
+      } else {
+        for (const _slot of matchingSlots) {
+          assetManager.request(reload.type, reload.uri, reload.options);
+        }
+      }
+
+      for (const slot of matchingSlots) {
+        slot.key = key;
+        slot.status = "pending";
+        slot.clearOnPending = false;
+        slot.removeOnClear = false;
+        slot.version++;
+      }
+    }
+  }
 
   const gizmo = new GizmoManager(world, binding, store, camera, canvas);
   const controls = new EditorCameraControls(camera, canvas);
@@ -324,10 +386,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   }
 
   // Expose for devtools inspection
-  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore };
+  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset };
 
   // Restore project folder from IndexedDB (fire and forget)
   void projectFolder.restore();
 
-  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, assetManifestStore, dispose };
+  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset, dispose };
 }

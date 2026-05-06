@@ -4,11 +4,14 @@ import {
   applyMaterial,
   applyStandardMaterial,
   cloneStandardMaterialData,
+  createDefaultMaterialAsset,
   createMaterial,
   defaultStandardMaterial,
   isMaterialAssetRefData,
   isStandardMaterialData,
+  materializeMaterialAsset,
   resolveMaterialGraph,
+  stringifyMaterialAsset,
 } from "./materials";
 
 describe("three-engine material helpers", () => {
@@ -90,6 +93,31 @@ describe("three-engine material helpers", () => {
 
     expect(defaultStandardMaterial.color[0]).toBe(0.8);
     expect(source.normalTexture.uri).toBe("normal.png");
+  });
+
+  it("creates, materializes, and stringifies serializable material assets", () => {
+    const asset = createDefaultMaterialAsset();
+
+    expect(asset).toEqual({
+      material: defaultStandardMaterial,
+    });
+    expect(asset.material).not.toBe(defaultStandardMaterial);
+    expect(asset.material.color).not.toBe(defaultStandardMaterial.color);
+
+    const result = materializeMaterialAsset({
+      material: {
+        kind: "standard",
+        color: [0.1, 0.2, 0.3, 1],
+      },
+    });
+    expect(result.issues).toEqual([]);
+    expect(result.value.material).toMatchObject({
+      roughness: 0.5,
+      metalness: 0,
+    });
+    expect(JSON.parse(stringifyMaterialAsset(result.value))).toEqual(
+      result.value
+    );
   });
 
   it("creates and applies resolved material refs as MeshStandardMaterial", () => {

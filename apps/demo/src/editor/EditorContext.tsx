@@ -22,6 +22,7 @@ export type EditorContextValue = {
   projectFolder: ProjectFolder;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  reloadAsset: (type: string, uris: string[]) => void;
 };
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

@@ -574,6 +574,8 @@ resolver.register(createMaterialHandler());
 }
 ```
 
+The package exports `MaterialAssetSchema`, `createDefaultMaterialAsset`, `materializeMaterialAsset`, and `stringifyMaterialAsset` so editors can create and validate the same JSON shape that the runtime loader consumes.
+
 The dependency system projects texture refs from the loaded material asset into texture slots owned by that material asset. Those slots still resolve through `createTextureHandler`, so material assets and inline materials share the same runtime map application and cleanup path.
 
 The handler applies that standard material to the `THREE.MeshStandardMaterial` projection. The authored ref stays ECS data, so changing `uri`, `sub`, or `options` goes back through the asset slot lifecycle and releases old material-owned texture dependencies.

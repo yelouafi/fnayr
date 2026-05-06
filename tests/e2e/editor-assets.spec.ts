@@ -105,16 +105,13 @@ test("imports assets through the editor catalog and authors stable asset refs", 
     .locator('[data-schema-field="baseColorTexture"]')
     .first();
   await baseColorTextureField.scrollIntoViewIfNeeded();
-  await baseColorTextureField.locator('input[type="checkbox"]').check();
 
   const dropzone = page.getByTestId("asset-ref-dropzone-texture").first();
   await dropzone.scrollIntoViewIfNeeded();
   await assetEntry.scrollIntoViewIfNeeded();
   await assetEntry.dragTo(dropzone);
 
-  await expect(page.getByTestId("asset-ref-uri-texture").first()).toHaveValue(
-    "asset:textures-albedo"
-  );
+  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
   await expect
     .poll(async () =>
       page.evaluate(() => {
@@ -365,4 +362,157 @@ test("indexes GLB sub-assets into the asset manifest", async ({
       uri: "asset:models-robot",
       sub: "mesh/RobotMesh",
     });
+});
+
+test("creates, edits, and applies material assets from the editor", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  page.once("dialog", async (dialog) => {
+    expect(dialog.type()).toBe("prompt");
+    await dialog.accept("Studio Blue");
+  });
+  await page.getByTestId("create-material-asset").click();
+
+  await expect(page.getByTestId("material-asset-editor")).toBeVisible();
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(
+          "/api/assets/file/materials/studio-blue.material.json"
+        );
+        return res.ok() ? await res.json() : null;
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      material: {
+        kind: "standard",
+        color: [0.8, 0.8, 0.8, 1],
+      },
+    });
+
+  const colorInput = page
+    .getByTestId("material-asset-fields")
+    .locator('input[type="color"]')
+    .first();
+  await colorInput.evaluate((input) => {
+    const el = input as HTMLInputElement;
+    el.value = "#3366cc";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page
+    .locator('[data-schema-field="roughness"] input[type="range"]')
+    .last()
+    .fill("0.25");
+  await page.getByTestId("material-asset-save").click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(
+        "/api/assets/file/materials/studio-blue.material.json"
+      );
+      return res.ok() ? await res.json() : null;
+    })
+    .toMatchObject({
+      material: {
+        color: [0.2, 0.4, 0.8, 1],
+        roughness: 0.25,
+      },
+    });
+
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const manifest = await res.json();
+      return manifest.assets.find(
+        (entry: { uri?: string }) =>
+          entry.uri === "materials/studio-blue.material.json"
+      );
+    })
+    .toMatchObject({
+      id: "materials-studio-blue-material",
+      type: "material",
+      uri: "materials/studio-blue.material.json",
+    });
+
+  await page.getByTestId("asset-folder-materials").click();
+  const materialEntry = page.getByTestId(
+    "asset-entry-materials-studio-blue-material-json"
+  );
+  await expect(materialEntry).toBeVisible();
+
+  await page.getByText("Box", { exact: true }).click();
+  await page.getByText("MeshRenderer", { exact: true }).click();
+  const materialField = page.locator('[data-schema-field="material"]').first();
+  await materialField.locator("select").selectOption("material");
+  const materialDropzone = page.getByTestId("asset-ref-dropzone-material").first();
+  await materialEntry.dragTo(materialDropzone);
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "MeshRenderer").material;
+      })
+    )
+    .toMatchObject({
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-studio-blue-material",
+    });
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const material = editor.binding.get(entity)?.material;
+        return material
+          ? [material.color.r, material.color.g, material.color.b]
+          : null;
+      })
+    )
+    .toEqual([0.2, 0.4, 0.8]);
+
+  await colorInput.evaluate((input) => {
+    const el = input as HTMLInputElement;
+    el.value = "#ff3300";
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await page.getByTestId("material-asset-save").click();
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entry = editor.assetManager.peek(
+          "material::asset:materials-studio-blue-material"
+        );
+        return entry?.status === "ready"
+          ? entry.asset.material.color
+          : undefined;
+      })
+    )
+    .toEqual([1, 0.2, 0, 1]);
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const material = editor.binding.get(entity)?.material;
+        return material
+          ? [material.color.r, material.color.g, material.color.b]
+          : null;
+      })
+    )
+    .toEqual([1, 0.2, 0]);
 });
