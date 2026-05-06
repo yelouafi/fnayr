@@ -29,7 +29,7 @@ import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EcsWorld } from "../engine/ecs/world";
 import type { renderingRegistry } from "../engine/rendering/components";
-import { inferAssetType } from "./assetTypeDetection";
+import { inferAssetType, type AssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import type { GltfSubAsset } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
@@ -141,6 +141,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function isAssetType(value: unknown): value is AssetType {
+  return (
+    value === "texture" ||
+    value === "glb" ||
+    value === "material" ||
+    value === "videoClip" ||
+    value === "audioClip"
+  );
+}
+
 function collectFilePaths(nodes: TreeNode[], paths = new Set<string>()): Set<string> {
   for (const node of nodes) {
     if (node.kind === "file") {
@@ -242,7 +252,8 @@ type FileEntryProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
-  onEditMaterial: (path: string) => void;
+  onInspectFile: (path: string, assetType: AssetType | null) => void;
+  selected: boolean;
 };
 
 function FileEntry({
@@ -250,14 +261,17 @@ function FileEntry({
   thumbnailCache,
   assetManifestStore,
   onDelete,
-  onEditMaterial,
+  onInspectFile,
+  selected,
 }: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
   const catalogEntry = assetManifestStore.getEntryByUri(node.path);
   const subAssets = getRenderableGltfSubAssets(assetManifestStore, node.path);
   const [contentsOpen, setContentsOpen] = useState(false);
-  const assetType = catalogEntry?.type ?? inferAssetType(node.name);
-  const isMaterial = assetType === "material";
+  const inferredAssetType = inferAssetType(node.name);
+  const assetType = isAssetType(catalogEntry?.type)
+    ? catalogEntry.type
+    : inferredAssetType;
   const stableUri = catalogEntry
     ? assetManifestStore.stableUriForEntry(catalogEntry)
     : node.path;
@@ -282,12 +296,12 @@ function FileEntry({
         data-testid={`asset-entry-${testIdPart(node.path)}`}
         draggable
         onDragStart={(e) => setFileDragPayload(e)}
-        onClick={() => {
-          if (isMaterial) {
-            onEditMaterial(node.path);
-          }
-        }}
-        className="group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border border-transparent px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-grab text-label"
+        onClick={() => onInspectFile(node.path, assetType)}
+        className={`group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-grab text-label ${
+          selected
+            ? "border-accent/50 bg-accent-dim text-primary"
+            : "border-transparent"
+        }`}
       >
         {subAssets.length > 0 && (
           <button
@@ -383,14 +397,19 @@ function FolderButton({ option, selected, onSelect }: FolderButtonProps) {
 type FolderCardProps = {
   node: TreeNode & { kind: "directory" };
   onSelect: (path: string) => void;
+  selected: boolean;
 };
 
-function FolderCard({ node, onSelect }: FolderCardProps) {
+function FolderCard({ node, onSelect, selected }: FolderCardProps) {
   return (
     <button
       data-testid={`asset-folder-card-${testIdPart(node.path)}`}
       onClick={() => onSelect(node.path)}
-      className="flex h-[74px] w-[132px] shrink-0 flex-col items-center justify-center gap-1 rounded border border-transparent px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-pointer text-label"
+      className={`flex h-[74px] w-[132px] shrink-0 flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-pointer text-label ${
+        selected
+          ? "border-accent/50 bg-accent-dim text-primary"
+          : "border-transparent"
+      }`}
       title={node.path}
     >
       <span className="flex h-9 w-9 items-center justify-center rounded bg-surface border border-subtle text-muted">
@@ -406,8 +425,10 @@ type FolderContentsProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
-  onEditMaterial: (path: string) => void;
+  onInspectFile: (path: string, assetType: AssetType | null) => void;
   onSelectFolder: (path: string) => void;
+  selectedAssetPath?: string | null;
+  selectedFolderPath?: string | null;
 };
 
 function FolderContents({
@@ -415,8 +436,10 @@ function FolderContents({
   thumbnailCache,
   assetManifestStore,
   onDelete,
-  onEditMaterial,
+  onInspectFile,
   onSelectFolder,
+  selectedAssetPath,
+  selectedFolderPath,
 }: FolderContentsProps) {
   if (nodes.length === 0) {
     return (
@@ -433,7 +456,12 @@ function FolderContents({
     >
       {nodes.map((node) =>
         node.kind === "directory" ? (
-          <FolderCard key={node.path} node={node} onSelect={onSelectFolder} />
+          <FolderCard
+            key={node.path}
+            node={node}
+            onSelect={onSelectFolder}
+            selected={node.path === selectedFolderPath}
+          />
         ) : (
           <FileEntry
             key={node.path}
@@ -441,7 +469,8 @@ function FolderContents({
             thumbnailCache={thumbnailCache}
             assetManifestStore={assetManifestStore}
             onDelete={onDelete}
-            onEditMaterial={onEditMaterial}
+            onInspectFile={onInspectFile}
+            selected={node.path === selectedAssetPath}
           />
         )
       )}
@@ -454,7 +483,13 @@ export function AssetBrowser() {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
-  const { openMaterialAsset, closeAssetInspectorForPath } = useAssetInspector();
+  const {
+    selectedAsset,
+    inspectFileAsset,
+    inspectFolderAsset,
+    openMaterialAsset,
+    closeAssetInspectorForPath,
+  } = useAssetInspector();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -495,6 +530,24 @@ export function AssetBrowser() {
   const selectedFolder =
     folderOptions.find((option) => option.path === selectedFolderPath) ??
     folderOptions[0]!;
+  const selectedAssetPath =
+    selectedAsset?.kind === "file" ? selectedAsset.path : null;
+  const inspectedFolderPath =
+    selectedAsset?.kind === "folder" ? selectedAsset.path : null;
+
+  const handleSelectFolder = (path: string) => {
+    setSelectedFolderPath(path);
+    const option = folderOptions.find((folder) => folder.path === path);
+    if (!option) {
+      return;
+    }
+    inspectFolderAsset({
+      path: option.path,
+      name: option.name,
+      fileCount: option.fileCount,
+      itemCount: option.children.length,
+    });
+  };
 
   const getPanelContainerHeight = () =>
     panelRef.current?.parentElement?.clientHeight ??
@@ -575,10 +628,12 @@ export function AssetBrowser() {
   async function importFiles(files: FileList | File[]) {
     let manifestChanged = false;
     let lastImportedPath: string | null = null;
+    let lastImportedType: AssetType | null = null;
     for (const file of files) {
       try {
         const relativePath = await projectFolder.importFile(file);
         lastImportedPath = relativePath;
+        lastImportedType = inferAssetType(relativePath);
         const entry = await upsertImportedFileAsset(
           assetManifestStore,
           relativePath,
@@ -601,6 +656,7 @@ export function AssetBrowser() {
     await refresh();
     if (lastImportedPath) {
       setSelectedFolderPath(folderPathForFile(lastImportedPath));
+      await inspectFileAsset(lastImportedPath, lastImportedType);
     }
   }
 
@@ -912,7 +968,7 @@ export function AssetBrowser() {
                 key={option.path || "root"}
                 option={option}
                 selected={option.path === selectedFolder.path}
-                onSelect={setSelectedFolderPath}
+                onSelect={handleSelectFolder}
               />
             ))}
           </div>
@@ -925,8 +981,10 @@ export function AssetBrowser() {
               thumbnailCache={thumbnailCache}
               assetManifestStore={assetManifestStore}
               onDelete={handleDelete}
-              onEditMaterial={openMaterialAsset}
-              onSelectFolder={setSelectedFolderPath}
+              onInspectFile={inspectFileAsset}
+              onSelectFolder={handleSelectFolder}
+              selectedAssetPath={selectedAssetPath}
+              selectedFolderPath={inspectedFolderPath}
             />
           </div>
         </div>

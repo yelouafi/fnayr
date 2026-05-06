@@ -161,8 +161,15 @@ test("imports assets through the editor catalog and authors stable asset refs", 
   await page.getByTestId("asset-folder-textures").click();
   const assetEntry = page.getByTestId("asset-entry-textures-albedo-png");
   await expect(assetEntry).toBeVisible();
+  await assetEntry.click();
+  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
+    .toContainText("albedo.png");
+  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
+    .toContainText("asset:textures-albedo");
+  await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
 
   await page.getByText("Box", { exact: true }).click();
+  await expect(page.getByTestId("right-sidebar")).toContainText("Inspector");
   await page.getByText("MeshRenderer", { exact: true }).click();
 
   const baseColorTextureField = page
@@ -291,6 +298,11 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await page.getByTestId("asset-folder-models").click();
   const robotEntry = page.getByTestId("asset-entry-models-robot-glb");
   await expect(robotEntry).toBeVisible();
+  await robotEntry.click();
+  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
+    .toContainText("robot.glb");
+  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
+    .toContainText("asset:models-robot");
   await page.getByTestId("asset-contents-toggle-models-robot-glb").click();
 
   const nodeSubAsset = page.getByTestId(

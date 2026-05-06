@@ -19,11 +19,25 @@ import {
   useEditor,
   useProjectFolder,
 } from "./useEditor";
+import type { AssetType } from "./assetTypeDetection";
 
-type SelectedAsset = {
-  kind: "material";
-  path: string;
-};
+export type SelectedAsset =
+  | {
+      kind: "file";
+      path: string;
+      name: string;
+      assetType: AssetType | null;
+      stableUri: string;
+      catalogId?: string;
+      catalogLabel?: string;
+    }
+  | {
+      kind: "folder";
+      path: string;
+      name: string;
+      fileCount: number;
+      itemCount: number;
+    };
 
 type AssetInspectorContextValue = {
   selectedAsset: SelectedAsset | null;
@@ -31,6 +45,13 @@ type AssetInspectorContextValue = {
   materialIssues: string[];
   materialDirty: boolean;
   materialSaving: boolean;
+  inspectFileAsset: (path: string, assetType: AssetType | null) => Promise<void>;
+  inspectFolderAsset: (asset: {
+    path: string;
+    name: string;
+    fileCount: number;
+    itemCount: number;
+  }) => void;
   openMaterialAsset: (path: string) => Promise<void>;
   updateMaterialDraft: (value: MaterialAsset) => void;
   saveMaterialAsset: () => Promise<void>;
@@ -40,6 +61,10 @@ type AssetInspectorContextValue = {
 
 const AssetInspectorContext =
   createContext<AssetInspectorContextValue | null>(null);
+
+function fileName(path: string): string {
+  return path.split("/").pop() ?? path;
+}
 
 export function AssetInspectorProvider({ children }: { children: ReactNode }) {
   const { reloadAsset } = useEditor();
@@ -61,13 +86,46 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
     setMaterialSaving(false);
   }, []);
 
-  const openMaterialAsset = useCallback(
-    async (path: string) => {
-      const token = ++materialLoadTokenRef.current;
-      setSelectedAsset({ kind: "material", path });
+  const inspectFolderAsset = useCallback(
+    (asset: {
+      path: string;
+      name: string;
+      fileCount: number;
+      itemCount: number;
+    }) => {
+      materialLoadTokenRef.current++;
+      setSelectedAsset({ kind: "folder", ...asset });
       setMaterialDraft(null);
       setMaterialIssues([]);
       setMaterialDirty(false);
+      setMaterialSaving(false);
+    },
+    []
+  );
+
+  const inspectFileAsset = useCallback(
+    async (path: string, assetType: AssetType | null) => {
+      const token = ++materialLoadTokenRef.current;
+      const catalogEntry = assetManifestStore.getEntryByUri(path);
+      setSelectedAsset({
+        kind: "file",
+        path,
+        name: fileName(path),
+        assetType,
+        stableUri: catalogEntry
+          ? assetManifestStore.stableUriForEntry(catalogEntry)
+          : path,
+        catalogId: catalogEntry?.id,
+        catalogLabel: catalogEntry?.label,
+      });
+      setMaterialDraft(null);
+      setMaterialIssues([]);
+      setMaterialDirty(false);
+      setMaterialSaving(false);
+
+      if (assetType !== "material") {
+        return;
+      }
 
       try {
         const file = await projectFolder.getFile(path);
@@ -90,7 +148,14 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
         ]);
       }
     },
-    [projectFolder]
+    [assetManifestStore, projectFolder]
+  );
+
+  const openMaterialAsset = useCallback(
+    async (path: string) => {
+      await inspectFileAsset(path, "material");
+    },
+    [inspectFileAsset]
   );
 
   const updateMaterialDraft = useCallback((value: MaterialAsset) => {
@@ -99,7 +164,11 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const saveMaterialAsset = useCallback(async () => {
-    if (selectedAsset?.kind !== "material" || !materialDraft) {
+    if (
+      selectedAsset?.kind !== "file" ||
+      selectedAsset.assetType !== "material" ||
+      !materialDraft
+    ) {
       return;
     }
 
@@ -127,6 +196,17 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
         selectedAsset.path,
         assetManifestStore.stableUriForEntry(entry),
       ]);
+      setSelectedAsset((current) =>
+        current?.kind === "file" && current.path === selectedAsset.path
+          ? {
+              ...current,
+              assetType: "material",
+              stableUri: assetManifestStore.stableUriForEntry(entry),
+              catalogId: entry.id,
+              catalogLabel: entry.label,
+            }
+          : current
+      );
       setMaterialDraft(result.value);
       setMaterialDirty(false);
     } catch (err) {
@@ -164,6 +244,8 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       materialIssues,
       materialDirty,
       materialSaving,
+      inspectFileAsset,
+      inspectFolderAsset,
       openMaterialAsset,
       updateMaterialDraft,
       saveMaterialAsset,
@@ -177,6 +259,8 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       materialDraft,
       materialIssues,
       materialSaving,
+      inspectFileAsset,
+      inspectFolderAsset,
       openMaterialAsset,
       saveMaterialAsset,
       selectedAsset,

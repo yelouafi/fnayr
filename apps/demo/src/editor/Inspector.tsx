@@ -10,6 +10,22 @@ import type { renderingRegistry } from "../engine/rendering/components";
 
 type ComponentKey = keyof typeof renderingRegistry;
 
+function EmptyInspector({ label }: { label: string }) {
+  return (
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center gap-2 shrink-0">
+        <span>Inspector</span>
+        <span className="text-header font-mono text-muted/60 font-normal normal-case tracking-normal">
+          none
+        </span>
+      </div>
+      <div className="flex flex-1 items-center justify-center px-3 text-center text-muted">
+        <span className="text-label">{label}</span>
+      </div>
+    </div>
+  );
+}
+
 export function Inspector() {
   const { world } = useEditor();
   const selectedEntity = useSelectedEntity();
@@ -27,19 +43,11 @@ export function Inspector() {
   }
 
   if (selectedEntity === null) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-1 text-muted">
-        <span className="text-label">No entity selected</span>
-      </div>
-    );
+    return <EmptyInspector label="No selection" />;
   }
 
   if (!world.isAlive(selectedEntity)) {
-    return (
-      <div className="flex flex-col items-center justify-center h-full gap-1 text-muted">
-        <span className="text-label">Entity not alive</span>
-      </div>
-    );
+    return <EmptyInspector label="Entity not alive" />;
   }
 
   const allKeys = Object.keys(world.registry) as ComponentKey[];
