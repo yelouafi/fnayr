@@ -354,12 +354,50 @@ test("indexes GLB sub-assets into the asset manifest", async ({
       page.evaluate(() => {
         const editor = (window as any).__editor;
         const entity = editor.store.getSelectedEntity();
-        return editor.world.getComponent(entity, "ModelRenderer")?.asset;
+        const transform = editor.world.getComponent(entity, "Transform3D");
+        return {
+          name: editor.world.getComponent(entity, "Meta")?.name,
+          positionY: transform
+            ? Math.round(transform.position[1] * 1000) / 1000
+            : null,
+          asset: editor.world.getComponent(entity, "ModelRenderer")?.asset,
+        };
       })
     )
     .toMatchObject({
-      uri: "asset:models-robot",
-      sub: "node/RobotRoot",
+      name: "RobotRoot",
+      positionY: 0,
+      asset: {
+        uri: "asset:models-robot",
+        sub: "node/RobotRoot",
+      },
+    });
+
+  await page.getByTestId("asset-folder-models").click();
+  await expect(robotEntry).toBeVisible();
+  await robotEntry.dragTo(page.getByTestId("viewport"));
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const transform = editor.world.getComponent(entity, "Transform3D");
+        return {
+          name: editor.world.getComponent(entity, "Meta")?.name,
+          positionY: transform
+            ? Math.round(transform.position[1] * 1000) / 1000
+            : null,
+          asset: editor.world.getComponent(entity, "ModelRenderer")?.asset,
+        };
+      })
+    )
+    .toMatchObject({
+      name: "robot",
+      positionY: 0,
+      asset: {
+        uri: "asset:models-robot",
+        sub: "",
+      },
     });
 
   const materialChooserPromise = page.waitForEvent("filechooser");

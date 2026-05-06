@@ -1,13 +1,44 @@
 import { useRef, useEffect, useCallback, useState } from "react";
+import * as THREE from "three";
 import type { EditorSession } from "./setup";
 import { pickEntity } from "./viewportRaycast";
 import { inferAssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import { useAssetInspector } from "./AssetInspectorContext";
+import {
+  droppedAssetEntityName,
+  parseDraggedAssetPayload,
+} from "./viewportDrop";
 
 type Props = {
   session: EditorSession;
 };
+
+const dropRaycaster = new THREE.Raycaster();
+const dropPointer = new THREE.Vector2();
+const dropGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const dropPoint = new THREE.Vector3();
+
+function dropPositionOnGround(
+  event: React.DragEvent,
+  canvas: HTMLCanvasElement,
+  camera: THREE.Camera
+): [number, number, number] {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return [0, 0, 0];
+  }
+
+  dropPointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  dropPointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  dropRaycaster.setFromCamera(dropPointer, camera);
+
+  const hit = dropRaycaster.ray.intersectPlane(dropGroundPlane, dropPoint);
+  if (!hit) {
+    return [0, 0, 0];
+  }
+  return [dropPoint.x, dropPoint.y, dropPoint.z];
+}
 
 export function Viewport({ session }: Props) {
   const { closeAssetInspector } = useAssetInspector();
@@ -134,6 +165,11 @@ export function Viewport({ session }: Props) {
   const handleViewportDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
+    const dropPosition = dropPositionOnGround(
+      e,
+      canvasRef.current,
+      session.camera
+    );
 
     let uri: string | null = null;
     let type: string | null = null;
@@ -143,20 +179,13 @@ export function Viewport({ session }: Props) {
     // Internal asset browser drop
     const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
     if (assetData) {
-      try {
-        const parsed = JSON.parse(assetData) as {
-          path?: string;
-          uri?: string;
-          sub?: string;
-          label?: string;
-          type: string | null;
-        };
+      const parsed = parseDraggedAssetPayload(assetData);
+      if (parsed) {
         uri = parsed.uri ?? parsed.path ?? null;
-        type = parsed.type;
+        type = parsed.type ?? null;
         sub = parsed.sub ?? "";
-        const parts = (parsed.path ?? parsed.uri ?? "").split("/");
-        name = parsed.label ?? parts[parts.length - 1];
-      } catch {}
+        name = droppedAssetEntityName(parsed);
+      }
     }
 
     // External file drop from OS
@@ -164,12 +193,13 @@ export function Viewport({ session }: Props) {
       const file = e.dataTransfer.files?.[0];
       if (!file) return;
       type = inferAssetType(file.name);
-      name = file.name;
+      name = droppedAssetEntityName({ path: file.name });
 
       if (session.projectFolder.isOpen) {
         try {
           const relativePath = await session.projectFolder.importFile(file);
           uri = relativePath;
+          name = droppedAssetEntityName({ path: relativePath });
           const entry = await upsertImportedFileAsset(
             session.assetManifestStore,
             relativePath,
@@ -195,7 +225,7 @@ export function Viewport({ session }: Props) {
     const entity = world.createEntity();
     world.setComponent(entity, "Meta", { name });
     world.setComponent(entity, "Transform3D", {
-      position: [0, 0, 0],
+      position: dropPosition,
       rotation: [0, 0, 0, 1],
       scale: [1, 1, 1],
     });
