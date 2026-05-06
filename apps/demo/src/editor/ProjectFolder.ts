@@ -1,6 +1,17 @@
 export type { FileNode, FolderNode, TreeNode } from "@fnayr/shared";
 import type { TreeNode } from "@fnayr/shared";
 
+function isJsonResponse(res: Response): boolean {
+  return (res.headers.get("content-type") ?? "").includes("application/json");
+}
+
+async function readJsonResponse<T>(res: Response, label: string): Promise<T> {
+  if (!isJsonResponse(res)) {
+    throw new Error(`${label} returned non-JSON response`);
+  }
+  return (await res.json()) as T;
+}
+
 export class ProjectFolder {
   private _connected = false;
   private _listeners = new Set<() => void>();
@@ -21,18 +32,30 @@ export class ProjectFolder {
   async open(): Promise<boolean> {
     try {
       const res = await fetch("/api/health");
-      if (!res.ok) return false;
-      this._connected = true;
-      this._notify();
+      if (!res.ok) {
+        this.setConnected(false);
+        return false;
+      }
+
+      const health = await readJsonResponse<{ status?: unknown }>(
+        res,
+        "Project health check"
+      );
+      if (health.status !== "ok") {
+        this.setConnected(false);
+        return false;
+      }
+
+      this.setConnected(true);
       return true;
     } catch {
+      this.setConnected(false);
       return false;
     }
   }
 
   close(): void {
-    this._connected = false;
-    this._notify();
+    this.setConnected(false);
   }
 
   async restore(): Promise<boolean> {
@@ -88,16 +111,26 @@ export class ProjectFolder {
     formData.append("file", file);
     const res = await fetch("/api/assets/upload", { method: "POST", body: formData });
     if (!res.ok) throw new Error("Failed to upload file");
-    const { path } = await res.json();
+    const { path } = await readJsonResponse<{ path?: unknown }>(
+      res,
+      "Asset upload"
+    );
+    if (typeof path !== "string") {
+      throw new Error("Asset upload returned an invalid path");
+    }
     this._notify();
     return path;
   }
 
   async listTree(): Promise<TreeNode[]> {
     if (!this._connected) return [];
-    const res = await fetch("/api/assets/tree");
-    if (!res.ok) return [];
-    return res.json();
+    try {
+      const res = await fetch("/api/assets/tree");
+      if (!res.ok) return [];
+      return await readJsonResponse<TreeNode[]>(res, "Asset tree");
+    } catch {
+      return [];
+    }
   }
 
   // useSyncExternalStore integration
@@ -109,6 +142,14 @@ export class ProjectFolder {
   getSnapshot = (): number => {
     return this._version;
   };
+
+  private setConnected(next: boolean): void {
+    if (this._connected === next) {
+      return;
+    }
+    this._connected = next;
+    this._notify();
+  }
 
   private _notify(): void {
     this._version++;
