@@ -58,6 +58,51 @@ async function openModelRenderer(page: Page) {
   await expect(glbDropzone).toBeVisible();
 }
 
+test("resizes the assets panel", async ({ page }) => {
+  await waitForEditor(page);
+
+  const panel = page.getByTestId("asset-browser");
+  const handle = page.getByTestId("asset-browser-resize-handle");
+  await expect(panel).toBeVisible();
+  await expect(handle).toBeVisible();
+
+  const initialHeight = await panel.evaluate((el) =>
+    Math.round(el.getBoundingClientRect().height)
+  );
+  const handleBox = await handle.boundingBox();
+  if (!handleBox) {
+    throw new Error("Assets resize handle was not measurable");
+  }
+
+  const x = handleBox.x + handleBox.width / 2;
+  const y = handleBox.y + handleBox.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 90);
+  await page.mouse.up();
+
+  await expect
+    .poll(async () =>
+      panel.evaluate((el) => Math.round(el.getBoundingClientRect().height))
+    )
+    .toBeGreaterThan(initialHeight + 40);
+
+  await handle.focus();
+  await handle.press("Home");
+  await expect
+    .poll(async () =>
+      panel.evaluate((el) => Math.round(el.getBoundingClientRect().height))
+    )
+    .toBeLessThanOrEqual(130);
+
+  await handle.press("End");
+  await expect
+    .poll(async () =>
+      panel.evaluate((el) => Math.round(el.getBoundingClientRect().height))
+    )
+    .toBeGreaterThan(200);
+});
+
 test("imports assets through the editor catalog and authors stable asset refs", async ({
   page,
   request,

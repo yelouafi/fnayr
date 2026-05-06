@@ -42,6 +42,56 @@ import { SchemaField } from "./fields/SchemaField";
 
 type Registry = typeof renderingRegistry;
 
+const ASSET_BROWSER_HEIGHT_STORAGE_KEY = "editor-asset-browser-height";
+const ASSET_BROWSER_MIN_HEIGHT = 120;
+const ASSET_BROWSER_DEFAULT_HEIGHT = 220;
+const ASSET_BROWSER_STORED_MAX_HEIGHT = 720;
+const ASSET_BROWSER_MAX_RATIO = 0.68;
+const ASSET_BROWSER_RESIZE_STEP = 16;
+const ASSET_BROWSER_RESIZE_LARGE_STEP = 48;
+
+type AssetBrowserResizeDrag = {
+  pointerId: number;
+  startY: number;
+  startHeight: number;
+};
+
+type ResizeBodyStyles = {
+  cursor: string;
+  userSelect: string;
+};
+
+function getInitialAssetBrowserHeight(): number {
+  if (typeof window === "undefined") {
+    return ASSET_BROWSER_DEFAULT_HEIGHT;
+  }
+  const stored = window.localStorage.getItem(ASSET_BROWSER_HEIGHT_STORAGE_KEY);
+  const parsed = stored ? Number(stored) : NaN;
+  return Number.isFinite(parsed)
+    ? Math.min(
+        Math.max(Math.round(parsed), ASSET_BROWSER_MIN_HEIGHT),
+        ASSET_BROWSER_STORED_MAX_HEIGHT
+      )
+    : ASSET_BROWSER_DEFAULT_HEIGHT;
+}
+
+function getAssetBrowserMaxHeight(containerHeight: number): number {
+  return Math.max(
+    ASSET_BROWSER_MIN_HEIGHT,
+    Math.floor(containerHeight * ASSET_BROWSER_MAX_RATIO)
+  );
+}
+
+function clampAssetBrowserHeight(
+  height: number,
+  containerHeight: number
+): number {
+  return Math.min(
+    Math.max(Math.round(height), ASSET_BROWSER_MIN_HEIGHT),
+    getAssetBrowserMaxHeight(containerHeight)
+  );
+}
+
 /** Recursively search a value for any `uri` property matching one of the paths. */
 function deepHasAnyUri(value: unknown, uris: Set<string>): boolean {
   if (value == null || typeof value !== "object") return false;
@@ -326,9 +376,9 @@ function MaterialAssetEditor({
   return (
     <div
       data-testid="material-asset-editor"
-      className="border-t border-subtle bg-panel-alt"
+      className="border-t border-subtle bg-panel-alt shrink-0 max-h-[70%] min-h-[72px] flex flex-col"
     >
-      <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+      <div className="flex items-center gap-2 border-b border-subtle px-3 py-2 shrink-0">
         <Palette size={13} strokeWidth={1.75} className="text-muted shrink-0" />
         <span className="min-w-0 flex-1 truncate text-secondary text-label font-medium">
           {path.split("/").pop() ?? path}
@@ -353,7 +403,7 @@ function MaterialAssetEditor({
         </button>
       </div>
       {issues.length > 0 && (
-        <div className="border-b border-subtle px-3 py-2 text-label text-amber-300">
+        <div className="border-b border-subtle px-3 py-2 text-label text-amber-300 shrink-0">
           {issues.slice(0, 2).map((issue) => (
             <div key={issue} className="truncate" title={issue}>
               {issue}
@@ -363,7 +413,7 @@ function MaterialAssetEditor({
       )}
       <div
         data-testid="material-asset-fields"
-        className="max-h-[260px] overflow-y-auto px-3 py-2"
+        className="min-h-0 overflow-y-auto px-3 py-2"
       >
         <SchemaField
           value={value.material}
@@ -394,15 +444,85 @@ export function AssetBrowser() {
   const [materialDirty, setMaterialDirty] = useState(false);
   const [materialSaving, setMaterialSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const [assetBrowserHeight, setAssetBrowserHeight] = useState(
+    getInitialAssetBrowserHeight
+  );
+  const [assetBrowserMaxHeight, setAssetBrowserMaxHeight] = useState(
+    ASSET_BROWSER_DEFAULT_HEIGHT
+  );
+  const assetBrowserHeightRef = useRef(assetBrowserHeight);
+  const resizeDragRef = useRef<AssetBrowserResizeDrag | null>(null);
+  const resizeBodyStylesRef = useRef<ResizeBodyStyles | null>(null);
+  const [resizing, setResizing] = useState(false);
 
   const refresh = useCallback(() => {
     projectFolder.listTree().then(setTree);
   }, [projectFolder]);
 
+  const getPanelContainerHeight = () =>
+    panelRef.current?.parentElement?.clientHeight ??
+    (typeof window === "undefined"
+      ? ASSET_BROWSER_DEFAULT_HEIGHT / ASSET_BROWSER_MAX_RATIO
+      : window.innerHeight);
+
+  const updateAssetBrowserHeight = (height: number) => {
+    const next = clampAssetBrowserHeight(height, getPanelContainerHeight());
+    assetBrowserHeightRef.current = next;
+    setAssetBrowserHeight(next);
+    return next;
+  };
+
+  const saveAssetBrowserHeight = () => {
+    window.localStorage.setItem(
+      ASSET_BROWSER_HEIGHT_STORAGE_KEY,
+      String(assetBrowserHeightRef.current)
+    );
+  };
+
+  const restoreResizeBodyStyles = () => {
+    const previous = resizeBodyStylesRef.current;
+    if (!previous) {
+      return;
+    }
+    document.body.style.cursor = previous.cursor;
+    document.body.style.userSelect = previous.userSelect;
+    resizeBodyStylesRef.current = null;
+  };
+
   useEffect(() => {
     if (projectFolder.isOpen) refresh();
     else setTree([]);
   }, [projectFolder, projectFolder.isOpen, refresh]);
+
+  useEffect(() => {
+    const syncBounds = () => {
+      const containerHeight = getPanelContainerHeight();
+      setAssetBrowserMaxHeight(getAssetBrowserMaxHeight(containerHeight));
+      setAssetBrowserHeight((height) => {
+        const next = clampAssetBrowserHeight(height, containerHeight);
+        assetBrowserHeightRef.current = next;
+        return next;
+      });
+    };
+
+    syncBounds();
+
+    const parent = panelRef.current?.parentElement;
+    if (!parent || typeof ResizeObserver === "undefined") {
+      return;
+    }
+
+    const resizeObserver = new ResizeObserver(syncBounds);
+    resizeObserver.observe(parent);
+    return () => resizeObserver.disconnect();
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      restoreResizeBodyStyles();
+    };
+  }, []);
 
   async function importFiles(files: FileList | File[]) {
     let manifestChanged = false;
@@ -600,9 +720,117 @@ export function AssetBrowser() {
     e.target.value = "";
   };
 
+  const handleResizePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) {
+      return;
+    }
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeDragRef.current = {
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      startHeight: assetBrowserHeightRef.current,
+    };
+    resizeBodyStylesRef.current = {
+      cursor: document.body.style.cursor,
+      userSelect: document.body.style.userSelect,
+    };
+    document.body.style.cursor = "row-resize";
+    document.body.style.userSelect = "none";
+    setResizing(true);
+  };
+
+  const handleResizePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) {
+      return;
+    }
+    e.preventDefault();
+    updateAssetBrowserHeight(drag.startHeight + drag.startY - e.clientY);
+  };
+
+  const finishResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = resizeDragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) {
+      return;
+    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+    resizeDragRef.current = null;
+    restoreResizeBodyStyles();
+    saveAssetBrowserHeight();
+    setResizing(false);
+  };
+
+  const handleResizeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey
+      ? ASSET_BROWSER_RESIZE_LARGE_STEP
+      : ASSET_BROWSER_RESIZE_STEP;
+    let nextHeight: number | null = null;
+
+    if (e.key === "ArrowUp") {
+      nextHeight = assetBrowserHeightRef.current + step;
+    } else if (e.key === "ArrowDown") {
+      nextHeight = assetBrowserHeightRef.current - step;
+    } else if (e.key === "PageUp") {
+      nextHeight =
+        assetBrowserHeightRef.current + ASSET_BROWSER_RESIZE_LARGE_STEP;
+    } else if (e.key === "PageDown") {
+      nextHeight =
+        assetBrowserHeightRef.current - ASSET_BROWSER_RESIZE_LARGE_STEP;
+    } else if (e.key === "Home") {
+      nextHeight = ASSET_BROWSER_MIN_HEIGHT;
+    } else if (e.key === "End") {
+      nextHeight = assetBrowserMaxHeight;
+    }
+
+    if (nextHeight == null) {
+      return;
+    }
+
+    e.preventDefault();
+    updateAssetBrowserHeight(nextHeight);
+    saveAssetBrowserHeight();
+  };
+
+  const resizeHandle = (
+    <div
+      data-testid="asset-browser-resize-handle"
+      role="separator"
+      aria-label="Resize assets panel"
+      aria-orientation="horizontal"
+      aria-valuemin={ASSET_BROWSER_MIN_HEIGHT}
+      aria-valuemax={assetBrowserMaxHeight}
+      aria-valuenow={assetBrowserHeight}
+      tabIndex={0}
+      title="Resize assets panel"
+      onPointerDown={handleResizePointerDown}
+      onPointerMove={handleResizePointerMove}
+      onPointerUp={finishResize}
+      onPointerCancel={finishResize}
+      onKeyDown={handleResizeKeyDown}
+      className={`group relative h-1.5 shrink-0 cursor-row-resize touch-none ${
+        resizing ? "bg-accent/15" : "hover:bg-accent/10"
+      }`}
+    >
+      <div
+        className={`absolute left-1/2 top-1/2 h-px w-12 -translate-x-1/2 -translate-y-1/2 rounded-full ${
+          resizing ? "bg-accent" : "bg-border group-hover:bg-accent/70"
+        }`}
+      />
+    </div>
+  );
+
   if (!projectFolder.isOpen) {
     return (
-      <div className="border-t border-subtle min-h-[120px]">
+      <div
+        ref={panelRef}
+        data-testid="asset-browser"
+        className="border-t border-subtle min-h-[120px] shrink-0 flex flex-col overflow-hidden"
+        style={{ height: assetBrowserHeight }}
+      >
+        {resizeHandle}
         <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle">
           Assets
         </div>
@@ -619,11 +847,17 @@ export function AssetBrowser() {
 
   return (
     <div
-      className={`border-t border-subtle min-h-[120px] ${dragOver ? "ring-1 ring-inset ring-accent/50" : ""}`}
+      ref={panelRef}
+      data-testid="asset-browser"
+      className={`border-t border-subtle min-h-[120px] shrink-0 flex flex-col overflow-hidden ${
+        dragOver ? "ring-1 ring-inset ring-accent/50" : ""
+      }`}
+      style={collapsed ? undefined : { height: assetBrowserHeight }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      {resizeHandle}
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center justify-between">
         <button
           onClick={() => setCollapsed(!collapsed)}
@@ -675,7 +909,7 @@ export function AssetBrowser() {
         </div>
       )}
       {!collapsed && (
-        <div className="max-h-[200px] overflow-y-auto">
+        <div data-testid="asset-browser-tree" className="min-h-0 flex-1 overflow-y-auto">
           {tree.length === 0 ? (
             <div className="px-3 py-4 text-muted text-label text-center">
               Drop files here or click + to add assets
