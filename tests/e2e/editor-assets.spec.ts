@@ -309,17 +309,25 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
     .toContainText("asset:models-robot");
   await expect(page.getByTestId("asset-copy-stable-uri")).toBeVisible();
-  await expect(page.getByTestId("asset-gltf-subassets")).toBeVisible();
-  await expect(page.getByTestId("asset-gltf-group-node")).toContainText(
-    "RobotRoot"
-  );
-  await expect(page.getByTestId("asset-gltf-group-mesh")).toContainText(
-    "RobotMesh"
-  );
-  await expect(page.getByTestId("asset-gltf-group-material")).toContainText(
-    "RobotPaint"
-  );
-  await page.getByTestId("asset-contents-toggle-models-robot-glb").click();
+  await expect(page.getByTestId("asset-gltf-subassets")).toHaveCount(0);
+  await expect(
+    page.getByTestId("asset-container-count-models-robot-glb")
+  ).toHaveText("5");
+
+  await page.getByTestId("asset-folder-models-robot-glb-contents").click();
+  await expect(page.getByTestId("asset-entry-models-robot-glb")).toHaveCount(0);
+  await expect(
+    page.getByTestId("asset-subasset-models-robot-glb-node-RobotRoot")
+  ).toContainText("RobotRoot");
+  await expect(
+    page.getByTestId("asset-subasset-models-robot-glb-mesh-RobotMesh")
+  ).toContainText("RobotMesh");
+  await expect(
+    page.getByTestId("asset-subasset-models-robot-glb-material-RobotPaint")
+  ).toContainText("RobotPaint");
+  await expect(
+    page.getByTestId("asset-subasset-models-robot-glb-animation-Idle")
+  ).toContainText("Idle");
 
   const nodeSubAsset = page.getByTestId(
     "asset-subasset-models-robot-glb-node-RobotRoot"
@@ -436,6 +444,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
 
   const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
   await glbDropzone.scrollIntoViewIfNeeded();
+  await page.getByTestId("asset-folder-models-robot-glb-contents").click();
   await meshSubAsset.scrollIntoViewIfNeeded();
   await meshSubAsset.dragTo(glbDropzone);
 

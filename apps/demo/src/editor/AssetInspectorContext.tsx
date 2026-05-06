@@ -20,6 +20,7 @@ import {
   useProjectFolder,
 } from "./useEditor";
 import type { AssetType } from "./assetTypeDetection";
+import type { GltfSubAssetKind } from "./gltfManifestIndex";
 
 export type SelectedAsset =
   | {
@@ -37,6 +38,17 @@ export type SelectedAsset =
       name: string;
       fileCount: number;
       itemCount: number;
+    }
+  | {
+      kind: "subasset";
+      path: string;
+      name: string;
+      parentPath: string;
+      parentName: string;
+      stableUri: string;
+      subId: string;
+      subKind: GltfSubAssetKind;
+      detail: string;
     };
 
 type AssetInspectorContextValue = {
@@ -51,6 +63,16 @@ type AssetInspectorContextValue = {
     name: string;
     fileCount: number;
     itemCount: number;
+  }) => void;
+  inspectSubAsset: (asset: {
+    path: string;
+    name: string;
+    parentPath: string;
+    parentName: string;
+    stableUri: string;
+    subId: string;
+    subKind: GltfSubAssetKind;
+    detail: string;
   }) => void;
   openMaterialAsset: (path: string) => Promise<void>;
   updateMaterialDraft: (value: MaterialAsset) => void;
@@ -95,6 +117,27 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
     }) => {
       materialLoadTokenRef.current++;
       setSelectedAsset({ kind: "folder", ...asset });
+      setMaterialDraft(null);
+      setMaterialIssues([]);
+      setMaterialDirty(false);
+      setMaterialSaving(false);
+    },
+    []
+  );
+
+  const inspectSubAsset = useCallback(
+    (asset: {
+      path: string;
+      name: string;
+      parentPath: string;
+      parentName: string;
+      stableUri: string;
+      subId: string;
+      subKind: GltfSubAssetKind;
+      detail: string;
+    }) => {
+      materialLoadTokenRef.current++;
+      setSelectedAsset({ kind: "subasset", ...asset });
       setMaterialDraft(null);
       setMaterialIssues([]);
       setMaterialDirty(false);
@@ -224,7 +267,10 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
 
   const closeAssetInspectorForPath = useCallback(
     (path: string) => {
-      if (selectedAsset?.path === path) {
+      if (
+        selectedAsset?.path === path ||
+        (selectedAsset?.kind === "subasset" && selectedAsset.parentPath === path)
+      ) {
         closeAssetInspector();
       }
     },
@@ -246,6 +292,7 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       materialSaving,
       inspectFileAsset,
       inspectFolderAsset,
+      inspectSubAsset,
       openMaterialAsset,
       updateMaterialDraft,
       saveMaterialAsset,
@@ -261,6 +308,7 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       materialSaving,
       inspectFileAsset,
       inspectFolderAsset,
+      inspectSubAsset,
       openMaterialAsset,
       saveMaterialAsset,
       selectedAsset,

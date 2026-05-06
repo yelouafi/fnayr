@@ -22,7 +22,6 @@ import {
   useThumbnailCache,
 } from "./useEditor";
 import { SchemaField } from "./fields/SchemaField";
-import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
 
 type TexturePreviewState =
   | { status: "idle"; src: null; width: null; height: null }
@@ -37,24 +36,8 @@ const initialTexturePreview: TexturePreviewState = {
   height: null,
 };
 
-const gltfGroupOrder: GltfSubAssetKind[] = [
-  "scene",
-  "node",
-  "mesh",
-  "material",
-  "animation",
-  "camera",
-  "skin",
-  "texture",
-  "image",
-];
-
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function assetIcon(type: string | null, size = 18) {
@@ -88,63 +71,6 @@ function assetTypeLabel(type: string | null): string {
       return type;
     default:
       return "file";
-  }
-}
-
-function getGltfSubAssets(value: unknown): GltfSubAsset[] {
-  const gltf = isRecord(value) ? value : undefined;
-  const subAssets = Array.isArray(gltf?.subAssets) ? gltf.subAssets : [];
-  return subAssets.filter((subAsset): subAsset is GltfSubAsset => {
-    return (
-      isRecord(subAsset) &&
-      typeof subAsset.id === "string" &&
-      typeof subAsset.kind === "string" &&
-      typeof subAsset.label === "string"
-    );
-  });
-}
-
-function groupGltfSubAssets(subAssets: GltfSubAsset[]) {
-  const groups = new Map<GltfSubAssetKind, GltfSubAsset[]>();
-  for (const subAsset of subAssets) {
-    const group = groups.get(subAsset.kind) ?? [];
-    group.push(subAsset);
-    groups.set(subAsset.kind, group);
-  }
-
-  return gltfGroupOrder
-    .map((kind) => ({ kind, items: groups.get(kind) ?? [] }))
-    .filter((group) => group.items.length > 0);
-}
-
-function gltfSubAssetDetail(subAsset: GltfSubAsset): string {
-  switch (subAsset.kind) {
-    case "scene":
-      return subAsset.nodes ? `${subAsset.nodes.length} nodes` : "scene";
-    case "node":
-      return subAsset.mesh !== undefined ? `mesh ${subAsset.mesh}` : "node";
-    case "mesh":
-      return subAsset.primitiveCount !== undefined
-        ? `${subAsset.primitiveCount} primitives`
-        : "mesh";
-    case "material":
-      return "material";
-    case "animation":
-      return subAsset.channelCount !== undefined
-        ? `${subAsset.channelCount} channels`
-        : "animation";
-    case "camera":
-      return subAsset.cameraType ?? "camera";
-    case "skin":
-      return subAsset.jointCount !== undefined
-        ? `${subAsset.jointCount} joints`
-        : "skin";
-    case "texture":
-      return subAsset.source !== undefined
-        ? `image ${subAsset.source}`
-        : "texture";
-    case "image":
-      return subAsset.mimeType ?? subAsset.uri ?? "image";
   }
 }
 
@@ -285,59 +211,6 @@ function TexturePreview({
   );
 }
 
-function GltfSubAssetSummary({ subAssets }: { subAssets: GltfSubAsset[] }) {
-  const groups = groupGltfSubAssets(subAssets);
-  if (groups.length === 0) {
-    return null;
-  }
-
-  return (
-    <div
-      data-testid="asset-gltf-subassets"
-      className="border-b border-subtle px-3 py-2"
-    >
-      <div className="text-muted text-label mb-2 font-medium">glb contents</div>
-      <div className="grid grid-cols-2 gap-2">
-        {groups.map((group) => (
-          <div
-            key={group.kind}
-            data-testid={`asset-gltf-group-${group.kind}`}
-            className="min-w-0 rounded border border-subtle bg-surface/40 px-2 py-1.5"
-          >
-            <div className="mb-1 flex items-center gap-2">
-              <span className="text-label text-secondary font-medium">
-                {group.kind}
-              </span>
-              <span className="ml-auto text-label text-muted">
-                {group.items.length}
-              </span>
-            </div>
-            <div className="flex flex-col gap-1">
-              {group.items.slice(0, 4).map((subAsset) => (
-                <div
-                  key={subAsset.id}
-                  className="min-w-0 text-label text-secondary"
-                  title={`${subAsset.label} - ${gltfSubAssetDetail(subAsset)}`}
-                >
-                  <div className="truncate">{subAsset.label}</div>
-                  <div className="truncate text-muted">
-                    {gltfSubAssetDetail(subAsset)}
-                  </div>
-                </div>
-              ))}
-              {group.items.length > 4 && (
-                <div className="text-label text-muted">
-                  +{group.items.length - 4} more
-                </div>
-              )}
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function AssetInspector() {
   const {
     selectedAsset,
@@ -434,10 +307,6 @@ export function AssetInspector() {
     projectFolder.isOpen
       ? thumbnailCache.getThumbnail(selectedAsset.path)
       : null;
-  const gltfSubAssets =
-    selectedAsset.kind === "file"
-      ? getGltfSubAssets(catalogEntry?.meta?.gltf)
-      : [];
 
   if (selectedAsset.kind !== "file" || selectedAsset.assetType !== "material") {
     return (
@@ -462,6 +331,8 @@ export function AssetInspector() {
                 <span className="flex h-12 w-12 items-center justify-center rounded bg-surface border border-subtle text-muted shrink-0">
                   {selectedAsset.kind === "folder" ? (
                     <FolderOpen size={20} strokeWidth={1.75} />
+                  ) : selectedAsset.kind === "subasset" ? (
+                    <Box size={20} strokeWidth={1.75} />
                   ) : (
                     assetIcon(selectedAsset.assetType, 20)
                   )}
@@ -474,6 +345,8 @@ export function AssetInspector() {
                 <div className="text-muted text-label">
                   {selectedAsset.kind === "folder"
                     ? "folder"
+                    : selectedAsset.kind === "subasset"
+                      ? selectedAsset.subKind
                     : assetTypeLabel(selectedAsset.assetType)}
                 </div>
               </div>
@@ -500,6 +373,29 @@ export function AssetInspector() {
             <>
               <InfoRow label="files" value={selectedAsset.fileCount} />
               <InfoRow label="items" value={selectedAsset.itemCount} />
+            </>
+          ) : selectedAsset.kind === "subasset" ? (
+            <>
+              <InfoRow label="parent" value={selectedAsset.parentPath} />
+              <InfoRow
+                label="stable uri"
+                value={
+                  <span className="font-mono text-label">
+                    {selectedAsset.stableUri}
+                  </span>
+                }
+                action={
+                  <CopyButton
+                    value={selectedAsset.stableUri}
+                    title="Copy stable URI"
+                    testId="asset-copy-stable-uri"
+                  />
+                }
+                testId="asset-stable-uri"
+              />
+              <InfoRow label="sub id" value={selectedAsset.subId} />
+              <InfoRow label="kind" value={selectedAsset.subKind} />
+              <InfoRow label="detail" value={selectedAsset.detail} />
             </>
           ) : (
             <>
@@ -531,7 +427,6 @@ export function AssetInspector() {
                   state={texturePreview}
                 />
               )}
-              <GltfSubAssetSummary subAssets={gltfSubAssets} />
             </>
           )}
         </div>

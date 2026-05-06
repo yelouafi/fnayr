@@ -31,7 +31,7 @@ import type { EcsWorld } from "../engine/ecs/world";
 import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType, type AssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
-import type { GltfSubAsset } from "./gltfManifestIndex";
+import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
 
 type Registry = typeof renderingRegistry;
@@ -40,9 +40,24 @@ type FolderOption = {
   path: string;
   name: string;
   depth: number;
-  children: TreeNode[];
+  children: FolderContentNode[];
   fileCount: number;
+  sourcePath?: string;
+  sourceName?: string;
+  virtualKind?: "glb";
 };
+
+type GltfSubAssetItem = {
+  kind: "gltf-subasset";
+  path: string;
+  name: string;
+  parentPath: string;
+  parentName: string;
+  stableUri: string;
+  subAsset: GltfSubAsset;
+};
+
+type FolderContentNode = TreeNode | GltfSubAssetItem;
 
 const ASSET_BROWSER_HEIGHT_STORAGE_KEY = "editor-asset-browser-height-v2";
 const ASSET_BROWSER_MIN_HEIGHT = 96;
@@ -62,6 +77,18 @@ type ResizeBodyStyles = {
   cursor: string;
   userSelect: string;
 };
+
+const gltfSubAssetKindOrder: GltfSubAssetKind[] = [
+  "scene",
+  "node",
+  "mesh",
+  "material",
+  "animation",
+  "camera",
+  "skin",
+  "texture",
+  "image",
+];
 
 function getInitialAssetBrowserHeight(): number {
   if (typeof window === "undefined") {
@@ -151,6 +178,10 @@ function isAssetType(value: unknown): value is AssetType {
   );
 }
 
+function isGltfSubAssetKind(value: unknown): value is GltfSubAssetKind {
+  return gltfSubAssetKindOrder.includes(value as GltfSubAssetKind);
+}
+
 function collectFilePaths(nodes: TreeNode[], paths = new Set<string>()): Set<string> {
   for (const node of nodes) {
     if (node.kind === "file") {
@@ -174,20 +205,84 @@ function countFiles(nodes: TreeNode[]): number {
   return count;
 }
 
-function flattenFolders(nodes: TreeNode[], depth = 0): FolderOption[] {
+function virtualGltfFolderPath(path: string): string {
+  return `${path}::contents`;
+}
+
+function getStableUriForFile(
+  assetManifestStore: AssetManifestStore,
+  path: string
+): string {
+  const entry = assetManifestStore.getEntryByUri(path);
+  return entry ? assetManifestStore.stableUriForEntry(entry) : path;
+}
+
+function createGltfSubAssetItems(
+  source: TreeNode & { kind: "file" },
+  assetManifestStore: AssetManifestStore
+): GltfSubAssetItem[] {
+  const stableUri = getStableUriForFile(assetManifestStore, source.path);
+  return getGltfSubAssets(assetManifestStore, source.path).map((subAsset) => ({
+    kind: "gltf-subasset",
+    path: `${source.path}#${subAsset.id}`,
+    name: subAsset.label,
+    parentPath: source.path,
+    parentName: source.name,
+    stableUri,
+    subAsset,
+  }));
+}
+
+function createVirtualGltfFolder(
+  source: TreeNode & { kind: "file" },
+  assetManifestStore: AssetManifestStore,
+  depth: number
+): FolderOption | null {
+  const children = createGltfSubAssetItems(source, assetManifestStore);
+  if (children.length === 0) {
+    return null;
+  }
+
+  return {
+    path: virtualGltfFolderPath(source.path),
+    name: source.name,
+    depth,
+    children,
+    fileCount: children.length,
+    sourcePath: source.path,
+    sourceName: source.name,
+    virtualKind: "glb",
+  };
+}
+
+function buildFolderOptions(
+  nodes: TreeNode[],
+  assetManifestStore: AssetManifestStore,
+  depth = 0
+): FolderOption[] {
   const folders: FolderOption[] = [];
   for (const node of nodes) {
-    if (node.kind !== "directory") {
-      continue;
+    if (node.kind === "directory") {
+      folders.push({
+        path: node.path,
+        name: node.name,
+        depth,
+        children: node.children,
+        fileCount: countFiles(node.children),
+      });
+      folders.push(
+        ...buildFolderOptions(node.children, assetManifestStore, depth + 1)
+      );
+    } else if (inferAssetType(node.name) === "glb") {
+      const virtualFolder = createVirtualGltfFolder(
+        node,
+        assetManifestStore,
+        depth
+      );
+      if (virtualFolder) {
+        folders.push(virtualFolder);
+      }
     }
-    folders.push({
-      path: node.path,
-      name: node.name,
-      depth,
-      children: node.children,
-      fileCount: countFiles(node.children),
-    });
-    folders.push(...flattenFolders(node.children, depth + 1));
   }
   return folders;
 }
@@ -209,7 +304,7 @@ function uniqueMaterialPath(name: string, tree: TreeNode[]): string {
   return path;
 }
 
-function getRenderableGltfSubAssets(
+function getGltfSubAssets(
   assetManifestStore: AssetManifestStore,
   path: string
 ): GltfSubAsset[] {
@@ -221,11 +316,46 @@ function getRenderableGltfSubAssets(
       return false;
     }
     return (
-      (subAsset.kind === "node" || subAsset.kind === "mesh") &&
+      isGltfSubAssetKind(subAsset.kind) &&
       typeof subAsset.id === "string" &&
       typeof subAsset.label === "string"
     );
   });
+}
+
+function canDragGltfSubAsset(subAsset: GltfSubAsset): boolean {
+  return subAsset.kind === "node" || subAsset.kind === "mesh";
+}
+
+function gltfSubAssetDetail(subAsset: GltfSubAsset): string {
+  switch (subAsset.kind) {
+    case "scene":
+      return subAsset.nodes ? `${subAsset.nodes.length} nodes` : "scene";
+    case "node":
+      return subAsset.mesh !== undefined ? `mesh ${subAsset.mesh}` : "node";
+    case "mesh":
+      return subAsset.primitiveCount !== undefined
+        ? `${subAsset.primitiveCount} primitives`
+        : "mesh";
+    case "material":
+      return "material";
+    case "animation":
+      return subAsset.channelCount !== undefined
+        ? `${subAsset.channelCount} channels`
+        : "animation";
+    case "camera":
+      return subAsset.cameraType ?? "camera";
+    case "skin":
+      return subAsset.jointCount !== undefined
+        ? `${subAsset.jointCount} joints`
+        : "skin";
+    case "texture":
+      return subAsset.source !== undefined
+        ? `image ${subAsset.source}`
+        : "texture";
+    case "image":
+      return subAsset.mimeType ?? subAsset.uri ?? "image";
+  }
 }
 
 function iconForFile(name: string, size = 14) {
@@ -266,8 +396,7 @@ function FileEntry({
 }: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
   const catalogEntry = assetManifestStore.getEntryByUri(node.path);
-  const subAssets = getRenderableGltfSubAssets(assetManifestStore, node.path);
-  const [contentsOpen, setContentsOpen] = useState(false);
+  const subAssets = getGltfSubAssets(assetManifestStore, node.path);
   const inferredAssetType = inferAssetType(node.name);
   const assetType = isAssetType(catalogEntry?.type)
     ? catalogEntry.type
@@ -275,6 +404,7 @@ function FileEntry({
   const stableUri = catalogEntry
     ? assetManifestStore.stableUriForEntry(catalogEntry)
     : node.path;
+  const isGltfContainer = assetType === "glb" && subAssets.length > 0;
 
   const setFileDragPayload = (e: React.DragEvent, subAsset?: GltfSubAsset) => {
     const inferredType = inferAssetType(node.name);
@@ -303,23 +433,6 @@ function FileEntry({
             : "border-transparent"
         }`}
       >
-        {subAssets.length > 0 && (
-          <button
-            data-testid={`asset-contents-toggle-${testIdPart(node.path)}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              setContentsOpen(!contentsOpen);
-            }}
-            className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
-            title={contentsOpen ? "Collapse contents" : "Expand contents"}
-          >
-            {contentsOpen ? (
-              <ChevronDown size={11} strokeWidth={2} />
-            ) : (
-              <ChevronRight size={11} strokeWidth={2} />
-            )}
-          </button>
-        )}
         {thumb ? (
           <img
             src={thumb}
@@ -334,6 +447,15 @@ function FileEntry({
         <span className="w-full truncate text-center" title={node.name}>
           {node.name}
         </span>
+        {isGltfContainer && (
+          <span
+            data-testid={`asset-container-count-${testIdPart(node.path)}`}
+            className="absolute bottom-1 right-1 rounded bg-surface px-1 font-mono text-[10px] leading-4 text-muted/80"
+            title={`${subAssets.length} virtual assets`}
+          >
+            {subAssets.length}
+          </span>
+        )}
         <button
           onClick={(e) => {
             e.stopPropagation();
@@ -345,24 +467,80 @@ function FileEntry({
           <Trash2 size={10} strokeWidth={2} />
         </button>
       </div>
-      {contentsOpen && subAssets.length > 0 && (
-        <div className="mt-1 flex flex-col gap-1">
-          {subAssets.map((subAsset) => (
-            <div
-              key={subAsset.id}
-              data-testid={`asset-subasset-${testIdPart(node.path)}-${testIdPart(subAsset.id)}`}
-              draggable
-              onDragStart={(e) => setFileDragPayload(e, subAsset)}
-              className="flex items-center gap-1.5 rounded bg-surface/40 px-1.5 py-1 text-muted hover:text-primary hover:bg-surface/70 cursor-grab text-label"
-              title={`${subAsset.kind}: ${subAsset.id}`}
-            >
-              <Box size={11} strokeWidth={1.75} className="shrink-0" />
-              <span className="truncate flex-1">{subAsset.label}</span>
-              <span className="font-mono text-muted/60 shrink-0">{subAsset.id}</span>
-            </div>
-          ))}
-        </div>
-      )}
+    </div>
+  );
+}
+
+type GltfSubAssetEntryProps = {
+  item: GltfSubAssetItem;
+  onInspectSubAsset: (asset: {
+    path: string;
+    name: string;
+    parentPath: string;
+    parentName: string;
+    stableUri: string;
+    subId: string;
+    subKind: GltfSubAssetKind;
+    detail: string;
+  }) => void;
+  selected: boolean;
+};
+
+function GltfSubAssetEntry({
+  item,
+  onInspectSubAsset,
+  selected,
+}: GltfSubAssetEntryProps) {
+  const draggable = canDragGltfSubAsset(item.subAsset);
+  const detail = gltfSubAssetDetail(item.subAsset);
+
+  const setDragPayload = (e: React.DragEvent) => {
+    const data = JSON.stringify({
+      path: item.parentPath,
+      uri: item.stableUri,
+      type: "glb",
+      sub: item.subAsset.id,
+      label: item.subAsset.label,
+    });
+    e.dataTransfer.setData("application/x-fnayr-asset", data);
+    e.dataTransfer.effectAllowed = "copy";
+  };
+
+  return (
+    <div
+      data-testid={`asset-subasset-${testIdPart(item.parentPath)}-${testIdPart(item.subAsset.id)}`}
+      draggable={draggable}
+      onDragStart={draggable ? setDragPayload : undefined}
+      onClick={() =>
+        onInspectSubAsset({
+          path: item.path,
+          name: item.name,
+          parentPath: item.parentPath,
+          parentName: item.parentName,
+          stableUri: item.stableUri,
+          subId: item.subAsset.id,
+          subKind: item.subAsset.kind,
+          detail,
+        })
+      }
+      className={`group relative flex h-[74px] w-[132px] shrink-0 flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-label text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle ${
+        draggable ? "cursor-grab" : "cursor-pointer"
+      } ${
+        selected
+          ? "border-accent/50 bg-accent-dim text-primary"
+          : "border-transparent"
+      }`}
+      title={`${item.subAsset.kind}: ${item.subAsset.id}`}
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded bg-surface border border-subtle text-muted">
+        <Box size={18} strokeWidth={1.75} />
+      </span>
+      <span className="w-full truncate text-center" title={item.name}>
+        {item.name}
+      </span>
+      <span className="absolute bottom-1 right-1 rounded bg-surface px-1 text-[10px] leading-4 text-muted/80">
+        {item.subAsset.kind}
+      </span>
     </div>
   );
 }
@@ -383,9 +561,17 @@ function FolderButton({ option, selected, onSelect }: FolderButtonProps) {
         selected ? "bg-selected text-primary" : "text-secondary"
       }`}
       style={{ paddingLeft: `${8 + option.depth * 12}px` }}
-      title={option.path || option.name}
+      title={(option.sourcePath ?? option.path) || option.name}
     >
-      <FolderOpen size={12} strokeWidth={1.75} className="text-muted shrink-0" />
+      {option.virtualKind === "glb" ? (
+        <Box size={12} strokeWidth={1.75} className="text-muted shrink-0" />
+      ) : (
+        <FolderOpen
+          size={12}
+          strokeWidth={1.75}
+          className="text-muted shrink-0"
+        />
+      )}
       <span className="min-w-0 flex-1 truncate font-medium">{option.name}</span>
       <span className="font-mono text-label text-muted/60 shrink-0">
         {option.fileCount}
@@ -421,13 +607,24 @@ function FolderCard({ node, onSelect, selected }: FolderCardProps) {
 }
 
 type FolderContentsProps = {
-  nodes: TreeNode[];
+  nodes: FolderContentNode[];
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
+  onInspectSubAsset: (asset: {
+    path: string;
+    name: string;
+    parentPath: string;
+    parentName: string;
+    stableUri: string;
+    subId: string;
+    subKind: GltfSubAssetKind;
+    detail: string;
+  }) => void;
   onSelectFolder: (path: string) => void;
   selectedAssetPath?: string | null;
+  selectedSubAssetPath?: string | null;
   selectedFolderPath?: string | null;
 };
 
@@ -437,8 +634,10 @@ function FolderContents({
   assetManifestStore,
   onDelete,
   onInspectFile,
+  onInspectSubAsset,
   onSelectFolder,
   selectedAssetPath,
+  selectedSubAssetPath,
   selectedFolderPath,
 }: FolderContentsProps) {
   if (nodes.length === 0) {
@@ -461,6 +660,13 @@ function FolderContents({
             node={node}
             onSelect={onSelectFolder}
             selected={node.path === selectedFolderPath}
+          />
+        ) : node.kind === "gltf-subasset" ? (
+          <GltfSubAssetEntry
+            key={node.path}
+            item={node}
+            onInspectSubAsset={onInspectSubAsset}
+            selected={node.path === selectedSubAssetPath}
           />
         ) : (
           <FileEntry
@@ -487,6 +693,7 @@ export function AssetBrowser() {
     selectedAsset,
     inspectFileAsset,
     inspectFolderAsset,
+    inspectSubAsset,
     openMaterialAsset,
     closeAssetInspectorForPath,
   } = useAssetInspector();
@@ -506,6 +713,7 @@ export function AssetBrowser() {
   const resizeDragRef = useRef<AssetBrowserResizeDrag | null>(null);
   const resizeBodyStylesRef = useRef<ResizeBodyStyles | null>(null);
   const [resizing, setResizing] = useState(false);
+  const assetManifestVersion = assetManifestStore.getSnapshot();
 
   const refresh = useCallback(async () => {
     const nextTree = await projectFolder.listTree();
@@ -522,9 +730,9 @@ export function AssetBrowser() {
         children: tree,
         fileCount: countFiles(tree),
       },
-      ...flattenFolders(tree, 1),
+      ...buildFolderOptions(tree, assetManifestStore, 1),
     ],
-    [projectFolder.assetRootName, tree]
+    [assetManifestStore, assetManifestVersion, projectFolder.assetRootName, tree]
   );
 
   const selectedFolder =
@@ -532,8 +740,13 @@ export function AssetBrowser() {
     folderOptions[0]!;
   const selectedAssetPath =
     selectedAsset?.kind === "file" ? selectedAsset.path : null;
+  const selectedSubAssetPath =
+    selectedAsset?.kind === "subasset" ? selectedAsset.path : null;
   const inspectedFolderPath =
     selectedAsset?.kind === "folder" ? selectedAsset.path : null;
+  const selectedFolderDisplayPath =
+    (selectedFolder.sourcePath ?? selectedFolder.path) ||
+    `${projectFolder.assetRootName}/`;
 
   const handleSelectFolder = (path: string) => {
     setSelectedFolderPath(path);
@@ -542,7 +755,7 @@ export function AssetBrowser() {
       return;
     }
     inspectFolderAsset({
-      path: option.path,
+      path: option.sourcePath ?? option.path,
       name: option.name,
       fileCount: option.fileCount,
       itemCount: option.children.length,
@@ -911,9 +1124,9 @@ export function AssetBrowser() {
           <span>Assets</span>
           <span
             className="font-normal normal-case tracking-normal text-muted/50 ml-1"
-            title={selectedFolder.path || `${projectFolder.assetRootName}/`}
+            title={selectedFolderDisplayPath}
           >
-            {selectedFolder.path || `${projectFolder.assetRootName}/`}
+            {selectedFolderDisplayPath}
           </span>
         </button>
         <div className="flex items-center gap-0.5">
@@ -982,8 +1195,10 @@ export function AssetBrowser() {
               assetManifestStore={assetManifestStore}
               onDelete={handleDelete}
               onInspectFile={inspectFileAsset}
+              onInspectSubAsset={inspectSubAsset}
               onSelectFolder={handleSelectFolder}
               selectedAssetPath={selectedAssetPath}
+              selectedSubAssetPath={selectedSubAssetPath}
               selectedFolderPath={inspectedFolderPath}
             />
           </div>
