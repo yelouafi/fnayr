@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ChevronRight,
   ChevronDown,
@@ -24,7 +24,7 @@ import {
   useProjectFolder,
   useThumbnailCache,
 } from "./useEditor";
-import type { TreeNode, FolderNode } from "./ProjectFolder";
+import type { TreeNode } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EcsWorld } from "../engine/ecs/world";
@@ -35,6 +35,14 @@ import type { GltfSubAsset } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
 
 type Registry = typeof renderingRegistry;
+
+type FolderOption = {
+  path: string;
+  name: string;
+  depth: number;
+  children: TreeNode[];
+  fileCount: number;
+};
 
 const ASSET_BROWSER_HEIGHT_STORAGE_KEY = "editor-asset-browser-height-v2";
 const ASSET_BROWSER_MIN_HEIGHT = 96;
@@ -144,6 +152,41 @@ function collectFilePaths(nodes: TreeNode[], paths = new Set<string>()): Set<str
   return paths;
 }
 
+function countFiles(nodes: TreeNode[]): number {
+  let count = 0;
+  for (const node of nodes) {
+    if (node.kind === "file") {
+      count++;
+    } else {
+      count += countFiles(node.children);
+    }
+  }
+  return count;
+}
+
+function flattenFolders(nodes: TreeNode[], depth = 0): FolderOption[] {
+  const folders: FolderOption[] = [];
+  for (const node of nodes) {
+    if (node.kind !== "directory") {
+      continue;
+    }
+    folders.push({
+      path: node.path,
+      name: node.name,
+      depth,
+      children: node.children,
+      fileCount: countFiles(node.children),
+    });
+    folders.push(...flattenFolders(node.children, depth + 1));
+  }
+  return folders;
+}
+
+function folderPathForFile(path: string): string {
+  const index = path.lastIndexOf("/");
+  return index === -1 ? "" : path.slice(0, index);
+}
+
 function uniqueMaterialPath(name: string, tree: TreeNode[]): string {
   const existing = collectFilePaths(tree);
   const base = slugifyMaterialName(name);
@@ -175,9 +218,9 @@ function getRenderableGltfSubAssets(
   });
 }
 
-function iconForFile(name: string) {
+function iconForFile(name: string, size = 14) {
   const type = inferAssetType(name);
-  const props = { size: 14, strokeWidth: 1.75 };
+  const props = { size, strokeWidth: 1.75 };
   switch (type) {
     case "texture":
       return <Image {...props} />;
@@ -234,7 +277,7 @@ function FileEntry({
   };
 
   return (
-    <div>
+    <div className="w-[132px] shrink-0">
       <div
         data-testid={`asset-entry-${testIdPart(node.path)}`}
         draggable
@@ -244,16 +287,16 @@ function FileEntry({
             onEditMaterial(node.path);
           }
         }}
-        className="group flex items-center gap-2 px-3 py-1 text-secondary hover:text-primary hover:bg-surface/60 cursor-grab text-body"
+        className="group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border border-transparent px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-grab text-label"
       >
-        {subAssets.length > 0 ? (
+        {subAssets.length > 0 && (
           <button
             data-testid={`asset-contents-toggle-${testIdPart(node.path)}`}
             onClick={(e) => {
               e.stopPropagation();
               setContentsOpen(!contentsOpen);
             }}
-            className="text-muted hover:text-primary cursor-pointer shrink-0"
+            className="absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
             title={contentsOpen ? "Collapse contents" : "Expand contents"}
           >
             {contentsOpen ? (
@@ -262,35 +305,41 @@ function FileEntry({
               <ChevronRight size={11} strokeWidth={2} />
             )}
           </button>
-        ) : (
-          <span className="w-[11px] shrink-0" />
         )}
         {thumb ? (
-          <img src={thumb} alt="" className="w-6 h-6 object-contain shrink-0 rounded bg-surface border border-subtle" />
+          <img
+            src={thumb}
+            alt=""
+            className="h-9 w-9 object-contain shrink-0 rounded bg-surface border border-subtle"
+          />
         ) : (
-          <span className="text-muted">{iconForFile(node.name)}</span>
+          <span className="flex h-9 w-9 items-center justify-center rounded bg-surface border border-subtle text-muted">
+            {iconForFile(node.name, 18)}
+          </span>
         )}
-        <span className="truncate flex-1">{node.name}</span>
+        <span className="w-full truncate text-center" title={node.name}>
+          {node.name}
+        </span>
         <button
           onClick={(e) => {
             e.stopPropagation();
             onDelete(node.path);
           }}
-          className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 shrink-0 cursor-pointer"
+          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
           title="Remove asset"
         >
           <Trash2 size={10} strokeWidth={2} />
         </button>
       </div>
       {contentsOpen && subAssets.length > 0 && (
-        <div className="pl-9">
+        <div className="mt-1 flex flex-col gap-1">
           {subAssets.map((subAsset) => (
             <div
               key={subAsset.id}
               data-testid={`asset-subasset-${testIdPart(node.path)}-${testIdPart(subAsset.id)}`}
               draggable
               onDragStart={(e) => setFileDragPayload(e, subAsset)}
-              className="flex items-center gap-2 px-3 py-1 text-muted hover:text-primary hover:bg-surface/50 cursor-grab text-label"
+              className="flex items-center gap-1.5 rounded bg-surface/40 px-1.5 py-1 text-muted hover:text-primary hover:bg-surface/70 cursor-grab text-label"
               title={`${subAsset.kind}: ${subAsset.id}`}
             >
               <Box size={11} strokeWidth={1.75} className="shrink-0" />
@@ -304,43 +353,97 @@ function FileEntry({
   );
 }
 
-type DirEntryProps = {
-  node: FolderNode;
+type FolderButtonProps = {
+  option: FolderOption;
+  selected: boolean;
+  onSelect: (path: string) => void;
+};
+
+function FolderButton({ option, selected, onSelect }: FolderButtonProps) {
+  const testId = option.path ? testIdPart(option.path) : "root";
+  return (
+    <button
+      data-testid={`asset-folder-${testId}`}
+      onClick={() => onSelect(option.path)}
+      className={`flex w-full items-center gap-1.5 px-2 py-1 text-left text-body hover:bg-surface/60 cursor-pointer ${
+        selected ? "bg-selected text-primary" : "text-secondary"
+      }`}
+      style={{ paddingLeft: `${8 + option.depth * 12}px` }}
+      title={option.path || option.name}
+    >
+      <FolderOpen size={12} strokeWidth={1.75} className="text-muted shrink-0" />
+      <span className="min-w-0 flex-1 truncate font-medium">{option.name}</span>
+      <span className="font-mono text-label text-muted/60 shrink-0">
+        {option.fileCount}
+      </span>
+    </button>
+  );
+}
+
+type FolderCardProps = {
+  node: TreeNode & { kind: "directory" };
+  onSelect: (path: string) => void;
+};
+
+function FolderCard({ node, onSelect }: FolderCardProps) {
+  return (
+    <button
+      data-testid={`asset-folder-card-${testIdPart(node.path)}`}
+      onClick={() => onSelect(node.path)}
+      className="flex h-[74px] w-[132px] shrink-0 flex-col items-center justify-center gap-1 rounded border border-transparent px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-pointer text-label"
+      title={node.path}
+    >
+      <span className="flex h-9 w-9 items-center justify-center rounded bg-surface border border-subtle text-muted">
+        <FolderOpen size={18} strokeWidth={1.75} />
+      </span>
+      <span className="w-full truncate text-center">{node.name}</span>
+    </button>
+  );
+}
+
+type FolderContentsProps = {
+  nodes: TreeNode[];
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
   onEditMaterial: (path: string) => void;
+  onSelectFolder: (path: string) => void;
 };
 
-function DirEntry({
-  node,
+function FolderContents({
+  nodes,
   thumbnailCache,
   assetManifestStore,
   onDelete,
   onEditMaterial,
-}: DirEntryProps) {
-  const [open, setOpen] = useState(false);
+  onSelectFolder,
+}: FolderContentsProps) {
+  if (nodes.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center px-3 text-center text-label text-muted">
+        Drop files here or click + to add assets
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <button
-        data-testid={`asset-folder-${testIdPart(node.path)}`}
-        onClick={() => setOpen(!open)}
-        className="flex items-center gap-1.5 px-3 py-1 w-full text-left text-secondary hover:text-primary hover:bg-surface/60 text-body cursor-pointer"
-      >
-        {open ? <ChevronDown size={12} strokeWidth={2} className="text-muted" /> : <ChevronRight size={12} strokeWidth={2} className="text-muted" />}
-        <span className="truncate font-medium">{node.name}</span>
-      </button>
-      {open && (
-        <div className="pl-3">
-          {node.children.map((child) =>
-            child.kind === "directory" ? (
-              <DirEntry key={child.path} node={child} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} onEditMaterial={onEditMaterial} />
-            ) : (
-              <FileEntry key={child.path} node={child as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={onDelete} onEditMaterial={onEditMaterial} />
-            ),
-          )}
-        </div>
+    <div
+      data-testid="asset-browser-grid"
+      className="flex min-h-full flex-wrap content-start items-start gap-2 p-2"
+    >
+      {nodes.map((node) =>
+        node.kind === "directory" ? (
+          <FolderCard key={node.path} node={node} onSelect={onSelectFolder} />
+        ) : (
+          <FileEntry
+            key={node.path}
+            node={node as TreeNode & { kind: "file" }}
+            thumbnailCache={thumbnailCache}
+            assetManifestStore={assetManifestStore}
+            onDelete={onDelete}
+            onEditMaterial={onEditMaterial}
+          />
+        )
       )}
     </div>
   );
@@ -355,6 +458,7 @@ export function AssetBrowser() {
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
+  const [selectedFolderPath, setSelectedFolderPath] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [assetBrowserHeight, setAssetBrowserHeight] = useState(
@@ -368,9 +472,29 @@ export function AssetBrowser() {
   const resizeBodyStylesRef = useRef<ResizeBodyStyles | null>(null);
   const [resizing, setResizing] = useState(false);
 
-  const refresh = useCallback(() => {
-    projectFolder.listTree().then(setTree);
+  const refresh = useCallback(async () => {
+    const nextTree = await projectFolder.listTree();
+    setTree(nextTree);
+    return nextTree;
   }, [projectFolder]);
+
+  const folderOptions = useMemo<FolderOption[]>(
+    () => [
+      {
+        path: "",
+        name: "Project",
+        depth: 0,
+        children: tree,
+        fileCount: countFiles(tree),
+      },
+      ...flattenFolders(tree, 1),
+    ],
+    [projectFolder.assetRootName, tree]
+  );
+
+  const selectedFolder =
+    folderOptions.find((option) => option.path === selectedFolderPath) ??
+    folderOptions[0]!;
 
   const getPanelContainerHeight = () =>
     panelRef.current?.parentElement?.clientHeight ??
@@ -403,9 +527,21 @@ export function AssetBrowser() {
   };
 
   useEffect(() => {
-    if (projectFolder.isOpen) refresh();
-    else setTree([]);
+    if (projectFolder.isOpen) void refresh();
+    else {
+      setTree([]);
+      setSelectedFolderPath("");
+    }
   }, [projectFolder, projectFolder.isOpen, refresh]);
+
+  useEffect(() => {
+    if (
+      selectedFolderPath &&
+      !folderOptions.some((option) => option.path === selectedFolderPath)
+    ) {
+      setSelectedFolderPath("");
+    }
+  }, [folderOptions, selectedFolderPath]);
 
   useEffect(() => {
     const syncBounds = () => {
@@ -438,9 +574,11 @@ export function AssetBrowser() {
 
   async function importFiles(files: FileList | File[]) {
     let manifestChanged = false;
+    let lastImportedPath: string | null = null;
     for (const file of files) {
       try {
         const relativePath = await projectFolder.importFile(file);
+        lastImportedPath = relativePath;
         const entry = await upsertImportedFileAsset(
           assetManifestStore,
           relativePath,
@@ -460,7 +598,10 @@ export function AssetBrowser() {
         console.warn("Failed to save asset manifest:", err);
       }
     }
-    refresh();
+    await refresh();
+    if (lastImportedPath) {
+      setSelectedFolderPath(folderPathForFile(lastImportedPath));
+    }
   }
 
   async function handleCreateMaterial() {
@@ -483,7 +624,8 @@ export function AssetBrowser() {
         label: name.trim() || undefined,
       });
       await assetManifestStore.save();
-      refresh();
+      await refresh();
+      setSelectedFolderPath(folderPathForFile(path));
       await openMaterialAsset(path);
     } catch (err) {
       console.warn("Failed to create material asset:", err);
@@ -528,7 +670,7 @@ export function AssetBrowser() {
         await assetManifestStore.save();
       }
       closeAssetInspectorForPath(path);
-      refresh();
+      await refresh();
     } catch (err) {
       console.warn("Failed to delete asset:", path, err);
     }
@@ -711,7 +853,12 @@ export function AssetBrowser() {
         >
           {collapsed ? <ChevronRight size={10} strokeWidth={2} /> : <ChevronDown size={10} strokeWidth={2} />}
           <span>Assets</span>
-          <span className="font-normal normal-case tracking-normal text-muted/50 ml-1">{projectFolder.assetRootName}/</span>
+          <span
+            className="font-normal normal-case tracking-normal text-muted/50 ml-1"
+            title={selectedFolder.path || `${projectFolder.assetRootName}/`}
+          >
+            {selectedFolder.path || `${projectFolder.assetRootName}/`}
+          </span>
         </button>
         <div className="flex items-center gap-0.5">
           <button
@@ -755,20 +902,33 @@ export function AssetBrowser() {
         </div>
       )}
       {!collapsed && (
-        <div data-testid="asset-browser-tree" className="min-h-0 flex-1 overflow-y-auto">
-          {tree.length === 0 ? (
-            <div className="px-3 py-4 text-muted text-label text-center">
-              Drop files here or click + to add assets
-            </div>
-          ) : (
-            tree.map((node) =>
-              node.kind === "directory" ? (
-                <DirEntry key={node.path} node={node} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} onEditMaterial={openMaterialAsset} />
-              ) : (
-                <FileEntry key={node.path} node={node as TreeNode & { kind: "file" }} thumbnailCache={thumbnailCache} assetManifestStore={assetManifestStore} onDelete={handleDelete} onEditMaterial={openMaterialAsset} />
-              ),
-            )
-          )}
+        <div data-testid="asset-browser-tree" className="min-h-0 flex-1 flex">
+          <div
+            data-testid="asset-browser-rail"
+            className="w-44 shrink-0 overflow-y-auto border-r border-subtle py-1"
+          >
+            {folderOptions.map((option) => (
+              <FolderButton
+                key={option.path || "root"}
+                option={option}
+                selected={option.path === selectedFolder.path}
+                onSelect={setSelectedFolderPath}
+              />
+            ))}
+          </div>
+          <div
+            data-testid="asset-browser-contents"
+            className="min-w-0 flex-1 overflow-y-auto"
+          >
+            <FolderContents
+              nodes={selectedFolder.children}
+              thumbnailCache={thumbnailCache}
+              assetManifestStore={assetManifestStore}
+              onDelete={handleDelete}
+              onEditMaterial={openMaterialAsset}
+              onSelectFolder={setSelectedFolderPath}
+            />
+          </div>
         </div>
       )}
       <input

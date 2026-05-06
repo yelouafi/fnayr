@@ -65,17 +65,25 @@ test("resizes the assets panel", async ({ page }) => {
   const handle = page.getByTestId("asset-browser-resize-handle");
   const rightSidebar = page.getByTestId("right-sidebar");
   const main = page.getByTestId("editor-main");
+  const rail = page.getByTestId("asset-browser-rail");
+  const contents = page.getByTestId("asset-browser-contents");
   await expect(panel).toBeVisible();
   await expect(handle).toBeVisible();
+  await expect(rail).toBeVisible();
+  await expect(contents).toBeVisible();
 
   const panelBox = await panel.boundingBox();
   const sidebarBox = await rightSidebar.boundingBox();
   const mainBox = await main.boundingBox();
-  if (!panelBox || !sidebarBox || !mainBox) {
+  const railBox = await rail.boundingBox();
+  const contentsBox = await contents.boundingBox();
+  if (!panelBox || !sidebarBox || !mainBox || !railBox || !contentsBox) {
     throw new Error("Editor dock layout was not measurable");
   }
   expect(panelBox.width).toBeGreaterThan(sidebarBox.width * 2);
   expect(panelBox.y).toBeGreaterThanOrEqual(mainBox.y + mainBox.height - 1);
+  expect(contentsBox.x).toBeGreaterThan(railBox.x + railBox.width - 1);
+  expect(contentsBox.width).toBeGreaterThan(railBox.width * 3);
 
   const initialHeight = await panel.evaluate((el) =>
     Math.round(el.getBoundingClientRect().height)
