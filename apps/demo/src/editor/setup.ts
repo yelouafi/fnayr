@@ -49,6 +49,29 @@ import { AssetManifestStore } from "./AssetManifestStore";
 
 type Registry = typeof renderingRegistry;
 
+function createEditorViewportCamera(): THREE.PerspectiveCamera {
+  const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
+  camera.position.set(3, 3, 5);
+  camera.lookAt(0, 0.5, 0);
+  camera.layers.enable(EDITOR_LAYER);
+  return camera;
+}
+
+function lookAtRotation(
+  position: [number, number, number],
+  target: [number, number, number]
+): [number, number, number, number] {
+  const camera = new THREE.PerspectiveCamera();
+  camera.position.fromArray(position);
+  camera.lookAt(...target);
+  return [
+    camera.quaternion.x,
+    camera.quaternion.y,
+    camera.quaternion.z,
+    camera.quaternion.w,
+  ];
+}
+
 export type EditorSession = {
   world: EcsWorld<Registry>;
   binding: ThreeBinding<Registry>;
@@ -59,7 +82,6 @@ export type EditorSession = {
   renderer: RenderSurfaceRenderer & { domElement: HTMLCanvasElement };
   camera: THREE.PerspectiveCamera;
   surface: RenderSurface<Registry>;
-  editorCameraEntity: number;
   projectFolder: ProjectFolder;
   resolver: AssetUriResolver;
   thumbnailCache: ThumbnailCache;
@@ -90,50 +112,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const renderer = surface.renderer as RenderSurfaceRenderer & {
     domElement: HTMLCanvasElement;
   };
-
-  world.beginFrame();
-  const editorCameraEntity = world.createEntity();
-  world.setComponent(editorCameraEntity, "Meta", { name: "Editor Camera" });
-  world.setComponent(editorCameraEntity, "Transform3D", {
-    position: [3, 3, 5],
-    rotation: [0, 0, 0, 1],
-    scale: [1, 1, 1],
-  });
-  world.setComponent(editorCameraEntity, "PerspectiveCamera", {
-    fov: 60,
-    near: 0.1,
-    far: 100,
-    zoom: 1,
-  });
-  world.setComponent(editorCameraEntity, "ActiveCamera");
-  cameraSync(world, 0, commands);
-  commands.flush();
-  world.endFrame();
-
-  const activeCamera = binding.getActiveCamera();
-  if (!(activeCamera instanceof THREE.PerspectiveCamera)) {
-    throw new Error("Editor camera was not created");
-  }
-  const camera = activeCamera;
-  camera.lookAt(0, 0.5, 0);
-  camera.layers.enable(EDITOR_LAYER);
-
-  function syncEditorCameraTransform(): void {
-    const transform = world.getMut(editorCameraEntity, "Transform3D");
-    if (!transform) {
-      return;
-    }
-    transform.position = camera.position.toArray() as [number, number, number];
-    transform.rotation = [
-      camera.quaternion.x,
-      camera.quaternion.y,
-      camera.quaternion.z,
-      camera.quaternion.w,
-    ];
-    transform.scale = camera.scale.toArray() as [number, number, number];
-  }
-
-  syncEditorCameraTransform();
+  const camera = createEditorViewportCamera();
 
   // Project folder + URI resolver + thumbnail cache
   const projectFolder = new ProjectFolder();
@@ -265,6 +244,22 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   // Bootstrap frame — spawn initial entities
   world.beginFrame();
 
+  const mainCameraPosition: [number, number, number] = [0, 1.6, 5];
+  const mainCamera = world.createEntity();
+  world.setComponent(mainCamera, "Meta", { name: "Main Camera" });
+  world.setComponent(mainCamera, "Transform3D", {
+    position: mainCameraPosition,
+    rotation: lookAtRotation(mainCameraPosition, [0, 1, 0]),
+    scale: [1, 1, 1],
+  });
+  world.setComponent(mainCamera, "PerspectiveCamera", {
+    fov: 60,
+    near: 0.1,
+    far: 100,
+    zoom: 1,
+  });
+  world.setComponent(mainCamera, "ActiveCamera");
+
   const box = world.createEntity();
   world.setComponent(box, "Meta", { name: "Box" });
   world.setComponent(box, "Transform3D", {
@@ -343,6 +338,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   transformSync(world, 0, commands);
   commands.flush();
   world.endFrame();
+  store.markClean();
 
   // RAF loop — no scheduler, just render sync + render
   let rafId = 0;
@@ -355,7 +351,6 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
 
     world.beginFrame();
     controls.update(dt);
-    syncEditorCameraTransform();
     renderSync(world, 0, commands);
     cameraSync(world, 0, commands);
     assetRequestSync(world as any, 0, commands as any);
@@ -386,10 +381,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   }
 
   // Expose for devtools inspection
-  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset };
+  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset };
 
   // Restore project folder from IndexedDB (fire and forget)
   void projectFolder.restore();
 
-  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, editorCameraEntity, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset, dispose };
+  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset, dispose };
 }

@@ -1,14 +1,16 @@
 import { useEffect, useRef } from "react";
 import { Save, SaveAll, FolderOpen, Focus, FolderRoot, FolderSync } from "lucide-react";
-import { useEditor, useSelectedEntity, useProjectFolder } from "./useEditor";
+import {
+  useEditor,
+  useProjectFolder,
+  useSceneDirty,
+  useSelectedEntity,
+} from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { worldToJson } from "../engine/ecs/bridge";
-import { parseWorld } from "../engine/world";
-import { renderingRegistry } from "../engine/rendering/components";
-import { migrateLoadedComponents } from "../engine/rendering/migration";
-import type { ComponentType, ComponentData } from "../engine/ecs/types";
-
-type Registry = typeof renderingRegistry;
+import {
+  replaceEditorScene,
+  serializeEditorScene,
+} from "./scenePersistence";
 
 function ToolbarButton({
   onClick,
@@ -49,6 +51,7 @@ export function Toolbar() {
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
+  const sceneDirty = useSceneDirty();
 
   const didAutoLoad = useRef(false);
   useEffect(() => {
@@ -69,8 +72,7 @@ export function Toolbar() {
   }
 
   function getSceneContents() {
-    const { json } = worldToJson(renderingRegistry, world, { hierarchy });
-    return json;
+    return serializeEditorScene(world, hierarchy);
   }
 
   async function handleSave() {
@@ -79,11 +81,15 @@ export function Toolbar() {
       try {
         const data = getSceneContents();
         const name = store.getSceneName() ?? "Scene";
-        await fetch(`/api/scenes/${sceneId}`, {
+        const res = await fetch(`/api/scenes/${sceneId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ name, data }),
         });
+        if (!res.ok) {
+          throw new Error("Failed to update scene");
+        }
+        store.markClean();
         return;
       } catch (err) {
         console.error("Failed to save scene:", err);
@@ -139,55 +145,26 @@ export function Toolbar() {
     // 1. Deselect entity (gizmo auto-detaches via selection subscription)
     store.selectEntity(null);
 
-    // 2. Destroy all existing entities
-    const allEntities: number[] = [];
-    world.forEachEntity((e) => allEntities.push(e));
-    for (const e of allEntities) {
-      if (world.isAlive(e)) {
-        world.destroyEntity(e);
-      }
+    const result = store.runWithoutDirty(() =>
+      replaceEditorScene(world, hierarchy, json)
+    );
+    if (result.issues.length > 0) {
+      console.warn("Loaded scene with validation issues:", result.issues);
     }
-
-    // 3. Parse the loaded JSON
-    const parsed = parseWorld(renderingRegistry, json, {
-      allowUnknownComponents: true,
-    });
-
-    // 4. Recreate entities with new IDs, mapping old to new
-    const idMap = new Map<number, number>();
-    for (const entityData of parsed.world.entities) {
-      const newEntity = world.createEntity();
-      idMap.set(entityData.id, newEntity);
-      const components = migrateLoadedComponents(
-        entityData.components,
-        entityData.unknownComponents
-      );
-      for (const [compName, compValue] of Object.entries(components)) {
-        if (compValue !== undefined) {
-          world.setComponent(
-            newEntity,
-            compName as ComponentType<Registry>,
-            compValue as ComponentData<Registry, ComponentType<Registry>>
-          );
-        }
-      }
-    }
-
-    // 5. Restore hierarchy with mapped IDs
-    for (const entityData of parsed.world.entities) {
-      if (entityData.parent !== undefined) {
-        const newChild = idMap.get(entityData.id);
-        const newParent = idMap.get(entityData.parent);
-        if (newChild !== undefined && newParent !== undefined) {
-          hierarchy.setParent(newChild, newParent);
-        }
-      }
-    }
+    store.markClean();
   }
 
   return (
     <div className="flex items-center gap-0.5">
-      <ToolbarButton onClick={handleSave} title="Save (Ctrl+S)">
+      <ToolbarButton
+        onClick={handleSave}
+        disabled={store.getSceneId() !== null && !sceneDirty}
+        title={
+          store.getSceneId() !== null && !sceneDirty
+            ? "Scene saved"
+            : "Save (Ctrl+S)"
+        }
+      >
         <Save size={14} strokeWidth={1.75} />
       </ToolbarButton>
       <ToolbarButton onClick={handleSaveAs} title="Save As...">

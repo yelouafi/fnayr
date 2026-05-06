@@ -31,6 +31,12 @@ export function useSceneName(): string | null {
   return store.getSceneName();
 }
 
+export function useSceneDirty(): boolean {
+  const { store } = useEditor();
+  useSyncExternalStore(store.subscribeScene, store.getSceneSnapshot);
+  return store.isSceneDirty();
+}
+
 export function useThumbnailCache() {
   const { thumbnailCache } = useEditor();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);

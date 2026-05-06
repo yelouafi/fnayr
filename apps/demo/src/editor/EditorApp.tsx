@@ -9,14 +9,16 @@ import { Inspector } from "./Inspector";
 import { AssetBrowser } from "./AssetBrowser";
 import { AssetInspectorProvider } from "./AssetInspectorContext";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
-import { useSceneName } from "./useEditor";
+import { useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
 
 function SceneLabel() {
   const sceneName = useSceneName();
+  const dirty = useSceneDirty();
   return (
-    <span className="text-label text-muted">
+    <span data-testid="scene-label" className="text-label text-muted">
       {sceneName ?? "Untitled"}
+      {dirty ? " *" : ""}
     </span>
   );
 }

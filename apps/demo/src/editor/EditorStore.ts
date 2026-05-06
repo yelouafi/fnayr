@@ -17,6 +17,8 @@ export class EditorStore<
   private sceneVersion = 0;
   private sceneId: string | null = null;
   private sceneName: string | null = null;
+  private sceneDirty = false;
+  private dirtySuppressionDepth = 0;
   private readonly unsubComponentChanged: () => void;
   private readonly unsubEntityDestroyed: () => void;
 
@@ -30,6 +32,7 @@ export class EditorStore<
         // Component add/remove also affects entity tree display
         this.entityVersion++;
         this.notifyEntities();
+        this.markDirty();
       }
     );
 
@@ -41,6 +44,7 @@ export class EditorStore<
       }
       this.entityVersion++;
       this.notifyEntities();
+      this.markDirty();
     });
   }
 
@@ -85,11 +89,43 @@ export class EditorStore<
     return this.sceneName;
   }
 
+  isSceneDirty(): boolean {
+    return this.sceneDirty;
+  }
+
+  markDirty(): void {
+    if (this.dirtySuppressionDepth > 0 || this.sceneDirty) {
+      return;
+    }
+    this.sceneDirty = true;
+    this.sceneVersion++;
+    this.notifyScene();
+  }
+
+  markClean(): void {
+    if (!this.sceneDirty) {
+      return;
+    }
+    this.sceneDirty = false;
+    this.sceneVersion++;
+    this.notifyScene();
+  }
+
+  runWithoutDirty<T>(fn: () => T): T {
+    this.dirtySuppressionDepth++;
+    try {
+      return fn();
+    } finally {
+      this.dirtySuppressionDepth--;
+    }
+  }
+
   private static LAST_SCENE_KEY = "editor-last-scene-id";
 
   setScene(id: string | null, name: string | null): void {
     this.sceneId = id;
     this.sceneName = name;
+    this.sceneDirty = false;
     if (id) {
       localStorage.setItem(EditorStore.LAST_SCENE_KEY, id);
     } else {
