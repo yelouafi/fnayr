@@ -89,6 +89,7 @@ export function EditorApp() {
     assetManifestStore: session.assetManifestStore,
     projectReady: session.projectReady,
     sceneController: session.sceneController,
+    assetDiagnostics: session.assetDiagnostics,
     reloadAsset: session.reloadAsset,
   };
 

@@ -20,6 +20,8 @@
   --color-selected: #e8a84c16;
   --color-danger: #e85454;
   --color-danger-dim: #e8545418;
+  --color-success: #5fbf73;
+  --color-success-dim: #5fbf7318;
 
   --font-editor: "DM Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
@@ -51,6 +53,8 @@
   --color-focus: #b87e22;
   --color-danger: #c83030;
   --color-danger-dim: #c8303018;
+  --color-success: #2f8f4e;
+  --color-success-dim: #2f8f4e18;
 }
 
 @layer base {

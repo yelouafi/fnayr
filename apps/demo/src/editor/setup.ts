@@ -47,6 +47,7 @@ import { AssetUriResolver } from "./AssetUriResolver";
 import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "./AssetManifestStore";
 import { EditorSceneController } from "./EditorSceneController";
+import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 
 type Registry = typeof renderingRegistry;
 
@@ -89,6 +90,7 @@ export type EditorSession = {
   assetManifestStore: AssetManifestStore;
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
+  assetDiagnostics: AssetDiagnosticsStore;
   reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;
 };
@@ -234,6 +236,12 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
 
   const renderSync = createRenderSyncSystem(binding);
   const assetRequestSync = createAssetRequestSystem(assetManager, slots, renderingRegistry);
+  const assetDiagnostics = new AssetDiagnosticsStore({
+    slots,
+    assetManager,
+    assetManifestStore,
+    retryFailed: assetRequestSync.retryFailed,
+  });
   const materialAssetDependencySync = createMaterialAssetDependencySystem(
     assetManager,
     slots
@@ -354,6 +362,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   materialAssetDependencySync(world as any, 0, commands as any);
   modelMaterialOverrideDependencySync(world as any, 0, commands as any);
   assetResolveSync(world as any, 0, commands as any);
+  assetDiagnostics.tick();
   lightSync(world, 0, commands);
   backgroundSync(world, 0, commands);
   transformSync(world, 0, commands);
@@ -378,6 +387,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     materialAssetDependencySync(world as any, 0, commands as any);
     modelMaterialOverrideDependencySync(world as any, 0, commands as any);
     assetResolveSync(world as any, 0, commands as any);
+    assetDiagnostics.tick();
     lightSync(world, 0, commands);
     backgroundSync(world, 0, commands);
     transformSync(world, 0, commands);
@@ -394,6 +404,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     controls.dispose();
     gizmo.dispose();
     sceneController.dispose();
+    assetDiagnostics.dispose();
     store.dispose();
     assetManifestStore.dispose();
     resolver.dispose();
@@ -421,6 +432,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetManifestStore,
     projectReady,
     sceneController,
+    assetDiagnostics,
     reloadAsset,
   };
 
@@ -440,6 +452,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetManifestStore,
     projectReady,
     sceneController,
+    assetDiagnostics,
     reloadAsset,
     dispose,
   };

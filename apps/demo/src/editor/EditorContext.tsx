@@ -10,6 +10,7 @@ import type { ProjectFolder } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EditorSceneController } from "./EditorSceneController";
+import type { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 
 type Registry = typeof renderingRegistry;
 
@@ -25,6 +26,7 @@ export type EditorContextValue = {
   assetManifestStore: AssetManifestStore;
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
+  assetDiagnostics: AssetDiagnosticsStore;
   reloadAsset: (type: string, uris: string[]) => void;
 };
 

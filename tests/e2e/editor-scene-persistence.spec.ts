@@ -220,3 +220,43 @@ test("saves and reloads authored scene entities without the editor viewport came
       },
     });
 });
+
+test("shows runtime asset diagnostics for selected model assets", async ({
+  page,
+}) => {
+  await waitForEditor(page);
+
+  await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    const entity = editor.world.createEntity();
+    editor.world.setComponent(entity, "Meta", { name: "Broken Model" });
+    editor.world.setComponent(entity, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    editor.world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "missing-loader",
+        uri: "asset:models-missing",
+        sub: "",
+        options: {},
+      },
+    });
+    editor.store.selectEntity(entity);
+  });
+
+  const summary = page.getByTestId("asset-diagnostics-summary-ModelRenderer");
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText("Error");
+
+  await summary.click();
+  const diagnostics = page.getByTestId("asset-diagnostics");
+  await expect(diagnostics).toBeVisible();
+  await expect(diagnostics).toContainText("missing-loader:asset:models-missing");
+  await expect(diagnostics).toContainText(
+    'No loader registered for asset type "missing-loader"'
+  );
+  await expect(page.getByTitle("Retry asset")).toBeEnabled();
+});
