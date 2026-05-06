@@ -409,7 +409,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     });
 });
 
-test("creates, edits, and applies material assets from the editor", async ({
+test("creates, edits, textures, and applies material assets from the editor", async ({
   page,
   request,
 }) => {
@@ -560,4 +560,111 @@ test("creates, edits, and applies material assets from the editor", async ({
       })
     )
     .toEqual([1, 0.2, 0]);
+
+  const textureChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const textureChooser = await textureChooserPromise;
+  await textureChooser.setFiles({
+    name: "studio-albedo.png",
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const manifest = await res.json();
+      return manifest.assets.find(
+        (entry: { uri?: string }) => entry.uri === "textures/studio-albedo.png"
+      );
+    })
+    .toMatchObject({
+      id: "textures-studio-albedo",
+      type: "texture",
+      uri: "textures/studio-albedo.png",
+    });
+
+  await page.getByTestId("asset-folder-textures").click();
+  const textureEntry = page.getByTestId(
+    "asset-entry-textures-studio-albedo-png"
+  );
+  await expect(textureEntry).toBeVisible();
+
+  const materialFields = page.getByTestId("material-asset-fields");
+  const baseColorTextureField = materialFields
+    .locator('[data-schema-field="baseColorTexture"]')
+    .first();
+  await baseColorTextureField.scrollIntoViewIfNeeded();
+  await baseColorTextureField.locator('input[type="checkbox"]').check();
+
+  const textureDropzone = materialFields
+    .getByTestId("asset-ref-dropzone-texture")
+    .first();
+  await textureEntry.dragTo(textureDropzone);
+  await page.getByTestId("material-asset-save").click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(
+        "/api/assets/file/materials/studio-blue.material.json"
+      );
+      return res.ok() ? await res.json() : null;
+    })
+    .toMatchObject({
+      material: {
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri: "asset:textures-studio-albedo",
+        },
+      },
+    });
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entry = editor.assetManager.peek(
+          "texture::asset:textures-studio-albedo"
+        );
+        return entry?.status;
+      })
+    )
+    .toBe("ready");
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const material = editor.binding.get(entity)?.material;
+        return Boolean(material?.map);
+      })
+    )
+    .toBe(true);
+
+  await baseColorTextureField.locator('input[type="checkbox"]').uncheck();
+  await page.getByTestId("material-asset-save").click();
+
+  await expect
+    .poll(async () => {
+      const res = await request.get(
+        "/api/assets/file/materials/studio-blue.material.json"
+      );
+      const material = res.ok() ? (await res.json()).material : undefined;
+      return material?.baseColorTexture ?? null;
+    })
+    .toBeNull();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const material = editor.binding.get(entity)?.material;
+        return Boolean(material?.map);
+      })
+    )
+    .toBe(false);
 });
