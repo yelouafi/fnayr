@@ -315,6 +315,12 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   ).toHaveText("5");
 
   await page.getByTestId("asset-folder-models-robot-glb-contents").click();
+  await expect(page.getByTestId("asset-browser-breadcrumbs")).toContainText(
+    "models"
+  );
+  await expect(page.getByTestId("asset-browser-breadcrumbs")).toContainText(
+    "robot.glb"
+  );
   await expect(page.getByTestId("asset-entry-models-robot-glb")).toHaveCount(0);
   await expect(
     page.getByTestId("asset-subasset-models-robot-glb-node-RobotRoot")
@@ -328,6 +334,10 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(
     page.getByTestId("asset-subasset-models-robot-glb-animation-Idle")
   ).toContainText("Idle");
+  await page.getByTestId("asset-browser-back").click();
+  await expect(robotEntry).toBeVisible();
+  await robotEntry.dblclick();
+  await expect(page.getByTestId("asset-entry-models-robot-glb")).toHaveCount(0);
 
   const nodeSubAsset = page.getByTestId(
     "asset-subasset-models-robot-glb-node-RobotRoot"

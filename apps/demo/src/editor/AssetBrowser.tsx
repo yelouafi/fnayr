@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
   ChevronRight,
   ChevronDown,
+  ChevronLeft,
   Image,
   Box,
   Film,
@@ -42,6 +43,7 @@ type FolderOption = {
   depth: number;
   children: FolderContentNode[];
   fileCount: number;
+  parentPath?: string;
   sourcePath?: string;
   sourceName?: string;
   virtualKind?: "glb";
@@ -249,10 +251,45 @@ function createVirtualGltfFolder(
     depth,
     children,
     fileCount: children.length,
+    parentPath: folderPathForFile(source.path),
     sourcePath: source.path,
     sourceName: source.name,
     virtualKind: "glb",
   };
+}
+
+type BreadcrumbItem = {
+  path: string;
+  label: string;
+};
+
+function createFolderBreadcrumbs(
+  option: FolderOption,
+  assetRootName: string | null
+): BreadcrumbItem[] {
+  const rootLabel = assetRootName ?? "Project";
+  const breadcrumbs: BreadcrumbItem[] = [{ path: "", label: rootLabel }];
+  const path =
+    option.virtualKind === "glb"
+      ? folderPathForFile(option.sourcePath ?? "")
+      : option.path;
+
+  if (path) {
+    let current = "";
+    for (const segment of path.split("/")) {
+      current = current ? `${current}/${segment}` : segment;
+      breadcrumbs.push({ path: current, label: segment });
+    }
+  }
+
+  if (option.virtualKind === "glb") {
+    breadcrumbs.push({
+      path: option.path,
+      label: option.sourceName ?? option.name,
+    });
+  }
+
+  return breadcrumbs;
 }
 
 function buildFolderOptions(
@@ -269,6 +306,7 @@ function buildFolderOptions(
         depth,
         children: node.children,
         fileCount: countFiles(node.children),
+        parentPath: folderPathForFile(node.path),
       });
       folders.push(
         ...buildFolderOptions(node.children, assetManifestStore, depth + 1)
@@ -383,6 +421,7 @@ type FileEntryProps = {
   assetManifestStore: AssetManifestStore;
   onDelete: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
+  onOpenContainer: (path: string) => void;
   selected: boolean;
 };
 
@@ -392,6 +431,7 @@ function FileEntry({
   assetManifestStore,
   onDelete,
   onInspectFile,
+  onOpenContainer,
   selected,
 }: FileEntryProps) {
   const thumb = thumbnailCache.getThumbnail(node.path);
@@ -427,6 +467,12 @@ function FileEntry({
         draggable
         onDragStart={(e) => setFileDragPayload(e)}
         onClick={() => onInspectFile(node.path, assetType)}
+        onDoubleClick={() => {
+          if (isGltfContainer) {
+            onOpenContainer(virtualGltfFolderPath(node.path));
+          }
+        }}
+        title={isGltfContainer ? `${node.name} contents` : node.name}
         className={`group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-grab text-label ${
           selected
             ? "border-accent/50 bg-accent-dim text-primary"
@@ -622,6 +668,7 @@ type FolderContentsProps = {
     subKind: GltfSubAssetKind;
     detail: string;
   }) => void;
+  onOpenContainer: (path: string) => void;
   onSelectFolder: (path: string) => void;
   selectedAssetPath?: string | null;
   selectedSubAssetPath?: string | null;
@@ -635,6 +682,7 @@ function FolderContents({
   onDelete,
   onInspectFile,
   onInspectSubAsset,
+  onOpenContainer,
   onSelectFolder,
   selectedAssetPath,
   selectedSubAssetPath,
@@ -676,6 +724,7 @@ function FolderContents({
             assetManifestStore={assetManifestStore}
             onDelete={onDelete}
             onInspectFile={onInspectFile}
+            onOpenContainer={onOpenContainer}
             selected={node.path === selectedAssetPath}
           />
         )
@@ -747,6 +796,11 @@ export function AssetBrowser() {
   const selectedFolderDisplayPath =
     (selectedFolder.sourcePath ?? selectedFolder.path) ||
     `${projectFolder.assetRootName}/`;
+  const selectedFolderBreadcrumbs = createFolderBreadcrumbs(
+    selectedFolder,
+    projectFolder.assetRootName
+  );
+  const parentFolderPath = selectedFolder.parentPath;
 
   const handleSelectFolder = (path: string) => {
     setSelectedFolderPath(path);
@@ -760,6 +814,13 @@ export function AssetBrowser() {
       fileCount: option.fileCount,
       itemCount: option.children.length,
     });
+  };
+
+  const handleBack = () => {
+    if (parentFolderPath === undefined) {
+      return;
+    }
+    handleSelectFolder(parentFolderPath);
   };
 
   const getPanelContainerHeight = () =>
@@ -1116,19 +1177,59 @@ export function AssetBrowser() {
     >
       {resizeHandle}
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center justify-between">
-        <button
-          onClick={() => setCollapsed(!collapsed)}
-          className="flex items-center gap-1 cursor-pointer hover:text-primary"
-        >
-          {collapsed ? <ChevronRight size={10} strokeWidth={2} /> : <ChevronDown size={10} strokeWidth={2} />}
-          <span>Assets</span>
-          <span
-            className="font-normal normal-case tracking-normal text-muted/50 ml-1"
+        <div className="min-w-0 flex items-center gap-1">
+          <button
+            onClick={() => setCollapsed(!collapsed)}
+            className="flex h-5 w-5 items-center justify-center rounded cursor-pointer hover:text-primary hover:bg-surface"
+            title={collapsed ? "Expand assets" : "Collapse assets"}
+          >
+            {collapsed ? (
+              <ChevronRight size={10} strokeWidth={2} />
+            ) : (
+              <ChevronDown size={10} strokeWidth={2} />
+            )}
+          </button>
+          <span className="shrink-0">Assets</span>
+          <button
+            data-testid="asset-browser-back"
+            type="button"
+            disabled={parentFolderPath === undefined}
+            onClick={handleBack}
+            className="ml-1 flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface disabled:opacity-30 disabled:hover:text-muted disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
+            title="Back"
+          >
+            <ChevronLeft size={11} strokeWidth={2} />
+          </button>
+          <div
+            data-testid="asset-browser-breadcrumbs"
+            className="min-w-0 flex items-center gap-1 overflow-hidden font-normal normal-case tracking-normal text-muted/60"
             title={selectedFolderDisplayPath}
           >
-            {selectedFolderDisplayPath}
-          </span>
-        </button>
+            {selectedFolderBreadcrumbs.map((crumb, index) => (
+              <span
+                key={`${crumb.path}:${index}`}
+                className="min-w-0 flex items-center gap-1"
+              >
+                {index > 0 && <span className="text-muted/40">/</span>}
+                <button
+                  type="button"
+                  data-testid={`asset-breadcrumb-${testIdPart(
+                    crumb.path || "root"
+                  )}`}
+                  onClick={() => handleSelectFolder(crumb.path)}
+                  className={`min-w-0 truncate rounded px-1 hover:bg-surface hover:text-primary cursor-pointer ${
+                    crumb.path === selectedFolder.path
+                      ? "text-primary"
+                      : "text-muted/60"
+                  }`}
+                  title={crumb.label}
+                >
+                  {crumb.label}
+                </button>
+              </span>
+            ))}
+          </div>
+        </div>
         <div className="flex items-center gap-0.5">
           <button
             data-testid="create-material-asset"
@@ -1196,6 +1297,7 @@ export function AssetBrowser() {
               onDelete={handleDelete}
               onInspectFile={inspectFileAsset}
               onInspectSubAsset={inspectSubAsset}
+              onOpenContainer={handleSelectFolder}
               onSelectFolder={handleSelectFolder}
               selectedAssetPath={selectedAssetPath}
               selectedSubAssetPath={selectedSubAssetPath}
