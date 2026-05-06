@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { Plus, Trash2, Box, Circle, Square, Layers, Package } from "lucide-react";
 import { useEditor, useSelectedEntity, useEntities } from "./useEditor";
+import { useAssetInspector } from "./AssetInspectorContext";
 
 type Preset = {
   label: string;
@@ -86,6 +87,7 @@ const PRESETS: Preset[] = [
 
 export function EntityTree() {
   const { world, hierarchy, store } = useEditor();
+  const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -133,8 +135,9 @@ export function EntityTree() {
       world.setComponent(entity, comp as any, data as any);
     }
     store.selectEntity(entity);
+    closeAssetInspector();
     setShowAddMenu(false);
-  }, [world, store]);
+  }, [closeAssetInspector, world, store]);
 
   function handleDeleteEntity(entity: number) {
     world.destroyEntity(entity);
@@ -193,7 +196,10 @@ export function EntityTree() {
             />
           ) : (
             <button
-              onClick={() => store.selectEntity(entity)}
+              onClick={() => {
+                store.selectEntity(entity);
+                closeAssetInspector();
+              }}
               onDoubleClick={() => startRename(entity, label)}
               className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
             >

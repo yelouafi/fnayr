@@ -3,12 +3,14 @@ import type { EditorSession } from "./setup";
 import { pickEntity } from "./viewportRaycast";
 import { inferAssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
+import { useAssetInspector } from "./AssetInspectorContext";
 
 type Props = {
   session: EditorSession;
 };
 
 export function Viewport({ session }: Props) {
+  const { closeAssetInspector } = useAssetInspector();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(
     session.renderer.domElement
@@ -66,6 +68,7 @@ export function Viewport({ session }: Props) {
         if (dx * dx + dy * dy < 25) {
           const entity = pickEntity(e, canvas, session.camera, session.binding);
           session.store.selectEntity(entity);
+          closeAssetInspector();
         }
       }
       pointerDownPos = null;
@@ -113,7 +116,7 @@ export function Viewport({ session }: Props) {
         container.removeChild(canvas);
       }
     };
-  }, [session, resize]);
+  }, [closeAssetInspector, session, resize]);
 
   const handleViewportDragOver = (e: React.DragEvent) => {
     if (
@@ -223,6 +226,7 @@ export function Viewport({ session }: Props) {
     }
 
     store.selectEntity(entity);
+    closeAssetInspector();
   };
 
   return (

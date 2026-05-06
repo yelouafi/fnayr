@@ -11,18 +11,12 @@ import {
   FolderOpen,
   Plus,
   Palette,
-  Save,
   Trash2,
   AlertTriangle,
-  X,
 } from "lucide-react";
 import {
   createDefaultMaterialAsset,
-  materializeMaterialAsset,
-  StandardMaterial,
   stringifyMaterialAsset,
-  type MaterialAsset,
-  type StandardMaterialData,
 } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
@@ -38,13 +32,13 @@ import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import type { GltfSubAsset } from "./gltfManifestIndex";
-import { SchemaField } from "./fields/SchemaField";
+import { useAssetInspector } from "./AssetInspectorContext";
 
 type Registry = typeof renderingRegistry;
 
-const ASSET_BROWSER_HEIGHT_STORAGE_KEY = "editor-asset-browser-height";
-const ASSET_BROWSER_MIN_HEIGHT = 120;
-const ASSET_BROWSER_DEFAULT_HEIGHT = 220;
+const ASSET_BROWSER_HEIGHT_STORAGE_KEY = "editor-asset-browser-height-v2";
+const ASSET_BROWSER_MIN_HEIGHT = 96;
+const ASSET_BROWSER_DEFAULT_HEIGHT = 144;
 const ASSET_BROWSER_STORED_MAX_HEIGHT = 720;
 const ASSET_BROWSER_MAX_RATIO = 0.68;
 const ASSET_BROWSER_RESIZE_STEP = 16;
@@ -352,97 +346,15 @@ function DirEntry({
   );
 }
 
-type MaterialAssetEditorProps = {
-  path: string;
-  value: MaterialAsset;
-  issues: string[];
-  dirty: boolean;
-  saving: boolean;
-  onChange: (value: MaterialAsset) => void;
-  onSave: () => void;
-  onClose: () => void;
-};
-
-function MaterialAssetEditor({
-  path,
-  value,
-  issues,
-  dirty,
-  saving,
-  onChange,
-  onSave,
-  onClose,
-}: MaterialAssetEditorProps) {
-  return (
-    <div
-      data-testid="material-asset-editor"
-      className="border-t border-subtle bg-panel-alt shrink-0 max-h-[70%] min-h-[72px] flex flex-col"
-    >
-      <div className="flex items-center gap-2 border-b border-subtle px-3 py-2 shrink-0">
-        <Palette size={13} strokeWidth={1.75} className="text-muted shrink-0" />
-        <span className="min-w-0 flex-1 truncate text-secondary text-label font-medium">
-          {path.split("/").pop() ?? path}
-        </span>
-        <button
-          type="button"
-          data-testid="material-asset-save"
-          disabled={!dirty || saving}
-          onClick={onSave}
-          title="Save material"
-          className="flex h-6 w-6 items-center justify-center rounded text-muted hover:text-accent hover:bg-surface disabled:opacity-30 disabled:hover:text-muted disabled:hover:bg-transparent cursor-pointer disabled:cursor-default"
-        >
-          <Save size={12} strokeWidth={1.75} />
-        </button>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Close material"
-          className="flex h-6 w-6 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
-        >
-          <X size={12} strokeWidth={1.75} />
-        </button>
-      </div>
-      {issues.length > 0 && (
-        <div className="border-b border-subtle px-3 py-2 text-label text-amber-300 shrink-0">
-          {issues.slice(0, 2).map((issue) => (
-            <div key={issue} className="truncate" title={issue}>
-              {issue}
-            </div>
-          ))}
-        </div>
-      )}
-      <div
-        data-testid="material-asset-fields"
-        className="min-h-0 overflow-y-auto px-3 py-2"
-      >
-        <SchemaField
-          value={value.material}
-          schema={StandardMaterial}
-          onChange={(material) =>
-            onChange({
-              ...value,
-              material: material as StandardMaterialData,
-            })
-          }
-        />
-      </div>
-    </div>
-  );
-}
-
 export function AssetBrowser() {
-  const { world, reloadAsset } = useEditor();
+  const { world } = useEditor();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const { openMaterialAsset, closeAssetInspectorForPath } = useAssetInspector();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [collapsed, setCollapsed] = useState(false);
   const [dragOver, setDragOver] = useState(false);
-  const [materialPath, setMaterialPath] = useState<string | null>(null);
-  const [materialDraft, setMaterialDraft] = useState<MaterialAsset | null>(null);
-  const [materialIssues, setMaterialIssues] = useState<string[]>([]);
-  const [materialDirty, setMaterialDirty] = useState(false);
-  const [materialSaving, setMaterialSaving] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const [assetBrowserHeight, setAssetBrowserHeight] = useState(
@@ -551,25 +463,6 @@ export function AssetBrowser() {
     refresh();
   }
 
-  async function openMaterialAsset(path: string) {
-    setMaterialPath(path);
-    setMaterialDirty(false);
-    try {
-      const file = await projectFolder.getFile(path);
-      const raw = JSON.parse(await file.text());
-      const result = materializeMaterialAsset(raw);
-      setMaterialDraft(result.value);
-      setMaterialIssues(
-        result.issues.map((issue) => `${issue.path}: ${issue.message}`)
-      );
-    } catch (error) {
-      setMaterialDraft(createDefaultMaterialAsset());
-      setMaterialIssues([
-        error instanceof Error ? error.message : "Failed to load material",
-      ]);
-    }
-  }
-
   async function handleCreateMaterial() {
     const name = window.prompt("Material name:", "New Material");
     if (!name) {
@@ -590,52 +483,10 @@ export function AssetBrowser() {
         label: name.trim() || undefined,
       });
       await assetManifestStore.save();
-      setMaterialPath(path);
-      setMaterialDraft(asset);
-      setMaterialIssues([]);
-      setMaterialDirty(false);
       refresh();
+      await openMaterialAsset(path);
     } catch (err) {
       console.warn("Failed to create material asset:", err);
-    }
-  }
-
-  async function handleSaveMaterial() {
-    if (!materialPath || !materialDraft) {
-      return;
-    }
-
-    const result = materializeMaterialAsset(materialDraft);
-    setMaterialIssues(
-      result.issues.map((issue) => `${issue.path}: ${issue.message}`)
-    );
-    if (result.issues.length > 0) {
-      return;
-    }
-
-    setMaterialSaving(true);
-    try {
-      await projectFolder.writeTextFile(
-        materialPath,
-        stringifyMaterialAsset(result.value),
-        "application/json"
-      );
-      const entry = assetManifestStore.upsertImportedAsset({
-        uri: materialPath,
-        type: "material",
-      });
-      await assetManifestStore.save();
-      reloadAsset("material", [
-        materialPath,
-        assetManifestStore.stableUriForEntry(entry),
-      ]);
-      setMaterialDraft(result.value);
-      setMaterialDirty(false);
-      refresh();
-    } catch (err) {
-      console.warn("Failed to save material asset:", err);
-    } finally {
-      setMaterialSaving(false);
     }
   }
 
@@ -676,12 +527,7 @@ export function AssetBrowser() {
         assetManifestStore.removeEntriesByUri(path);
         await assetManifestStore.save();
       }
-      if (materialPath === path) {
-        setMaterialPath(null);
-        setMaterialDraft(null);
-        setMaterialDirty(false);
-        setMaterialIssues([]);
-      }
+      closeAssetInspectorForPath(path);
       refresh();
     } catch (err) {
       console.warn("Failed to delete asset:", path, err);
@@ -827,7 +673,7 @@ export function AssetBrowser() {
       <div
         ref={panelRef}
         data-testid="asset-browser"
-        className="border-t border-subtle min-h-[120px] shrink-0 flex flex-col overflow-hidden"
+        className="border-t border-subtle min-h-[96px] shrink-0 flex flex-col overflow-hidden"
         style={{ height: assetBrowserHeight }}
       >
         {resizeHandle}
@@ -849,7 +695,7 @@ export function AssetBrowser() {
     <div
       ref={panelRef}
       data-testid="asset-browser"
-      className={`border-t border-subtle min-h-[120px] shrink-0 flex flex-col overflow-hidden ${
+      className={`border-t border-subtle min-h-[96px] shrink-0 flex flex-col overflow-hidden ${
         dragOver ? "ring-1 ring-inset ring-accent/50" : ""
       }`}
       style={collapsed ? undefined : { height: assetBrowserHeight }}
@@ -924,26 +770,6 @@ export function AssetBrowser() {
             )
           )}
         </div>
-      )}
-      {materialPath && materialDraft && (
-        <MaterialAssetEditor
-          path={materialPath}
-          value={materialDraft}
-          issues={materialIssues}
-          dirty={materialDirty}
-          saving={materialSaving}
-          onChange={(next) => {
-            setMaterialDraft(next);
-            setMaterialDirty(true);
-          }}
-          onSave={handleSaveMaterial}
-          onClose={() => {
-            setMaterialPath(null);
-            setMaterialDraft(null);
-            setMaterialDirty(false);
-            setMaterialIssues([]);
-          }}
-        />
       )}
       <input
         ref={fileInputRef}

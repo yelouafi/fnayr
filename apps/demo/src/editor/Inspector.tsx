@@ -1,6 +1,8 @@
 import { type ChangeEvent, useState } from "react";
 import { X, ChevronRight, ChevronDown } from "lucide-react";
 import { useEditor, useSelectedEntity } from "./useEditor";
+import { AssetInspector } from "./AssetInspector";
+import { useAssetInspector } from "./AssetInspectorContext";
 import { SchemaField } from "./fields/SchemaField";
 import { getDefault } from "../engine/schema";
 import type { SchemaLike, TaggedUnionSchema } from "../engine/schema";
@@ -11,6 +13,7 @@ type ComponentKey = keyof typeof renderingRegistry;
 export function Inspector() {
   const { world } = useEditor();
   const selectedEntity = useSelectedEntity();
+  const { selectedAsset } = useAssetInspector();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     for (const key of Object.keys(world.registry)) {
@@ -18,6 +21,10 @@ export function Inspector() {
     }
     return initial;
   });
+
+  if (selectedAsset) {
+    return <AssetInspector />;
+  }
 
   if (selectedEntity === null) {
     return (

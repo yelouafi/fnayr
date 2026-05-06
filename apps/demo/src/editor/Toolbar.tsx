@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Save, SaveAll, FolderOpen, Focus, FolderRoot, FolderSync } from "lucide-react";
 import { useEditor, useSelectedEntity, useProjectFolder } from "./useEditor";
+import { useAssetInspector } from "./AssetInspectorContext";
 import { worldToJson } from "../engine/ecs/bridge";
 import { parseWorld } from "../engine/world";
 import { renderingRegistry } from "../engine/rendering/components";
@@ -45,6 +46,7 @@ function ToolbarSeparator() {
 
 export function Toolbar() {
   const { store, world, hierarchy, binding, controls } = useEditor();
+  const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
 
@@ -132,6 +134,8 @@ export function Toolbar() {
   }
 
   function loadScene(json: unknown) {
+    closeAssetInspector();
+
     // 1. Deselect entity (gizmo auto-detaches via selection subscription)
     store.selectEntity(null);
 
@@ -214,7 +218,10 @@ export function Toolbar() {
       </ToolbarButton>
       {projectFolder.isOpen && (
         <ToolbarButton
-          onClick={() => projectFolder.close()}
+          onClick={() => {
+            closeAssetInspector();
+            projectFolder.close();
+          }}
           title="Disconnect"
         >
           <FolderSync size={14} strokeWidth={1.75} />

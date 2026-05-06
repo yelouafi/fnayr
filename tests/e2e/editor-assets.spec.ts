@@ -63,8 +63,19 @@ test("resizes the assets panel", async ({ page }) => {
 
   const panel = page.getByTestId("asset-browser");
   const handle = page.getByTestId("asset-browser-resize-handle");
+  const rightSidebar = page.getByTestId("right-sidebar");
+  const main = page.getByTestId("editor-main");
   await expect(panel).toBeVisible();
   await expect(handle).toBeVisible();
+
+  const panelBox = await panel.boundingBox();
+  const sidebarBox = await rightSidebar.boundingBox();
+  const mainBox = await main.boundingBox();
+  if (!panelBox || !sidebarBox || !mainBox) {
+    throw new Error("Editor dock layout was not measurable");
+  }
+  expect(panelBox.width).toBeGreaterThan(sidebarBox.width * 2);
+  expect(panelBox.y).toBeGreaterThanOrEqual(mainBox.y + mainBox.height - 1);
 
   const initialHeight = await panel.evaluate((el) =>
     Math.round(el.getBoundingClientRect().height)
@@ -421,7 +432,14 @@ test("creates, edits, textures, and applies material assets from the editor", as
   });
   await page.getByTestId("create-material-asset").click();
 
-  await expect(page.getByTestId("material-asset-editor")).toBeVisible();
+  await expect(
+    page.getByTestId("right-sidebar").getByTestId("material-asset-editor")
+  ).toBeVisible();
+  await expect(
+    page
+      .getByTestId("asset-browser")
+      .locator('[data-testid="material-asset-editor"]')
+  ).toHaveCount(0);
   await expect
     .poll(
       async () => {
@@ -494,6 +512,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
   await expect(materialEntry).toBeVisible();
 
   await page.getByText("Box", { exact: true }).click();
+  await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
   await page.getByText("MeshRenderer", { exact: true }).click();
   const materialField = page.locator('[data-schema-field="material"]').first();
   await materialField.locator("select").selectOption("material");
@@ -527,7 +546,15 @@ test("creates, edits, textures, and applies material assets from the editor", as
     )
     .toEqual([0.2, 0.4, 0.8]);
 
-  await colorInput.evaluate((input) => {
+  await materialEntry.click();
+  await expect(
+    page.getByTestId("right-sidebar").getByTestId("material-asset-editor")
+  ).toBeVisible();
+  const editedColorInput = page
+    .getByTestId("material-asset-fields")
+    .locator('input[type="color"]')
+    .first();
+  await editedColorInput.evaluate((input) => {
     const el = input as HTMLInputElement;
     el.value = "#ff3300";
     el.dispatchEvent(new Event("input", { bubbles: true }));
