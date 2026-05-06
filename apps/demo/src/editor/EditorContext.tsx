@@ -9,6 +9,7 @@ import type { EditorCameraControls } from "./EditorCameraControls";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
+import type { EditorSceneController } from "./EditorSceneController";
 
 type Registry = typeof renderingRegistry;
 
@@ -22,6 +23,8 @@ export type EditorContextValue = {
   projectFolder: ProjectFolder;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  projectReady: Promise<void>;
+  sceneController: EditorSceneController;
   reloadAsset: (type: string, uris: string[]) => void;
 };
 

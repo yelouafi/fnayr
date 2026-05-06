@@ -37,6 +37,15 @@ export function useSceneDirty(): boolean {
   return store.isSceneDirty();
 }
 
+export function useSceneControllerState() {
+  const { sceneController } = useEditor();
+  useSyncExternalStore(
+    sceneController.subscribe,
+    sceneController.getSnapshot
+  );
+  return sceneController.getState();
+}
+
 export function useThumbnailCache() {
   const { thumbnailCache } = useEditor();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);

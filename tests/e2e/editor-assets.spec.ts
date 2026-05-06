@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const onePixelPng = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=",
@@ -29,6 +31,10 @@ const robotGlb = createGlb({
   materials: [{ name: "RobotPaint" }],
   animations: [{ name: "Idle", channels: [{}], samplers: [{}] }],
 });
+
+const soldierGlbPath = fileURLToPath(
+  new URL("../../apps/demo/public/models/Soldier (4).glb", import.meta.url)
+);
 
 const paintedMaterialJson = Buffer.from(
   JSON.stringify({
@@ -511,6 +517,196 @@ test("indexes GLB sub-assets into the asset manifest", async ({
       uri: "asset:models-robot",
       sub: "mesh/RobotMesh",
     });
+});
+
+test("reloads a saved GLB scene after the asset manifest is restored", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  const assetBaseName = `e2e-soldier-${Date.now()}`;
+  const assetFileName = `${assetBaseName}.glb`;
+  const assetPath = `models/${assetFileName}`;
+  const assetId = `models-${assetBaseName}`;
+
+  let delayManifest = false;
+  await page.route(
+    "**/api/assets/file/assets/asset-manifest.json",
+    async (route) => {
+      if (delayManifest) {
+        await new Promise((resolve) => setTimeout(resolve, 750));
+      }
+      await route.continue();
+    }
+  );
+
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: assetFileName,
+    mimeType: "model/gltf-binary",
+    buffer: readFileSync(soldierGlbPath),
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get(
+          "/api/assets/file/assets/asset-manifest.json"
+        );
+        if (!res.ok()) {
+          return null;
+        }
+        const manifest = await res.json();
+        return manifest.assets.find(
+          (entry: { uri?: string }) => entry.uri === assetPath
+        );
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      id: assetId,
+      type: "glb",
+      uri: assetPath,
+    });
+
+  await page.getByTestId("asset-folder-models").click();
+  const soldierEntry = page.getByTestId(
+    `asset-entry-models-${assetBaseName}-glb`
+  );
+  await expect(soldierEntry).toBeVisible();
+  await soldierEntry.dragTo(page.getByTestId("viewport"));
+
+  await expect
+    .poll(async () =>
+      page.evaluate((expectedName) => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return {
+          name: editor.world.getComponent(entity, "Meta")?.name,
+          asset: editor.world.getComponent(entity, "ModelRenderer")?.asset,
+        };
+      }, assetBaseName)
+    )
+    .toMatchObject({
+      name: assetBaseName,
+      asset: {
+        uri: `asset:${assetId}`,
+        sub: "",
+      },
+    });
+
+  const sceneName = `GLB Reload ${Date.now()}`;
+  page.once("dialog", async (dialog) => {
+    expect(dialog.type()).toBe("prompt");
+    await dialog.accept(sceneName);
+  });
+  await page.getByTitle("Save As...").click();
+  await expect(page.getByTestId("scene-label")).toHaveText(sceneName);
+
+  const sceneListRes = await request.get("/api/scenes");
+  const sceneList = (await sceneListRes.json()) as {
+    id: string;
+    name: string;
+  }[];
+  const sceneId = sceneList.find((scene) => scene.name === sceneName)?.id;
+  expect(sceneId).toBeDefined();
+
+  const savedRes = await request.get(`/api/scenes/${sceneId}`);
+  const saved = await savedRes.json();
+  expect(
+    saved.data.entities.find(
+      (entity: { components: { Meta?: { name?: string } } }) =>
+        entity.components.Meta?.name === assetBaseName
+    )?.components.ModelRenderer
+  ).toMatchObject({
+    asset: {
+      uri: `asset:${assetId}`,
+      sub: "",
+    },
+  });
+
+  delayManifest = true;
+  await page.reload();
+  await page.waitForFunction((expectedSceneName) => {
+    const editor = (window as any).__editor;
+    return editor?.store?.getSceneName?.() === expectedSceneName;
+  }, sceneName);
+  await expect(page.getByTestId("scene-label")).toHaveText(sceneName);
+
+  await expect
+    .poll(
+      async () =>
+        page.evaluate(({ expectedName, stableAssetId }) => {
+          const editor = (window as any).__editor;
+          let modelEntity: number | null = null;
+          editor.world.forEachEntity((entity: number) => {
+            const meta = editor.world.getComponent(entity, "Meta");
+            if (meta?.name === expectedName) {
+              modelEntity = entity;
+            }
+          });
+          const entry = editor.assetManager.peek(`glb::asset:${stableAssetId}`);
+          const obj =
+            modelEntity === null ? undefined : editor.binding.get(modelEntity);
+          let visibleMeshCount = 0;
+          obj?.traverse((node: any) => {
+            if (node.isMesh && node.visible) {
+              visibleMeshCount++;
+            }
+          });
+          return {
+            manifestUri:
+              editor.assetManifestStore.getEntry(stableAssetId)?.uri ?? null,
+            assetStatus: entry?.status ?? null,
+            assetError: entry?.error?.message ?? null,
+            modelAsset:
+              modelEntity === null
+                ? null
+                : editor.world.getComponent(modelEntity, "ModelRenderer")?.asset,
+            bound: Boolean(obj),
+            visibleMeshCount,
+          };
+        }, { expectedName: assetBaseName, stableAssetId: assetId }),
+      { timeout: 8_000 }
+    )
+    .toMatchObject({
+      manifestUri: assetPath,
+      assetStatus: "ready",
+      assetError: null,
+      modelAsset: {
+        uri: `asset:${assetId}`,
+        sub: "",
+      },
+      bound: true,
+      visibleMeshCount: expect.any(Number),
+    });
+
+  await expect
+    .poll(async () =>
+      page.evaluate((expectedName) => {
+        const editor = (window as any).__editor;
+        let modelEntity: number | null = null;
+        editor.world.forEachEntity((entity: number) => {
+          const meta = editor.world.getComponent(entity, "Meta");
+          if (meta?.name === expectedName) {
+            modelEntity = entity;
+          }
+        });
+        const obj =
+          modelEntity === null ? undefined : editor.binding.get(modelEntity);
+        let visibleMeshCount = 0;
+        obj?.traverse((node: any) => {
+          if (node.isMesh && node.visible) {
+            visibleMeshCount++;
+          }
+        });
+        return visibleMeshCount;
+      }, assetBaseName)
+    )
+    .toBeGreaterThan(0);
 });
 
 test("creates, edits, textures, and applies material assets from the editor", async ({

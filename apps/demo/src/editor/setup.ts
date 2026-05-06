@@ -46,6 +46,7 @@ import { ProjectFolder } from "./ProjectFolder";
 import { AssetUriResolver } from "./AssetUriResolver";
 import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "./AssetManifestStore";
+import { EditorSceneController } from "./EditorSceneController";
 
 type Registry = typeof renderingRegistry;
 
@@ -86,6 +87,8 @@ export type EditorSession = {
   resolver: AssetUriResolver;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  projectReady: Promise<void>;
+  sceneController: EditorSceneController;
   reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;
 };
@@ -144,6 +147,24 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetManager,
     resolver
   );
+  const projectReady = projectFolder
+    .restore()
+    .then(async (connected) => {
+      if (connected) {
+        await assetManifestStore.load();
+      }
+    })
+    .catch((error) => {
+      console.warn("Failed to restore project folder:", error);
+    });
+  const sceneController = new EditorSceneController({
+    world,
+    hierarchy,
+    store,
+    projectFolder,
+    assetManifestStore,
+    projectReady,
+  });
   const slots: Map<string, SlotEntry> = new Map();
 
   function reloadAsset(type: string, uris: string[]): void {
@@ -372,6 +393,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     cancelAnimationFrame(rafId);
     controls.dispose();
     gizmo.dispose();
+    sceneController.dispose();
     store.dispose();
     assetManifestStore.dispose();
     resolver.dispose();
@@ -381,10 +403,44 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   }
 
   // Expose for devtools inspection
-  (window as any).__editor = { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, assetManager, slots, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset };
+  (window as any).__editor = {
+    world,
+    binding,
+    hierarchy,
+    store,
+    gizmo,
+    controls,
+    renderer,
+    camera,
+    surface,
+    assetManager,
+    slots,
+    projectFolder,
+    resolver,
+    thumbnailCache,
+    assetManifestStore,
+    projectReady,
+    sceneController,
+    reloadAsset,
+  };
 
-  // Restore project folder from IndexedDB (fire and forget)
-  void projectFolder.restore();
-
-  return { world, binding, hierarchy, store, gizmo, controls, renderer, camera, surface, projectFolder, resolver, thumbnailCache, assetManifestStore, reloadAsset, dispose };
+  return {
+    world,
+    binding,
+    hierarchy,
+    store,
+    gizmo,
+    controls,
+    renderer,
+    camera,
+    surface,
+    projectFolder,
+    resolver,
+    thumbnailCache,
+    assetManifestStore,
+    projectReady,
+    sceneController,
+    reloadAsset,
+    dispose,
+  };
 }

@@ -1,16 +1,20 @@
-import { useEffect, useRef } from "react";
-import { Save, SaveAll, FolderOpen, Focus, FolderRoot, FolderSync } from "lucide-react";
+import type { ReactNode } from "react";
+import {
+  Save,
+  SaveAll,
+  FolderOpen,
+  Focus,
+  FolderRoot,
+  FolderSync,
+} from "lucide-react";
 import {
   useEditor,
   useProjectFolder,
+  useSceneControllerState,
   useSceneDirty,
   useSelectedEntity,
 } from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
-import {
-  replaceEditorScene,
-  serializeEditorScene,
-} from "./scenePersistence";
 
 function ToolbarButton({
   onClick,
@@ -23,7 +27,7 @@ function ToolbarButton({
   disabled?: boolean;
   title: string;
   active?: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }) {
   return (
     <button
@@ -47,55 +51,23 @@ function ToolbarSeparator() {
 }
 
 export function Toolbar() {
-  const { store, world, hierarchy, binding, controls } = useEditor();
+  const { store, binding, controls, sceneController } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
   const sceneDirty = useSceneDirty();
-
-  const didAutoLoad = useRef(false);
-  useEffect(() => {
-    if (didAutoLoad.current) return;
-    didAutoLoad.current = true;
-    const lastId = store.getLastSceneId();
-    if (lastId) {
-      openSceneById(lastId).catch(() => {});
-    }
-  }, []);
-
-  async function openSceneById(id: string) {
-    const res = await fetch(`/api/scenes/${id}`);
-    if (!res.ok) return;
-    const scene = await res.json();
-    loadScene(scene.data);
-    store.setScene(scene.id, scene.name);
-  }
-
-  function getSceneContents() {
-    return serializeEditorScene(world, hierarchy);
-  }
+  const sceneState = useSceneControllerState();
+  const sceneBusy = sceneState.phase !== "idle";
 
   async function handleSave() {
-    const sceneId = store.getSceneId();
-    if (sceneId) {
-      try {
-        const data = getSceneContents();
-        const name = store.getSceneName() ?? "Scene";
-        const res = await fetch(`/api/scenes/${sceneId}`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, data }),
-        });
-        if (!res.ok) {
-          throw new Error("Failed to update scene");
-        }
-        store.markClean();
-        return;
-      } catch (err) {
-        console.error("Failed to save scene:", err);
+    try {
+      const result = await sceneController.saveScene();
+      if (result === "needs-name") {
+        await handleSaveAs();
       }
+    } catch (err) {
+      console.error("Failed to save scene:", err);
     }
-    await handleSaveAs();
   }
 
   async function handleSaveAs() {
@@ -103,15 +75,7 @@ export function Toolbar() {
     if (!name) return;
 
     try {
-      const data = getSceneContents();
-      const res = await fetch("/api/scenes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, data }),
-      });
-      if (!res.ok) throw new Error("Failed to create scene");
-      const created = await res.json();
-      store.setScene(created.id, name);
+      await sceneController.saveSceneAs(name);
     } catch (err) {
       console.error("Failed to save scene:", err);
     }
@@ -119,9 +83,7 @@ export function Toolbar() {
 
   async function handleLoad() {
     try {
-      const res = await fetch("/api/scenes");
-      if (!res.ok) throw new Error("Failed to fetch scene list");
-      const scenes: { id: string; name: string }[] = await res.json();
+      const scenes = await sceneController.listScenes();
       if (scenes.length === 0) {
         window.alert("No saved scenes found.");
         return;
@@ -133,44 +95,50 @@ export function Toolbar() {
       const idx = parseInt(choice, 10) - 1;
       if (isNaN(idx) || idx < 0 || idx >= scenes.length) return;
 
-      await openSceneById(scenes[idx].id);
+      closeAssetInspector();
+      await sceneController.openScene(scenes[idx].id);
     } catch (err) {
       console.error("Failed to load scene:", err);
     }
-  }
-
-  function loadScene(json: unknown) {
-    closeAssetInspector();
-
-    // 1. Deselect entity (gizmo auto-detaches via selection subscription)
-    store.selectEntity(null);
-
-    const result = store.runWithoutDirty(() =>
-      replaceEditorScene(world, hierarchy, json)
-    );
-    if (result.issues.length > 0) {
-      console.warn("Loaded scene with validation issues:", result.issues);
-    }
-    store.markClean();
   }
 
   return (
     <div className="flex items-center gap-0.5">
       <ToolbarButton
         onClick={handleSave}
-        disabled={store.getSceneId() !== null && !sceneDirty}
+        disabled={
+          sceneBusy || (store.getSceneId() !== null && !sceneDirty)
+        }
         title={
-          store.getSceneId() !== null && !sceneDirty
-            ? "Scene saved"
-            : "Save (Ctrl+S)"
+          sceneState.phase === "saving"
+            ? "Saving scene..."
+            : sceneState.phase === "loading"
+              ? "Scene operation in progress"
+              : store.getSceneId() !== null && !sceneDirty
+                ? "Scene saved"
+                : "Save (Ctrl+S)"
         }
       >
         <Save size={14} strokeWidth={1.75} />
       </ToolbarButton>
-      <ToolbarButton onClick={handleSaveAs} title="Save As...">
+      <ToolbarButton
+        onClick={handleSaveAs}
+        disabled={sceneBusy}
+        title={sceneState.phase === "saving" ? "Saving scene..." : "Save As..."}
+      >
         <SaveAll size={14} strokeWidth={1.75} />
       </ToolbarButton>
-      <ToolbarButton onClick={handleLoad} title="Open Scene...">
+      <ToolbarButton
+        onClick={handleLoad}
+        disabled={sceneBusy}
+        title={
+          sceneState.phase === "loading"
+            ? "Loading scene..."
+            : sceneState.lastError
+              ? `Open Scene... (${sceneState.lastError})`
+              : "Open Scene..."
+        }
+      >
         <FolderOpen size={14} strokeWidth={1.75} />
       </ToolbarButton>
       <ToolbarSeparator />

@@ -70,6 +70,11 @@ export function EditorApp() {
     localStorage.setItem("editor-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    if (!session) return;
+    session.sceneController.autoloadLastScene().catch(() => {});
+  }, [session]);
+
   if (!session) return null;
 
   const ctx: EditorContextValue = {
@@ -82,6 +87,8 @@ export function EditorApp() {
     projectFolder: session.projectFolder,
     thumbnailCache: session.thumbnailCache,
     assetManifestStore: session.assetManifestStore,
+    projectReady: session.projectReady,
+    sceneController: session.sceneController,
     reloadAsset: session.reloadAsset,
   };
 
