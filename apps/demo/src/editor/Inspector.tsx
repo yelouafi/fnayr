@@ -250,6 +250,7 @@ export function Inspector() {
           <div key={type} className="border-b border-subtle">
             {/* Component header */}
             <div
+              data-testid={`component-header-${type}`}
               className="px-3 py-1.5 bg-surface/50 text-primary text-body flex items-center justify-between cursor-pointer select-none hover:bg-surface"
               onClick={() =>
                 setCollapsed((prev) => ({ ...prev, [type]: !prev[type] }))

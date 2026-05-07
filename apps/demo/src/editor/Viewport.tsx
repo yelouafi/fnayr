@@ -9,6 +9,7 @@ import {
   droppedAssetEntityName,
   parseDraggedAssetPayload,
 } from "./viewportDrop";
+import { createEntityCommand } from "./EditorCommandStack";
 
 type Props = {
   session: EditorSession;
@@ -224,21 +225,22 @@ export function Viewport({ session }: Props) {
 
     if (!uri) return;
 
-    const { world, store } = session;
-    const entity = world.createEntity();
-    world.setComponent(entity, "Meta", { name });
-    world.setComponent(entity, "Transform3D", {
-      position: dropPosition,
-      rotation: [0, 0, 0, 1],
-      scale: [1, 1, 1],
-    });
+    const { world, store, commandStack } = session;
+    const components: Parameters<typeof createEntityCommand>[1]["components"] = {
+      Meta: { name },
+      Transform3D: {
+        position: dropPosition,
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      },
+    };
 
     if (type === "glb") {
-      world.setComponent(entity, "ModelRenderer", {
+      components.ModelRenderer = {
         asset: { kind: "asset", type: "glb", uri, sub, options: {} },
-      });
+      };
     } else if (type === "texture") {
-      world.setComponent(entity, "MeshRenderer", {
+      components.MeshRenderer = {
         geometry: { kind: "plane", width: 2, height: 2 },
         material: {
           kind: "standard",
@@ -255,10 +257,24 @@ export function Viewport({ session }: Props) {
         },
         castShadow: false,
         receiveShadow: false,
-      });
+      };
     }
 
-    store.selectEntity(entity);
+    const command = createEntityCommand(world, {
+      label: `Drop ${name}`,
+      components,
+    });
+    commandStack.execute({
+      label: command.label,
+      execute: () => {
+        command.execute();
+        const entity = command.getEntity();
+        if (entity !== null) {
+          store.selectEntity(entity);
+        }
+      },
+      undo: command.undo,
+    });
     closeAssetInspector();
   };
 

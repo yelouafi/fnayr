@@ -1,16 +1,60 @@
 import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import type { ComponentData } from "../engine/ecs/types";
 import type { EcsWorld } from "../engine/ecs/world";
 import type { ThreeBinding } from "../engine/rendering/binding";
 import type { EditorStore } from "./EditorStore";
 import type { renderingRegistry } from "../engine/rendering/components";
+import type { EditorCommandStack } from "./EditorCommandStack";
+import { createSetComponentSnapshotCommand } from "./EditorCommandStack";
 
 type Registry = typeof renderingRegistry;
+type Transform3DData = ComponentData<Registry, "Transform3D">;
+type TransformSnapshot =
+  | { exists: true; data: Transform3DData }
+  | { exists: false };
+
+function objectTransformData(object: THREE.Object3D): Transform3DData {
+  const { position, quaternion, scale } = object;
+  return {
+    position: [position.x, position.y, position.z],
+    rotation: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
+    scale: [scale.x, scale.y, scale.z],
+  };
+}
+
+function cloneTransformData(data: Transform3DData): Transform3DData {
+  return {
+    position: [...data.position],
+    rotation: [...data.rotation],
+    scale: [...data.scale],
+  };
+}
+
+function modeCommandLabel(mode: string): string {
+  switch (mode) {
+    case "translate":
+      return "Move Entity";
+    case "rotate":
+      return "Rotate Entity";
+    case "scale":
+      return "Scale Entity";
+    default:
+      return "Transform Entity";
+  }
+}
 
 export class GizmoManager {
   private controls: TransformControls;
   private _attachedEntity: number | null = null;
   private _dragging = false;
+  private dragStart:
+    | {
+        entity: number;
+        transform: TransformSnapshot;
+        mode: string;
+      }
+    | null = null;
   private unsubSelection: () => void;
 
   /** Called when dragging state changes — set by Viewport to suppress orbit. */
@@ -20,6 +64,7 @@ export class GizmoManager {
     private world: EcsWorld<Registry>,
     private binding: ThreeBinding<Registry>,
     private store: EditorStore<Registry>,
+    private commandStack: EditorCommandStack,
     camera: THREE.Camera,
     domElement: HTMLElement
   ) {
@@ -28,7 +73,13 @@ export class GizmoManager {
     binding.scene.add(this.controls.getHelper());
 
     this.controls.addEventListener("dragging-changed", (event: any) => {
-      this._dragging = event.value;
+      const dragging = Boolean(event.value);
+      if (dragging) {
+        this.beginTransformDrag();
+      } else {
+        this.commitTransformDrag();
+      }
+      this._dragging = dragging;
       this.onDraggingChanged?.(this._dragging);
     });
 
@@ -36,16 +87,12 @@ export class GizmoManager {
       if (this._attachedEntity == null) return;
       const obj = this.controls.object;
       if (!obj) return;
+      const entity = this._attachedEntity;
+      const transform = objectTransformData(obj);
 
-      const pos = obj.position;
-      const rot = obj.quaternion;
-      const scl = obj.scale;
-
-      this.world.setComponent(this._attachedEntity as any, "Transform3D" as any, {
-        position: [pos.x, pos.y, pos.z],
-        rotation: [rot.x, rot.y, rot.z, rot.w],
-        scale: [scl.x, scl.y, scl.z],
-      } as any);
+      this.store.runWithoutDirty(() => {
+        this.world.setComponent(entity, "Transform3D", transform);
+      });
     });
 
     this.unsubSelection = store.subscribeSelection(() => {
@@ -105,5 +152,58 @@ export class GizmoManager {
 
     this.controls.attach(obj);
     this._attachedEntity = entity;
+  }
+
+  private beginTransformDrag(): void {
+    if (
+      this._attachedEntity == null ||
+      !this.world.isAlive(this._attachedEntity)
+    ) {
+      this.dragStart = null;
+      return;
+    }
+
+    const entity = this._attachedEntity;
+    const transform = this.world.getComponent(entity, "Transform3D");
+    this.dragStart = {
+      entity,
+      transform: transform
+        ? {
+            exists: true,
+            data: cloneTransformData(transform),
+          }
+        : { exists: false },
+      mode: this.controls.getMode(),
+    };
+  }
+
+  private commitTransformDrag(): void {
+    const dragStart = this.dragStart;
+    this.dragStart = null;
+
+    if (!dragStart || !this.world.isAlive(dragStart.entity)) {
+      return;
+    }
+
+    const object = this.binding.get(dragStart.entity);
+    const nextTransform = object
+      ? objectTransformData(object)
+      : this.world.hasComponent(dragStart.entity, "Transform3D")
+        ? this.world.getComponent(dragStart.entity, "Transform3D")
+        : null;
+    if (!nextTransform) {
+      return;
+    }
+
+    this.commandStack.execute(
+      createSetComponentSnapshotCommand(
+        this.world,
+        dragStart.entity,
+        "Transform3D",
+        dragStart.transform,
+        { exists: true, data: nextTransform },
+        modeCommandLabel(dragStart.mode)
+      )
+    );
   }
 }

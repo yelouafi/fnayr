@@ -1,4 +1,8 @@
-import type { TaggedUnionSchema, SchemaLike } from "../../engine/schema";
+import type {
+  ObjectSchema,
+  TaggedUnionSchema,
+  SchemaLike,
+} from "../../engine/schema";
 import { getDefault } from "../../engine/schema";
 import { SchemaField } from "./SchemaField";
 
@@ -7,6 +11,10 @@ type Props = {
   schema: TaggedUnionSchema;
   onChange: (value: Record<string, unknown>) => void;
 };
+
+function isAssetRefVariant(schema: SchemaLike | undefined): schema is ObjectSchema {
+  return schema?.type === "object" && schema.meta?.kind === "assetRef";
+}
 
 export function TaggedUnionField({ value, schema, onChange }: Props) {
   const tagKey = schema.tag ?? "kind";
@@ -42,16 +50,24 @@ export function TaggedUnionField({ value, schema, onChange }: Props) {
           ))}
         </select>
       </div>
-      {fieldEntries.map(([key, propSchema]) => (
-        <div key={key} data-schema-field={key}>
-          <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
-          <SchemaField
-            value={value[key]}
-            schema={propSchema as SchemaLike}
-            onChange={(v) => onChange({ ...value, [key]: v })}
-          />
-        </div>
-      ))}
+      {isAssetRefVariant(variantSchema) ? (
+        <SchemaField
+          value={value}
+          schema={variantSchema}
+          onChange={(next) => onChange(next as Record<string, unknown>)}
+        />
+      ) : (
+        fieldEntries.map(([key, propSchema]) => (
+          <div key={key} data-schema-field={key}>
+            <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
+            <SchemaField
+              value={value[key]}
+              schema={propSchema as SchemaLike}
+              onChange={(v) => onChange({ ...value, [key]: v })}
+            />
+          </div>
+        ))
+      )}
     </div>
   );
 }

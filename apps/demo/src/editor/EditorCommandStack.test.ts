@@ -9,6 +9,7 @@ import {
   createEntityCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
+  createSetComponentSnapshotCommand,
 } from "./EditorCommandStack";
 
 function createHarness() {
@@ -93,6 +94,50 @@ describe("EditorCommandStack", () => {
     expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
       1, 2, 3,
     ]);
+  });
+
+  it("undoes a component snapshot command after a live viewport mutation", () => {
+    const { world, store, commandStack } = createHarness();
+    const entity = world.createEntity();
+    const before = {
+      position: [0, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+    };
+    const after = {
+      position: [2, 0, -1] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+    };
+    world.setComponent(entity, "Transform3D", before);
+    commandStack.markClean();
+
+    store.runWithoutDirty(() => {
+      world.setComponent(entity, "Transform3D", after);
+    });
+    expect(store.isSceneDirty()).toBe(false);
+
+    commandStack.execute(
+      createSetComponentSnapshotCommand(
+        world,
+        entity,
+        "Transform3D",
+        { exists: true, data: before },
+        { exists: true, data: after },
+        "Move Entity"
+      )
+    );
+
+    expect(commandStack.getState().undoLabel).toBe("Move Entity");
+    expect(store.isSceneDirty()).toBe(true);
+
+    commandStack.undo();
+    expect(world.getComponent(entity, "Transform3D")).toEqual(before);
+    expect(store.isSceneDirty()).toBe(false);
+
+    commandStack.redo();
+    expect(world.getComponent(entity, "Transform3D")).toEqual(after);
+    expect(store.isSceneDirty()).toBe(true);
   });
 
   it("undoes and redoes entity creation", () => {

@@ -23,11 +23,30 @@ import { EulerField } from "./EulerField";
 import { AssetRefField } from "./AssetRefField";
 import { TextureSlotField, type TextureRef } from "./TextureSlotField";
 
-function isTextureAssetRefSchema(schema: SchemaLike): boolean {
-  if (schema.type !== "object" || schema.meta?.kind !== "assetRef") return false;
+const assetRefLiteralTypes = new Set([
+  "texture",
+  "glb",
+  "material",
+  "videoClip",
+  "audioClip",
+]);
+
+function literalAssetRefType(schema: SchemaLike): string | null {
+  if (schema.type !== "object") return null;
   const typeProp = (schema as ObjectSchema).properties?.type;
-  if (typeProp?.type !== "literal") return false;
-  return (typeProp as LiteralSchema).value === "texture";
+  if (typeProp?.type !== "literal") return null;
+  const value = (typeProp as LiteralSchema).value;
+  return typeof value === "string" && assetRefLiteralTypes.has(value)
+    ? value
+    : null;
+}
+
+function isAssetRefSchema(schema: ObjectSchema): boolean {
+  return schema.meta?.kind === "assetRef" || literalAssetRefType(schema) !== null;
+}
+
+function isTextureAssetRefSchema(schema: SchemaLike): boolean {
+  return literalAssetRefType(schema) === "texture";
 }
 
 type Props = {
@@ -156,7 +175,7 @@ export function SchemaField({ value, schema, onChange }: Props) {
 
     case "object": {
       const objSchema = schema as ObjectSchema;
-      if (objSchema.meta?.kind === "assetRef") {
+      if (isAssetRefSchema(objSchema)) {
         return (
           <AssetRefField
             value={value as Record<string, unknown>}

@@ -25,6 +25,10 @@ type ComponentSnapshot = {
   data: unknown;
 };
 
+type ComponentValueSnapshot<K extends ComponentKey> =
+  | { exists: true; data: ComponentData<Registry, K> }
+  | { exists: false };
+
 type EntitySnapshot = {
   entity: number;
   parent: number | undefined;
@@ -276,6 +280,50 @@ export function createSetComponentCommand<K extends ComponentKey>(
         world.removeComponent(entity, type);
       }
     },
+  };
+}
+
+export function createSetComponentSnapshotCommand<K extends ComponentKey>(
+  world: EcsWorld<Registry>,
+  entity: number,
+  type: K,
+  previous: ComponentValueSnapshot<K>,
+  next: ComponentValueSnapshot<K>,
+  label = `Edit ${String(type)}`
+): EditorCommand | null {
+  if (!world.isAlive(entity)) {
+    return null;
+  }
+
+  if (!previous.exists && !next.exists) {
+    return null;
+  }
+  if (previous.exists && next.exists && valuesEqual(previous.data, next.data)) {
+    return null;
+  }
+
+  const previousSnapshot = previous.exists
+    ? ({ exists: true, data: cloneValue(previous.data) } as const)
+    : ({ exists: false } as const);
+  const nextSnapshot = next.exists
+    ? ({ exists: true, data: cloneValue(next.data) } as const)
+    : ({ exists: false } as const);
+
+  function applySnapshot(snapshot: ComponentValueSnapshot<K>): void {
+    if (!world.isAlive(entity)) {
+      return;
+    }
+    if (snapshot.exists) {
+      world.setComponent(entity, type, cloneValue(snapshot.data) as never);
+    } else {
+      world.removeComponent(entity, type);
+    }
+  }
+
+  return {
+    label,
+    execute: () => applySnapshot(nextSnapshot),
+    undo: () => applySnapshot(previousSnapshot),
   };
 }
 

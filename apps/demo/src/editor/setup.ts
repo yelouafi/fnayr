@@ -234,7 +234,14 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     }
   }
 
-  const gizmo = new GizmoManager(world, binding, store, camera, canvas);
+  const gizmo = new GizmoManager(
+    world,
+    binding,
+    store,
+    commandStack,
+    camera,
+    canvas
+  );
   const controls = new EditorCameraControls(camera, canvas);
   controls.attach();
 

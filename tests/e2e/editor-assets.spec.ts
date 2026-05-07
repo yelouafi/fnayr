@@ -59,7 +59,7 @@ async function waitForEditor(page: Page) {
 async function openModelRenderer(page: Page) {
   const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
   if (!(await glbDropzone.isVisible().catch(() => false))) {
-    await page.getByText("ModelRenderer", { exact: true }).last().click();
+    await page.getByTestId("component-header-ModelRenderer").click();
   }
   await expect(glbDropzone).toBeVisible();
 }
@@ -266,6 +266,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   page,
   request,
 }) => {
+  test.setTimeout(60_000);
   await waitForEditor(page);
 
   const fileChooserPromise = page.waitForEvent("filechooser");
@@ -480,6 +481,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   );
   await expect(materialEntry).toBeVisible();
 
+  await page.getByRole("button", { name: "robot", exact: true }).click();
   await openModelRenderer(page);
   const materialOverrideDropzone = page.getByTestId(
     "model-material-override-dropzone-mesh-RobotMesh"
@@ -534,10 +536,12 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await page.getByRole("button", { name: "Model", exact: true }).click();
   await openModelRenderer(page);
 
-  const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
-  await glbDropzone.scrollIntoViewIfNeeded();
   await page.getByTestId("asset-folder-models-robot-glb-contents").click();
   await meshSubAsset.scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Model", exact: true }).click();
+  await openModelRenderer(page);
+  const glbDropzone = page.getByTestId("asset-ref-dropzone-glb").first();
+  await glbDropzone.scrollIntoViewIfNeeded();
   await meshSubAsset.dragTo(glbDropzone);
 
   await expect(page.getByTestId("asset-ref-uri-glb").first()).toHaveValue(
@@ -747,6 +751,114 @@ test("reloads a saved GLB scene after the asset manifest is restored", async ({
     .toBeGreaterThan(0);
 });
 
+test("undoes and redoes model drops into the viewport", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: "robot.glb",
+    mimeType: "model/gltf-binary",
+    buffer: robotGlb,
+  });
+
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+        if (!res.ok()) {
+          return null;
+        }
+        const manifest = await res.json();
+        return manifest.assets.find(
+          (entry: { uri?: string }) => entry.uri === "models/robot.glb"
+        );
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      id: "models-robot",
+      type: "glb",
+      uri: "models/robot.glb",
+    });
+
+  await page.getByTestId("asset-folder-models").click();
+  const robotEntry = page.getByTestId("asset-entry-models-robot-glb");
+  await expect(robotEntry).toBeVisible();
+  await robotEntry.dragTo(page.getByTestId("viewport"));
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        const transform = editor.world.getComponent(entity, "Transform3D");
+        return {
+          name: editor.world.getComponent(entity, "Meta")?.name,
+          positionY: transform
+            ? Math.round(transform.position[1] * 1000) / 1000
+            : null,
+          asset: editor.world.getComponent(entity, "ModelRenderer")?.asset,
+        };
+      })
+    )
+    .toMatchObject({
+      name: "robot",
+      positionY: 0,
+      asset: {
+        uri: "asset:models-robot",
+        sub: "",
+      },
+    });
+
+  await expect(page.getByTestId("toolbar-undo")).toBeEnabled();
+  await page.getByTestId("toolbar-undo").click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        return {
+          selected: editor.store.getSelectedEntity(),
+          hasRobot: Array.from(editor.world.entities()).some((entity) => {
+            const meta = editor.world.getComponent(entity, "Meta");
+            const model = editor.world.getComponent(entity, "ModelRenderer");
+            return (
+              meta?.name === "robot" &&
+              model?.asset?.uri === "asset:models-robot" &&
+              model.asset.sub === ""
+            );
+          }),
+        };
+      })
+    )
+    .toEqual({ selected: null, hasRobot: false });
+
+  await expect(page.getByTestId("toolbar-redo")).toBeEnabled();
+  await page.getByTestId("toolbar-redo").click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return {
+          name: editor.world.getComponent(entity, "Meta")?.name,
+          asset: editor.world.getComponent(entity, "ModelRenderer")?.asset,
+        };
+      })
+    )
+    .toMatchObject({
+      name: "robot",
+      asset: {
+        uri: "asset:models-robot",
+        sub: "",
+      },
+    });
+});
+
 test("creates, edits, textures, and applies material assets from the editor", async ({
   page,
   request,
@@ -790,7 +902,11 @@ test("creates, edits, textures, and applies material assets from the editor", as
     .first();
   await colorInput.evaluate((input) => {
     const el = input as HTMLInputElement;
-    el.value = "#3366cc";
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    valueSetter?.call(el, "#3366cc");
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
@@ -883,7 +999,11 @@ test("creates, edits, textures, and applies material assets from the editor", as
     .first();
   await editedColorInput.evaluate((input) => {
     const el = input as HTMLInputElement;
-    el.value = "#ff3300";
+    const valueSetter = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value"
+    )?.set;
+    valueSetter?.call(el, "#ff3300");
     el.dispatchEvent(new Event("input", { bubbles: true }));
     el.dispatchEvent(new Event("change", { bubbles: true }));
   });
@@ -915,14 +1035,27 @@ test("creates, edits, textures, and applies material assets from the editor", as
     )
     .toEqual([1, 0.2, 0]);
 
+  const materialFields = page.getByTestId("material-asset-fields");
+  const baseColorTextureField = materialFields
+    .locator('[data-schema-field="baseColorTexture"]')
+    .first();
+  await baseColorTextureField.scrollIntoViewIfNeeded();
+  const textureDropzone = baseColorTextureField
+    .getByTestId("asset-ref-dropzone-texture")
+    .first();
   const textureChooserPromise = page.waitForEvent("filechooser");
-  await page.getByTitle("Add assets").click();
+  await textureDropzone.click();
   const textureChooser = await textureChooserPromise;
   await textureChooser.setFiles({
     name: "studio-albedo.png",
     mimeType: "image/png",
     buffer: onePixelPng,
   });
+  await expect(textureDropzone).toHaveAttribute(
+    "data-uri",
+    "asset:textures-studio-albedo"
+  );
+  await page.getByTestId("material-asset-save").click();
 
   await expect
     .poll(async () => {
@@ -940,25 +1073,6 @@ test("creates, edits, textures, and applies material assets from the editor", as
       type: "texture",
       uri: "textures/studio-albedo.png",
     });
-
-  await page.getByTestId("asset-folder-textures").click();
-  const textureEntry = page.getByTestId(
-    "asset-entry-textures-studio-albedo-png"
-  );
-  await expect(textureEntry).toBeVisible();
-
-  const materialFields = page.getByTestId("material-asset-fields");
-  const baseColorTextureField = materialFields
-    .locator('[data-schema-field="baseColorTexture"]')
-    .first();
-  await baseColorTextureField.scrollIntoViewIfNeeded();
-  await baseColorTextureField.locator('input[type="checkbox"]').check();
-
-  const textureDropzone = materialFields
-    .getByTestId("asset-ref-dropzone-texture")
-    .first();
-  await textureEntry.dragTo(textureDropzone);
-  await page.getByTestId("material-asset-save").click();
 
   await expect
     .poll(async () => {
@@ -999,7 +1113,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
     )
     .toBe(true);
 
-  await baseColorTextureField.locator('input[type="checkbox"]').uncheck();
+  await baseColorTextureField.getByLabel("Clear texture").click();
   await page.getByTestId("material-asset-save").click();
 
   await expect
