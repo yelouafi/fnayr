@@ -69,3 +69,12 @@ export function useAssetDiagnostics(entity: number | null) {
   );
   return entity === null ? [] : assetDiagnostics.getEntityDiagnostics(entity);
 }
+
+export function useAllAssetDiagnostics() {
+  const { assetDiagnostics } = useEditor();
+  useSyncExternalStore(
+    assetDiagnostics.subscribe,
+    assetDiagnostics.getSnapshot
+  );
+  return assetDiagnostics.getAllDiagnostics();
+}

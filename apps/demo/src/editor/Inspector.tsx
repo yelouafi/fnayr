@@ -1,11 +1,8 @@
-import { type ChangeEvent, useState } from "react";
+import { type ChangeEvent, useEffect, useState } from "react";
 import {
   X,
   ChevronRight,
   ChevronDown,
-  AlertTriangle,
-  CheckCircle2,
-  Loader2,
   RefreshCw,
 } from "lucide-react";
 import {
@@ -19,70 +16,16 @@ import { SchemaField } from "./fields/SchemaField";
 import { getDefault } from "../engine/schema";
 import type { SchemaLike, TaggedUnionSchema } from "../engine/schema";
 import type { renderingRegistry } from "../engine/rendering/components";
-import type {
-  AssetDiagnostic,
-  AssetDiagnosticStatus,
-} from "./AssetDiagnosticsStore";
+import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import {
+  AssetDiagnosticIcon,
+  AssetStatusBadge,
+  assetDiagnosticStatusClass,
+  assetDiagnosticStatusLabel,
+  getWorstDiagnosticStatus,
+} from "./AssetDiagnosticsBadge";
 
 type ComponentKey = keyof typeof renderingRegistry;
-
-const assetDiagnosticStatusOrder: Record<AssetDiagnosticStatus, number> = {
-  error: 0,
-  loading: 1,
-  ready: 2,
-};
-
-function assetDiagnosticStatusLabel(status: AssetDiagnosticStatus): string {
-  switch (status) {
-    case "error":
-      return "Error";
-    case "loading":
-      return "Loading";
-    case "ready":
-      return "Ready";
-  }
-}
-
-function assetDiagnosticStatusClass(status: AssetDiagnosticStatus): string {
-  switch (status) {
-    case "error":
-      return "text-danger bg-danger-dim border-danger/30";
-    case "loading":
-      return "text-accent bg-accent-dim border-accent/30";
-    case "ready":
-      return "text-success bg-success-dim border-success/30";
-  }
-}
-
-function AssetDiagnosticIcon({
-  status,
-  size = 11,
-}: {
-  status: AssetDiagnosticStatus;
-  size?: number;
-}) {
-  if (status === "error") {
-    return <AlertTriangle size={size} strokeWidth={2} />;
-  }
-  if (status === "ready") {
-    return <CheckCircle2 size={size} strokeWidth={2} />;
-  }
-  return <Loader2 size={size} strokeWidth={2} />;
-}
-
-function getWorstDiagnosticStatus(
-  diagnostics: AssetDiagnostic[]
-): AssetDiagnosticStatus | null {
-  if (diagnostics.length === 0) {
-    return null;
-  }
-  return diagnostics
-    .map((diagnostic) => diagnostic.status)
-    .sort(
-      (left, right) =>
-        assetDiagnosticStatusOrder[left] - assetDiagnosticStatusOrder[right]
-    )[0];
-}
 
 function AssetDiagnosticSummary({
   diagnostics,
@@ -95,16 +38,11 @@ function AssetDiagnosticSummary({
   }
 
   return (
-    <span
-      data-testid={`asset-diagnostics-summary-${diagnostics[0]?.componentType}`}
-      className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none normal-case tracking-normal ${assetDiagnosticStatusClass(
-        status
-      )}`}
+    <AssetStatusBadge
+      testId={`asset-diagnostics-summary-${diagnostics[0]?.componentType}`}
+      status={status}
       title={`${diagnostics.length} runtime asset${diagnostics.length === 1 ? "" : "s"}`}
-    >
-      <AssetDiagnosticIcon status={status} />
-      {assetDiagnosticStatusLabel(status)}
-    </span>
+    />
   );
 }
 
@@ -198,10 +136,12 @@ function EmptyInspector({ label }: { label: string }) {
 }
 
 export function Inspector() {
-  const { world, assetDiagnostics } = useEditor();
+  const { world, assetDiagnostics, store } = useEditor();
   const selectedEntity = useSelectedEntity();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
+  const selectedComponentType =
+    selectedEntity === null ? null : store.getSelectedComponentType();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() => {
     const initial: Record<string, boolean> = {};
     for (const key of Object.keys(world.registry)) {
@@ -209,6 +149,19 @@ export function Inspector() {
     }
     return initial;
   });
+
+  useEffect(() => {
+    if (selectedEntity === null || !selectedComponentType) {
+      return;
+    }
+
+    setCollapsed((prev) =>
+      prev[selectedComponentType] === false
+        ? prev
+        : { ...prev, [selectedComponentType]: false }
+    );
+    store.clearSelectedComponentType();
+  }, [selectedComponentType, selectedEntity, store]);
 
   if (selectedAsset) {
     return <AssetInspector />;

@@ -154,6 +154,45 @@ export class AssetDiagnosticsStore {
     );
   }
 
+  getAllDiagnostics(): AssetDiagnostic[] {
+    return Array.from(this.collectDiagnostics());
+  }
+
+  getDiagnosticsByStatus(status: AssetDiagnosticStatus): AssetDiagnostic[] {
+    return Array.from(this.collectDiagnostics()).filter(
+      (diagnostic) => diagnostic.status === status
+    );
+  }
+
+  getDiagnosticsForUri(uri: string): AssetDiagnostic[] {
+    return this.getDiagnosticsForUris([uri]);
+  }
+
+  getDiagnosticsForUris(
+    uris: readonly string[],
+    options: { sub?: string } = {}
+  ): AssetDiagnostic[] {
+    const candidates = new Set(uris.filter(Boolean));
+    if (candidates.size === 0) {
+      return [];
+    }
+
+    return Array.from(this.collectDiagnostics()).filter((diagnostic) => {
+      if (
+        !candidates.has(diagnostic.uri) &&
+        !candidates.has(diagnostic.resolvedUri)
+      ) {
+        return false;
+      }
+
+      if (options.sub === undefined) {
+        return true;
+      }
+
+      return (diagnostic.sub ?? "") === options.sub;
+    });
+  }
+
   retry(diagnostic: Pick<AssetDiagnostic, "key" | "type" | "uri">): void {
     const key =
       diagnostic.key || AssetManager.cacheKey(diagnostic.type, diagnostic.uri);

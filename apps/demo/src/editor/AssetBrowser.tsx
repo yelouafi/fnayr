@@ -21,6 +21,7 @@ import {
 } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
+  useAllAssetDiagnostics,
   useEditor,
   useProjectFolder,
   useThumbnailCache,
@@ -28,14 +29,16 @@ import {
 import type { TreeNode } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
-import type { EcsWorld } from "../engine/ecs/world";
-import type { renderingRegistry } from "../engine/rendering/components";
 import { inferAssetType, type AssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
-
-type Registry = typeof renderingRegistry;
+import { findAssetUsageNames } from "./AssetReferences";
+import {
+  AssetStatusBadge,
+  getWorstDiagnosticStatus,
+} from "./AssetDiagnosticsBadge";
+import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
 
 type FolderOption = {
   path: string;
@@ -123,36 +126,6 @@ function clampAssetBrowserHeight(
   );
 }
 
-/** Recursively search a value for any `uri` property matching one of the paths. */
-function deepHasAnyUri(value: unknown, uris: Set<string>): boolean {
-  if (value == null || typeof value !== "object") return false;
-  const obj = value as Record<string, unknown>;
-  if (typeof obj.uri === "string" && uris.has(obj.uri)) return true;
-  for (const v of Object.values(obj)) {
-    if (deepHasAnyUri(v, uris)) return true;
-  }
-  return false;
-}
-
-/** Return entity names that reference the given asset path. */
-function findUsages(world: EcsWorld<Registry>, assetUris: string[]): string[] {
-  const users: string[] = [];
-  const uris = new Set(assetUris);
-  const compTypes = ["MeshRenderer", "ModelRenderer"] as const;
-  world.forEachEntity((entity) => {
-    for (const comp of compTypes) {
-      if (!world.hasComponent(entity, comp)) continue;
-      const data = world.getComponent(entity, comp);
-      if (deepHasAnyUri(data, uris)) {
-        const meta = world.getComponent(entity, "Meta") as { name: string } | undefined;
-        users.push(meta?.name || `Entity ${entity}`);
-        break;
-      }
-    }
-  });
-  return users;
-}
-
 function testIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
@@ -217,6 +190,33 @@ function getStableUriForFile(
 ): string {
   const entry = assetManifestStore.getEntryByUri(path);
   return entry ? assetManifestStore.stableUriForEntry(entry) : path;
+}
+
+function getAssetUrisForFile(
+  assetManifestStore: AssetManifestStore,
+  path: string
+): string[] {
+  return Array.from(
+    new Set([path, getStableUriForFile(assetManifestStore, path)])
+  );
+}
+
+function getDiagnosticsForAssetUris(
+  diagnostics: readonly AssetDiagnostic[],
+  uris: readonly string[],
+  sub?: string
+): AssetDiagnostic[] {
+  const candidates = new Set(uris);
+  return diagnostics.filter((diagnostic) => {
+    if (
+      !candidates.has(diagnostic.uri) &&
+      !candidates.has(diagnostic.resolvedUri)
+    ) {
+      return false;
+    }
+
+    return sub === undefined || (diagnostic.sub ?? "") === sub;
+  });
 }
 
 function createGltfSubAssetItems(
@@ -419,6 +419,7 @@ type FileEntryProps = {
   node: TreeNode & { kind: "file" };
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  diagnostics: AssetDiagnostic[];
   onDelete: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
   onOpenContainer: (path: string) => void;
@@ -429,6 +430,7 @@ function FileEntry({
   node,
   thumbnailCache,
   assetManifestStore,
+  diagnostics,
   onDelete,
   onInspectFile,
   onOpenContainer,
@@ -445,6 +447,7 @@ function FileEntry({
     ? assetManifestStore.stableUriForEntry(catalogEntry)
     : node.path;
   const isGltfContainer = assetType === "glb" && subAssets.length > 0;
+  const diagnosticStatus = getWorstDiagnosticStatus(diagnostics);
 
   const setFileDragPayload = (e: React.DragEvent, subAsset?: GltfSubAsset) => {
     const inferredType = inferAssetType(node.name);
@@ -493,6 +496,14 @@ function FileEntry({
         <span className="w-full truncate text-center" title={node.name}>
           {node.name}
         </span>
+        {diagnosticStatus && (
+          <AssetStatusBadge
+            testId={`asset-health-${testIdPart(node.path)}`}
+            status={diagnosticStatus}
+            title={`${diagnostics.length} runtime reference${diagnostics.length === 1 ? "" : "s"}`}
+            className="absolute left-1 top-1"
+          />
+        )}
         {isGltfContainer && (
           <span
             data-testid={`asset-container-count-${testIdPart(node.path)}`}
@@ -519,6 +530,7 @@ function FileEntry({
 
 type GltfSubAssetEntryProps = {
   item: GltfSubAssetItem;
+  diagnostics: AssetDiagnostic[];
   onInspectSubAsset: (asset: {
     path: string;
     name: string;
@@ -534,11 +546,13 @@ type GltfSubAssetEntryProps = {
 
 function GltfSubAssetEntry({
   item,
+  diagnostics,
   onInspectSubAsset,
   selected,
 }: GltfSubAssetEntryProps) {
   const draggable = canDragGltfSubAsset(item.subAsset);
   const detail = gltfSubAssetDetail(item.subAsset);
+  const diagnosticStatus = getWorstDiagnosticStatus(diagnostics);
 
   const setDragPayload = (e: React.DragEvent) => {
     const data = JSON.stringify({
@@ -584,6 +598,14 @@ function GltfSubAssetEntry({
       <span className="w-full truncate text-center" title={item.name}>
         {item.name}
       </span>
+      {diagnosticStatus && (
+        <AssetStatusBadge
+          testId={`asset-health-${testIdPart(item.path)}`}
+          status={diagnosticStatus}
+          title={`${diagnostics.length} runtime reference${diagnostics.length === 1 ? "" : "s"}`}
+          className="absolute left-1 top-1"
+        />
+      )}
       <span className="absolute bottom-1 right-1 rounded bg-surface px-1 text-[10px] leading-4 text-muted/80">
         {item.subAsset.kind}
       </span>
@@ -656,6 +678,7 @@ type FolderContentsProps = {
   nodes: FolderContentNode[];
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  assetDiagnostics: AssetDiagnostic[];
   onDelete: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
   onInspectSubAsset: (asset: {
@@ -679,6 +702,7 @@ function FolderContents({
   nodes,
   thumbnailCache,
   assetManifestStore,
+  assetDiagnostics,
   onDelete,
   onInspectFile,
   onInspectSubAsset,
@@ -713,6 +737,11 @@ function FolderContents({
           <GltfSubAssetEntry
             key={node.path}
             item={node}
+            diagnostics={getDiagnosticsForAssetUris(
+              assetDiagnostics,
+              [node.parentPath, node.stableUri],
+              node.subAsset.id
+            )}
             onInspectSubAsset={onInspectSubAsset}
             selected={node.path === selectedSubAssetPath}
           />
@@ -722,6 +751,10 @@ function FolderContents({
             node={node as TreeNode & { kind: "file" }}
             thumbnailCache={thumbnailCache}
             assetManifestStore={assetManifestStore}
+            diagnostics={getDiagnosticsForAssetUris(
+              assetDiagnostics,
+              getAssetUrisForFile(assetManifestStore, node.path)
+            )}
             onDelete={onDelete}
             onInspectFile={onInspectFile}
             onOpenContainer={onOpenContainer}
@@ -738,6 +771,7 @@ export function AssetBrowser() {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const assetDiagnostics = useAllAssetDiagnostics();
   const {
     selectedAsset,
     inspectFileAsset,
@@ -968,7 +1002,7 @@ export function AssetBrowser() {
       path,
       ...catalogEntries.map((entry) => assetManifestStore.stableUriForEntry(entry)),
     ];
-    const users = findUsages(world, assetUris);
+    const users = findAssetUsageNames(world, { uris: assetUris });
     const manifestReferences = assetManifestStore.findReferencesToUri(path);
     const dependencyUsers = manifestReferences
       .filter((ref) => ref.kind === "dependency")
@@ -1294,6 +1328,7 @@ export function AssetBrowser() {
               nodes={selectedFolder.children}
               thumbnailCache={thumbnailCache}
               assetManifestStore={assetManifestStore}
+              assetDiagnostics={assetDiagnostics}
               onDelete={handleDelete}
               onInspectFile={inspectFileAsset}
               onInspectSubAsset={inspectSubAsset}

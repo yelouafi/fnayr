@@ -9,6 +9,7 @@ export class EditorStore<
   Res extends ResourceRegistry = {},
 > {
   private selectedEntity: number | null = null;
+  private selectedComponentType: string | null = null;
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
   private readonly sceneListeners = new Set<() => void>();
@@ -39,6 +40,7 @@ export class EditorStore<
     this.unsubEntityDestroyed = world.onEntityDestroyed((entity: number) => {
       if (entity === this.selectedEntity) {
         this.selectedEntity = null;
+        this.selectedComponentType = null;
         this.selectionVersion++;
         this.notifySelection();
       }
@@ -55,6 +57,30 @@ export class EditorStore<
   selectEntity(entity: number | null): void {
     if (entity === this.selectedEntity) return;
     this.selectedEntity = entity;
+    this.selectedComponentType = null;
+    this.selectionVersion++;
+    this.notifySelection();
+  }
+
+  focusEntityComponent(entity: number, componentType: string): void {
+    if (!this.world.isAlive(entity)) {
+      return;
+    }
+    this.selectedEntity = entity;
+    this.selectedComponentType = componentType;
+    this.selectionVersion++;
+    this.notifySelection();
+  }
+
+  getSelectedComponentType(): string | null {
+    return this.selectedComponentType;
+  }
+
+  clearSelectedComponentType(): void {
+    if (this.selectedComponentType === null) {
+      return;
+    }
+    this.selectedComponentType = null;
     this.selectionVersion++;
     this.notifySelection();
   }

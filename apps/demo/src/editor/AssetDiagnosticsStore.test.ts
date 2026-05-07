@@ -130,6 +130,72 @@ describe("AssetDiagnosticsStore", () => {
     ]);
   });
 
+  it("queries diagnostics by status, stable URI, resolved URI, and sub-asset", () => {
+    const assetManager = new AssetManager();
+    const slots = new Map<string, SlotEntry>([
+      [
+        "1:ModelRenderer:asset",
+        slot({
+          key: "glb::asset:models-robot",
+          componentType: "ModelRenderer",
+          path: ["asset"],
+          pathKey: "asset",
+          type: "glb",
+          uri: "asset:models-robot",
+          sub: "node/RobotRoot",
+          status: "pending",
+        }),
+      ],
+      [
+        "2:MeshRenderer:material.baseColorTexture",
+        slot({
+          key: "",
+          componentType: "MeshRenderer",
+          path: ["material", "baseColorTexture"],
+          pathKey: "material.baseColorTexture",
+          type: "texture",
+          uri: "asset:textures-missing",
+          status: "failed",
+        }),
+      ],
+    ]);
+    const store = new AssetDiagnosticsStore({
+      slots,
+      assetManager,
+      assetManifestStore: manifestStore((uri) =>
+        uri === "asset:models-robot" ? "models/robot.glb" : uri
+      ),
+      retryFailed: vi.fn(),
+    });
+
+    expect(store.getAllDiagnostics()).toHaveLength(2);
+    expect(store.getDiagnosticsByStatus("loading")).toMatchObject([
+      {
+        entity: 1,
+        uri: "asset:models-robot",
+        resolvedUri: "models/robot.glb",
+      },
+    ]);
+    expect(store.getDiagnosticsByStatus("error")).toMatchObject([
+      {
+        entity: 2,
+        uri: "asset:textures-missing",
+      },
+    ]);
+    expect(store.getDiagnosticsForUri("asset:models-robot")).toHaveLength(1);
+    expect(store.getDiagnosticsForUri("models/robot.glb")).toHaveLength(1);
+    expect(
+      store.getDiagnosticsForUris(["models/robot.glb"], {
+        sub: "node/RobotRoot",
+      })
+    ).toHaveLength(1);
+    expect(
+      store.getDiagnosticsForUris(["models/robot.glb"], {
+        sub: "mesh/RobotMesh",
+      })
+    ).toHaveLength(0);
+  });
+
   it("notifies subscribers on signature changes and retries failed slots", () => {
     const assetManager = new AssetManager();
     const retryFailed = vi.fn();

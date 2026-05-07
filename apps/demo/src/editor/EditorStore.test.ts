@@ -67,6 +67,31 @@ describe("EditorStore scene dirty state", () => {
     store.dispose();
   });
 
+  it("tracks focused components as selection state without dirtying the scene", () => {
+    const world = createWorld(renderingRegistry);
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Box" });
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeSelection(listener);
+    store.focusEntityComponent(entity, "MeshRenderer");
+
+    expect(store.getSelectedEntity()).toBe(entity);
+    expect(store.getSelectedComponentType()).toBe("MeshRenderer");
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.clearSelectedComponentType();
+    expect(store.getSelectedComponentType()).toBeNull();
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    store.dispose();
+  });
+
   it("suppresses load/setup mutations and clears dirty when scene metadata is set", () => {
     const world = createWorld(renderingRegistry);
     const store = new EditorStore(world);

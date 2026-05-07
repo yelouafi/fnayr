@@ -10,18 +10,30 @@ import {
   Save,
   X,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   StandardMaterial,
   type StandardMaterialData,
 } from "@fnayr/three-engine";
-import { useAssetInspector } from "./AssetInspectorContext";
 import {
+  useAssetInspector,
+  type SelectedAsset,
+} from "./AssetInspectorContext";
+import {
+  useAllAssetDiagnostics,
+  useEditor,
+  useEntities,
   useAssetManifestStore,
   useProjectFolder,
   useThumbnailCache,
 } from "./useEditor";
 import { SchemaField } from "./fields/SchemaField";
+import { findAssetUsages, type AssetUsage } from "./AssetReferences";
+import {
+  AssetStatusBadge,
+  getWorstDiagnosticStatus,
+} from "./AssetDiagnosticsBadge";
+import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
 
 type TexturePreviewState =
   | { status: "idle"; src: null; width: null; height: null }
@@ -38,6 +50,10 @@ const initialTexturePreview: TexturePreviewState = {
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
+}
+
+function testIdPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
 
 function assetIcon(type: string | null, size = 18) {
@@ -166,6 +182,99 @@ function CopyButton({
   );
 }
 
+function usageQueryForAsset(
+  selectedAsset: SelectedAsset | null
+): { uris: string[]; sub?: string } | null {
+  if (!selectedAsset || selectedAsset.kind === "folder") {
+    return null;
+  }
+
+  if (selectedAsset.kind === "subasset") {
+    return {
+      uris: Array.from(
+        new Set([selectedAsset.parentPath, selectedAsset.stableUri])
+      ),
+      sub: selectedAsset.subId,
+    };
+  }
+
+  return {
+    uris: Array.from(new Set([selectedAsset.path, selectedAsset.stableUri])),
+  };
+}
+
+function diagnosticsForUsage(
+  diagnostics: readonly AssetDiagnostic[],
+  usage: AssetUsage
+): AssetDiagnostic[] {
+  return diagnostics.filter((diagnostic) => {
+    if (
+      diagnostic.entity !== usage.entity ||
+      diagnostic.componentType !== usage.componentType
+    ) {
+      return false;
+    }
+
+    const sameUri =
+      diagnostic.uri === usage.uri || diagnostic.resolvedUri === usage.uri;
+    const sameSub = (diagnostic.sub ?? "") === (usage.sub ?? "");
+    return sameUri && sameSub;
+  });
+}
+
+function AssetUsagePanel({
+  usages,
+  diagnostics,
+  onOpenUsage,
+}: {
+  usages: AssetUsage[];
+  diagnostics: readonly AssetDiagnostic[];
+  onOpenUsage: (usage: AssetUsage) => void;
+}) {
+  return (
+    <div data-testid="asset-usages" className="border-b border-subtle px-3 py-2">
+      <div className="text-muted text-label mb-1 font-medium">Used by</div>
+      {usages.length === 0 ? (
+        <div className="text-label text-muted">No scene references</div>
+      ) : (
+        <div className="flex flex-col gap-1">
+          {usages.map((usage) => {
+            const usageDiagnostics = diagnosticsForUsage(diagnostics, usage);
+            const status = getWorstDiagnosticStatus(usageDiagnostics);
+            return (
+              <button
+                key={`${usage.entity}:${usage.componentType}:${usage.pathKey}:${usage.uri}:${usage.sub ?? ""}`}
+                type="button"
+                data-testid={`asset-usage-${usage.entity}-${testIdPart(
+                  usage.componentType
+                )}-${testIdPart(usage.pathKey)}`}
+                onClick={() => onOpenUsage(usage)}
+                className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-2 py-1 text-left text-secondary hover:bg-surface hover:text-primary cursor-pointer"
+                title={`${usage.entityName} / ${usage.componentType} / ${usage.pathKey}`}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate text-body font-medium">
+                    {usage.entityName}
+                  </span>
+                  <span className="block truncate text-label text-muted">
+                    {usage.componentType} / {usage.pathKey}
+                  </span>
+                </span>
+                {status && (
+                  <AssetStatusBadge
+                    status={status}
+                    title={`${usageDiagnostics.length} runtime reference${usageDiagnostics.length === 1 ? "" : "s"}`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function TexturePreview({
   fallbackSrc,
   state,
@@ -212,6 +321,9 @@ function TexturePreview({
 }
 
 export function AssetInspector() {
+  const { world, store } = useEditor();
+  const entityVersion = useEntities();
+  const assetDiagnostics = useAllAssetDiagnostics();
   const {
     selectedAsset,
     materialDraft,
@@ -225,6 +337,18 @@ export function AssetInspector() {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const usageQuery = useMemo(
+    () => usageQueryForAsset(selectedAsset),
+    [selectedAsset]
+  );
+  const usages = useMemo(
+    () => (usageQuery ? findAssetUsages(world, usageQuery) : []),
+    [entityVersion, usageQuery, world]
+  );
+  const handleOpenUsage = (usage: AssetUsage) => {
+    store.focusEntityComponent(usage.entity, usage.componentType);
+    closeAssetInspector();
+  };
   const texturePath =
     selectedAsset?.kind === "file" && selectedAsset.assetType === "texture"
       ? selectedAsset.path
@@ -429,6 +553,13 @@ export function AssetInspector() {
               )}
             </>
           )}
+          {selectedAsset.kind !== "folder" && (
+            <AssetUsagePanel
+              usages={usages}
+              diagnostics={assetDiagnostics}
+              onOpenUsage={handleOpenUsage}
+            />
+          )}
         </div>
       </div>
     );
@@ -488,6 +619,12 @@ export function AssetInspector() {
             ))}
           </div>
         )}
+
+        <AssetUsagePanel
+          usages={usages}
+          diagnostics={assetDiagnostics}
+          onOpenUsage={handleOpenUsage}
+        />
 
         <div
           data-testid="material-asset-fields"

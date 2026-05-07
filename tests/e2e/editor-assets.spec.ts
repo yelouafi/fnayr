@@ -205,6 +205,26 @@ test("imports assets through the editor catalog and authors stable asset refs", 
     )
     .toBe("asset:textures-albedo");
 
+  await expect(page.getByTestId("asset-health-textures-albedo-png")).toHaveText(
+    "Ready",
+    { timeout: 5_000 }
+  );
+  await assetEntry.click();
+  const usagePanel = page
+    .getByTestId("right-sidebar")
+    .getByTestId("asset-usages");
+  await expect(usagePanel).toContainText("Box");
+  await expect(usagePanel).toContainText(
+    "MeshRenderer / material.baseColorTexture"
+  );
+  await usagePanel.getByRole("button", { name: /Box/ }).click();
+  await expect(
+    page.getByTestId("right-sidebar").getByTestId("asset-inspector")
+  ).toHaveCount(0);
+  await expect(page.getByTestId("asset-ref-uri-texture").first()).toHaveValue(
+    "asset:textures-albedo"
+  );
+
   await page.reload();
   await page.waitForFunction(() => {
     const editor = (window as any).__editor;
