@@ -3,6 +3,15 @@ import * as THREE from "three";
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
 
+function isEditableKeyTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 export class EditorCameraControls {
   target = new THREE.Vector3(0, 0.5, 0);
 
@@ -98,11 +107,9 @@ export class EditorCameraControls {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    if (
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLTextAreaElement
-    )
+    if (isEditableKeyTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
       return;
+    }
     this.keyStates.add(e.code);
   };
 

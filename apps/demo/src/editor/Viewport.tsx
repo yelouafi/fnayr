@@ -112,6 +112,9 @@ export function Viewport({ session }: Props) {
       ) {
         return;
       }
+      if (e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
       switch (e.key.toLowerCase()) {
         case "w":
           gizmo.setMode("translate");

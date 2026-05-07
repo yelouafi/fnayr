@@ -18,6 +18,7 @@ import {
   useSelectedEntity,
 } from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
+import { getUndoRedoShortcut } from "./editorShortcuts";
 
 function ToolbarButton({
   onClick,
@@ -56,6 +57,15 @@ function ToolbarSeparator() {
   return <div className="w-px h-4 bg-subtle mx-0.5" />;
 }
 
+function isEditableShortcutTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLInputElement ||
+    target instanceof HTMLTextAreaElement ||
+    target instanceof HTMLSelectElement ||
+    (target instanceof HTMLElement && target.isContentEditable)
+  );
+}
+
 export function Toolbar() {
   const { store, binding, controls, sceneController, commandStack } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
@@ -68,35 +78,32 @@ export function Toolbar() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (
-        e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement ||
-        (e.target instanceof HTMLElement && e.target.isContentEditable)
-      ) {
+      if (isEditableShortcutTarget(e.target)) {
         return;
       }
 
-      const modifier = e.metaKey || e.ctrlKey;
-      if (!modifier || sceneBusy) {
+      const shortcut = getUndoRedoShortcut(e);
+      if (!shortcut) {
         return;
       }
 
-      const key = e.key.toLowerCase();
-      if (key === "z" && !e.shiftKey && commandState.canUndo) {
-        e.preventDefault();
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+
+      if (sceneBusy) {
+        return;
+      }
+
+      if (shortcut === "undo" && commandState.canUndo) {
         commandStack.undo();
-      } else if (
-        ((key === "z" && e.shiftKey) || key === "y") &&
-        commandState.canRedo
-      ) {
-        e.preventDefault();
+      } else if (shortcut === "redo" && commandState.canRedo) {
         commandStack.redo();
       }
     }
 
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [commandStack, commandState.canRedo, commandState.canUndo, sceneBusy]);
 
   async function handleSave() {
@@ -150,8 +157,8 @@ export function Toolbar() {
         testId="toolbar-undo"
         title={
           commandState.undoLabel
-            ? `Undo ${commandState.undoLabel} (Ctrl+Z)`
-            : "Undo (Ctrl+Z)"
+            ? `Undo ${commandState.undoLabel} (Ctrl/Cmd+Z)`
+            : "Undo (Ctrl/Cmd+Z)"
         }
       >
         <Undo2 size={14} strokeWidth={1.75} />
@@ -162,8 +169,8 @@ export function Toolbar() {
         testId="toolbar-redo"
         title={
           commandState.redoLabel
-            ? `Redo ${commandState.redoLabel} (Ctrl+Y)`
-            : "Redo (Ctrl+Y)"
+            ? `Redo ${commandState.redoLabel} (Ctrl/Cmd+Y)`
+            : "Redo (Ctrl/Cmd+Y)"
         }
       >
         <Redo2 size={14} strokeWidth={1.75} />
