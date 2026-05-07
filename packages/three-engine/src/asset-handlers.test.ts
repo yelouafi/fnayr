@@ -152,6 +152,62 @@ describe("three-engine asset handlers", () => {
     expect(runtime.get(entity)).toBeUndefined();
   });
 
+  it("applies and updates model shadow settings for ready glTF assets", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const entity = world.createEntity();
+    const source = new THREE.Group();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    mesh.name = "Body";
+    source.add(mesh);
+    world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "robot.glb",
+      },
+      castShadow: false,
+      receiveShadow: true,
+    });
+
+    const handler = createModelHandler<typeof threeEngineRegistry>();
+    handler.onReady(
+      entity,
+      { gltf: { scene: source } },
+      createSlot({
+        key: "glb::robot.glb",
+        componentType: "ModelRenderer",
+        path: ["asset"],
+        pathKey: "asset",
+        type: "glb",
+        uri: "robot.glb",
+      }),
+      world,
+      runtime
+    );
+
+    const clonedMesh = runtime.get(entity)!.getObjectByName("Body") as THREE.Mesh;
+    expect(clonedMesh.castShadow).toBe(false);
+    expect(clonedMesh.receiveShadow).toBe(true);
+
+    world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "robot.glb",
+      },
+      castShadow: true,
+      receiveShadow: false,
+    });
+    handler.onUpdated?.(entity, world, runtime);
+
+    expect(clonedMesh.castShadow).toBe(true);
+    expect(clonedMesh.receiveShadow).toBe(false);
+  });
+
   it("reapplies glTF material overrides when material assets become ready", () => {
     const world = createWorld(threeEngineRegistry);
     const runtime = new RenderRuntime(world);

@@ -15,8 +15,10 @@ import { useAssetInspector } from "./AssetInspectorContext";
 import { SchemaField } from "./fields/SchemaField";
 import { getDefault } from "../engine/schema";
 import type { SchemaLike, TaggedUnionSchema } from "../engine/schema";
+import type { ModelRendererData } from "@fnayr/three-engine";
 import type { renderingRegistry } from "../engine/rendering/components";
 import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
   AssetDiagnosticIcon,
   AssetStatusBadge,
@@ -245,6 +247,16 @@ export function Inspector() {
         const componentDiagnostics = diagnostics.filter(
           (diagnostic) => diagnostic.componentType === type
         );
+        const handleComponentChange = (newValue: unknown) => {
+          commandStack.execute(
+            createSetComponentCommand(
+              world,
+              selectedEntity,
+              type,
+              newValue as never
+            )
+          );
+        };
 
         return (
           <div key={type} className="border-b border-subtle">
@@ -278,20 +290,19 @@ export function Inspector() {
             </div>
             {!isCollapsed && (
               <div className="px-3 py-2">
-                <SchemaField
-                  value={data}
-                  schema={schema}
-                  onChange={(newValue) => {
-                    commandStack.execute(
-                      createSetComponentCommand(
-                        world,
-                        selectedEntity,
-                        type,
-                        newValue as never
-                      )
-                    );
-                  }}
-                />
+                {type === "ModelRenderer" ? (
+                  <ModelRendererInspector
+                    value={data as ModelRendererData}
+                    diagnostics={componentDiagnostics}
+                    onChange={handleComponentChange as (value: ModelRendererData) => void}
+                  />
+                ) : (
+                  <SchemaField
+                    value={data}
+                    schema={schema}
+                    onChange={handleComponentChange}
+                  />
+                )}
                 <AssetDiagnosticsPanel
                   diagnostics={componentDiagnostics}
                   onRetry={(diagnostic) => assetDiagnostics.retry(diagnostic)}

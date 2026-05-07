@@ -64,6 +64,15 @@ function getGltfMeshSubAssets(
   assetManifestStore: AssetManifestStore,
   uri: string
 ): GltfSubAsset[] {
+  return getGltfSubAssets(assetManifestStore, uri).filter(
+    (subAsset) => subAsset.kind === "mesh"
+  );
+}
+
+function getGltfSubAssets(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): GltfSubAsset[] {
   const catalogUri = assetManifestStore.resolveCatalogUri(uri);
   const entry = assetManifestStore.getEntryByUri(catalogUri);
   const gltf = isRecord(entry?.meta?.gltf) ? entry.meta.gltf : undefined;
@@ -73,11 +82,25 @@ function getGltfMeshSubAssets(
       return false;
     }
     return (
-      subAsset.kind === "mesh" &&
+      typeof subAsset.kind === "string" &&
       typeof subAsset.id === "string" &&
       typeof subAsset.label === "string"
     );
   });
+}
+
+function gltfMaterialLabelsForMesh(
+  mesh: GltfSubAsset,
+  materials: GltfSubAsset[]
+): string {
+  const indices = mesh.materialIndices ?? [];
+  if (indices.length === 0) {
+    return "";
+  }
+  const byIndex = new Map(materials.map((material) => [material.index, material]));
+  return indices
+    .map((index) => byIndex.get(index)?.label ?? `material ${index}`)
+    .join(", ");
 }
 
 function getMaterialOverrides(
@@ -313,6 +336,12 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     assetType === "glb" && uri
       ? getGltfMeshSubAssets(assetManifestStore, uri)
       : [];
+  const gltfMaterialSubAssets =
+    assetType === "glb" && uri
+      ? getGltfSubAssets(assetManifestStore, uri).filter(
+          (subAsset) => subAsset.kind === "material"
+        )
+      : [];
   const materialOverrides = getMaterialOverrides(value);
   const activeMaterialOverrideCount = gltfMeshSubAssets.filter(
     (subAsset) => materialOverrides[subAsset.id] !== undefined
@@ -417,7 +446,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         <div data-testid="model-material-overrides" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <div className="text-muted text-label font-medium">
-              material overrides
+              mesh material overrides
             </div>
             <span
               data-testid="model-material-override-count"
@@ -432,6 +461,10 @@ export function AssetRefField({ value, schema, onChange }: Props) {
             const summary = enabled
               ? describeMaterialOverride(override, assetManifestStore)
               : "";
+            const materialLabels = gltfMaterialLabelsForMesh(
+              subAsset,
+              gltfMaterialSubAssets
+            );
             return (
               <div
                 key={subAsset.id}
@@ -450,8 +483,15 @@ export function AssetRefField({ value, schema, onChange }: Props) {
                         )
                       }
                     />
-                    <span className="truncate flex-1 text-secondary text-body">
-                      {subAsset.label}
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-secondary text-body">
+                        {subAsset.label}
+                      </span>
+                      {materialLabels && (
+                        <span className="block truncate text-muted text-label">
+                          {materialLabels}
+                        </span>
+                      )}
                     </span>
                   </label>
                   {enabled && (

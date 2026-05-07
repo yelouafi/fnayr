@@ -664,6 +664,45 @@ describe("three-engine primitive rendering", () => {
     );
   });
 
+  it("applies model shadow settings to cloned glTF meshes", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const source = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    const child = new THREE.Mesh(
+      new THREE.BoxGeometry(),
+      new THREE.MeshBasicMaterial()
+    );
+    body.name = "Body";
+    child.name = "Child";
+    body.add(child);
+    source.add(body);
+
+    const clone = instantiateGltfModel(
+      { gltf: { scene: source } },
+      {
+        entity: world.createEntity(),
+        world,
+        runtime,
+        castShadow: true,
+        receiveShadow: true,
+      }
+    );
+    const clonedMeshes: THREE.Mesh[] = [];
+    clone.traverse((node) => {
+      if ((node as THREE.Mesh).isMesh) {
+        clonedMeshes.push(node as THREE.Mesh);
+      }
+    });
+
+    expect(clonedMeshes).toHaveLength(2);
+    expect(clonedMeshes.every((mesh) => mesh.castShadow)).toBe(true);
+    expect(clonedMeshes.every((mesh) => mesh.receiveShadow)).toBe(true);
+  });
+
   it("applies and clears glTF material overrides in place", () => {
     const source = new THREE.Group();
     const mesh = new THREE.Mesh(

@@ -171,6 +171,8 @@ export const MeshRenderer = defineSchema(
 export const ModelRenderer = defineSchema(
   s.object({
     asset: GlbAssetRef,
+    castShadow: s.optional(s.boolean({ default: false })),
+    receiveShadow: s.optional(s.boolean({ default: false })),
   })
 );
 

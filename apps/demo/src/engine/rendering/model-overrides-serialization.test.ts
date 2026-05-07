@@ -40,6 +40,8 @@ describe("ModelRenderer material override serialization", () => {
           },
         },
       },
+      castShadow: true,
+      receiveShadow: false,
     };
 
     world.setComponent(entity, "ModelRenderer", modelRenderer);

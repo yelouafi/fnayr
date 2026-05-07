@@ -195,3 +195,104 @@ test("updates transform tool mode, space, and snapping from editor controls", as
     )
     .toEqual({ mode: "translate", snap: 0.5, controlsSnap: 0.5 });
 });
+
+test("shows model renderer summary and edits shadow settings", async ({
+  page,
+}) => {
+  await waitForEditor(page);
+
+  const entity = await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    editor.assetManifestStore.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "models-test-robot",
+          type: "glb",
+          uri: "models/TestRobot.glb",
+          label: "Test Robot",
+          tags: [],
+          dependencies: [],
+          meta: {
+            gltf: {
+              version: 1,
+              subAssets: [
+                { id: "mesh/Body", kind: "mesh", index: 0, label: "Body" },
+                {
+                  id: "material/Paint",
+                  kind: "material",
+                  index: 0,
+                  label: "Paint",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+
+    const model = editor.world.createEntity();
+    editor.world.setComponent(model, "Meta", { name: "Inspector Robot" });
+    editor.world.setComponent(model, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    editor.world.setComponent(model, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "asset:models-test-robot",
+        sub: "node/Root",
+        options: {
+          materialOverrides: {
+            "mesh/Body": {
+              kind: "material",
+              type: "material",
+              uri: "asset:materials-painted",
+            },
+          },
+        },
+      },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    editor.store.focusEntityComponent(model, "ModelRenderer");
+    return model;
+  });
+
+  await expect(page.getByTestId("model-renderer-inspector")).toBeVisible();
+  await expect(page.getByTestId("model-renderer-asset-label")).toHaveText(
+    "Test Robot"
+  );
+  await expect(page.getByTestId("model-renderer-uri")).toHaveText(
+    "asset:models-test-robot"
+  );
+  await expect(page.getByTestId("model-renderer-resolved-uri")).toHaveText(
+    "models/TestRobot.glb"
+  );
+  await expect(page.getByTestId("model-renderer-sub")).toHaveText("node/Root");
+  await expect(page.getByTestId("model-renderer-mesh-count")).toHaveText("1");
+  await expect(page.getByTestId("model-renderer-material-count")).toHaveText(
+    "1"
+  );
+  await expect(page.getByTestId("model-renderer-override-count")).toHaveText(
+    "1/1"
+  );
+
+  await page.getByTestId("model-renderer-cast-shadow").check();
+  await page.getByTestId("model-renderer-receive-shadow").check();
+
+  await expect
+    .poll(() =>
+      page.evaluate((model) => {
+        const editor = (window as any).__editor;
+        const renderer = editor.world.getComponent(model, "ModelRenderer");
+        return {
+          castShadow: renderer.castShadow,
+          receiveShadow: renderer.receiveShadow,
+        };
+      }, entity)
+    )
+    .toEqual({ castShadow: true, receiveShadow: true });
+});

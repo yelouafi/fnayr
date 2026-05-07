@@ -51,6 +51,8 @@ export type MeshRendererLike = {
 
 export type ModelRendererLike = {
   asset?: GlbAssetRefData;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
 };
 
 export type PrimitiveRenderSystemOptions<R extends ComponentRegistry> = {
@@ -96,6 +98,8 @@ export type InstantiateGltfModelOptions<R extends ComponentRegistry> = {
   world: World<R>;
   runtime: RenderRuntime<R>;
   sub?: string;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
   materialOverrides?: Record<string, MaterialGraphData>;
   materialResolver?: MaterialResolver;
   textureResolver?: TextureResolver;
@@ -446,6 +450,22 @@ export function applyGltfMaterialOverrides(
   }
 }
 
+export function applyGltfShadowSettings(
+  clone: THREE.Object3D,
+  options: { castShadow?: boolean; receiveShadow?: boolean } = {}
+): void {
+  const castShadow = options.castShadow ?? false;
+  const receiveShadow = options.receiveShadow ?? false;
+  clone.traverse((node) => {
+    const mesh = node as THREE.Mesh;
+    if (!mesh.isMesh) {
+      return;
+    }
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+  });
+}
+
 export function applyGltfMaterialOverrideTexture(
   clone: THREE.Object3D,
   target: string,
@@ -515,6 +535,10 @@ export function instantiateGltfModel<R extends ComponentRegistry>(
     "Transform3D") as ComponentType<R>;
   const clone = skeletonClone(gltfAsset.gltf.scene);
   applyModelSubSelection(clone, options.sub, options.entity);
+  applyGltfShadowSettings(clone, {
+    castShadow: options.castShadow,
+    receiveShadow: options.receiveShadow,
+  });
   applyGltfMaterialOverrides(
     clone,
     options.materialOverrides,

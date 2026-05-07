@@ -14,6 +14,7 @@ import {
   standardMaterialTextureSlots,
 } from "./materials";
 import {
+  applyGltfShadowSettings,
   applyGltfMaterialOverrides,
   applyGltfMaterialOverrideTexture,
   clearGltfMaterialOverrideTexture,
@@ -134,6 +135,40 @@ function applyCurrentModelMaterialOverrides<R extends ComponentRegistry>(
   );
 }
 
+function applyCurrentModelShadowSettings<R extends ComponentRegistry>(
+  entity: number,
+  world: Parameters<AssetTypeHandler<R, RenderRuntime<R>>["onReady"]>[3],
+  runtime: RenderRuntime<R>
+): void {
+  const obj = runtime.get(entity);
+  if (!obj) {
+    return;
+  }
+
+  const data = getModelRenderer(entity, world);
+  applyGltfShadowSettings(obj, {
+    castShadow: data?.castShadow,
+    receiveShadow: data?.receiveShadow,
+  });
+}
+
+function applyCurrentModelSettings<R extends ComponentRegistry>(
+  entity: number,
+  world: Parameters<AssetTypeHandler<R, RenderRuntime<R>>["onReady"]>[3],
+  runtime: RenderRuntime<R>,
+  materialResolver?: MaterialResolver,
+  textureResolver?: TextureResolver
+): void {
+  applyCurrentModelShadowSettings(entity, world, runtime);
+  applyCurrentModelMaterialOverrides(
+    entity,
+    world,
+    runtime,
+    materialResolver,
+    textureResolver
+  );
+}
+
 export type ModelHandlerOptions = {
   materialResolver?: MaterialResolver;
   textureResolver?: TextureResolver;
@@ -155,6 +190,8 @@ export function createModelHandler<
         world,
         runtime,
         sub: slot.sub,
+        castShadow: data?.castShadow,
+        receiveShadow: data?.receiveShadow,
         materialOverrides: data?.asset.options?.materialOverrides,
         materialResolver: options.materialResolver,
         textureResolver: options.textureResolver,
@@ -164,7 +201,7 @@ export function createModelHandler<
       runtime.delete(entity);
     },
     onUpdated: (entity, world, runtime) => {
-      applyCurrentModelMaterialOverrides(
+      applyCurrentModelSettings(
         entity,
         world,
         runtime,
