@@ -71,6 +71,7 @@ export class GizmoManager {
   ) {
     this.controls = new TransformControls(camera, domElement);
     this.controls.setSize(0.75);
+    this.controls.getRaycaster().layers.enable(EDITOR_LAYER);
     const helper = this.controls.getHelper();
     helper.userData.editorOnly = true;
     helper.traverse((child) => {
