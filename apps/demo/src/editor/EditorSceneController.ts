@@ -4,6 +4,7 @@ import type { renderingRegistry } from "../engine/rendering/components";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EditorStore } from "./EditorStore";
+import type { EditorCommandStack } from "./EditorCommandStack";
 import {
   replaceEditorScene,
   serializeEditorScene,
@@ -35,6 +36,7 @@ type EditorSceneControllerOptions = {
   projectFolder: ProjectFolder;
   assetManifestStore: AssetManifestStore;
   projectReady: Promise<void>;
+  commandStack?: EditorCommandStack;
   fetchImpl?: FetchLike;
 };
 
@@ -83,6 +85,7 @@ export class EditorSceneController {
   private readonly projectFolder: ProjectFolder;
   private readonly assetManifestStore: AssetManifestStore;
   private readonly projectReady: Promise<void>;
+  private readonly commandStack: EditorCommandStack | undefined;
   private readonly fetchImpl: FetchLike;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
@@ -97,6 +100,7 @@ export class EditorSceneController {
     this.projectFolder = options.projectFolder;
     this.assetManifestStore = options.assetManifestStore;
     this.projectReady = options.projectReady;
+    this.commandStack = options.commandStack;
     this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
   }
 
@@ -130,7 +134,10 @@ export class EditorSceneController {
     if (result.issues.length > 0) {
       console.warn("Loaded scene with validation issues:", result.issues);
     }
-    this.store.markClean();
+    this.commandStack?.reset();
+    if (!this.commandStack) {
+      this.store.markClean();
+    }
     return result;
   }
 
@@ -201,7 +208,11 @@ export class EditorSceneController {
       if (!res.ok) {
         throw new Error("Failed to update scene");
       }
-      this.store.markClean();
+      if (this.commandStack) {
+        this.commandStack.markClean();
+      } else {
+        this.store.markClean();
+      }
       return "saved";
     });
   }
@@ -228,6 +239,7 @@ export class EditorSceneController {
         throw new Error("Created scene returned an invalid payload");
       }
       this.store.setScene(json.id, json.name);
+      this.commandStack?.markClean();
       return json;
     });
   }

@@ -221,9 +221,27 @@ test("imports assets through the editor catalog and authors stable asset refs", 
   await expect(
     page.getByTestId("right-sidebar").getByTestId("asset-inspector")
   ).toHaveCount(0);
-  await expect(page.getByTestId("asset-ref-uri-texture").first()).toHaveValue(
-    "asset:textures-albedo"
-  );
+  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
+
+  await expect(page.getByTestId("toolbar-undo")).toBeEnabled();
+  await page.getByTestId("toolbar-undo").click();
+  await expect(dropzone).toHaveAttribute("data-uri", "");
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return (
+          editor.world.getComponent(entity, "MeshRenderer").material
+            .baseColorTexture ?? null
+        );
+      })
+    )
+    .toBeNull();
+
+  await expect(page.getByTestId("toolbar-redo")).toBeEnabled();
+  await page.getByTestId("toolbar-redo").click();
+  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
 
   await page.reload();
   await page.waitForFunction(() => {

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import {
   Save,
   SaveAll,
@@ -6,8 +6,11 @@ import {
   Focus,
   FolderRoot,
   FolderSync,
+  Redo2,
+  Undo2,
 } from "lucide-react";
 import {
+  useCommandStackState,
   useEditor,
   useProjectFolder,
   useSceneControllerState,
@@ -21,16 +24,19 @@ function ToolbarButton({
   disabled,
   title,
   active,
+  testId,
   children,
 }: {
   onClick: () => void;
   disabled?: boolean;
   title: string;
   active?: boolean;
+  testId?: string;
   children: ReactNode;
 }) {
   return (
     <button
+      data-testid={testId}
       onClick={onClick}
       disabled={disabled}
       title={title}
@@ -51,13 +57,47 @@ function ToolbarSeparator() {
 }
 
 export function Toolbar() {
-  const { store, binding, controls, sceneController } = useEditor();
+  const { store, binding, controls, sceneController, commandStack } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
   const sceneDirty = useSceneDirty();
   const sceneState = useSceneControllerState();
+  const commandState = useCommandStackState();
   const sceneBusy = sceneState.phase !== "idle";
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLElement && e.target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const modifier = e.metaKey || e.ctrlKey;
+      if (!modifier || sceneBusy) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey && commandState.canUndo) {
+        e.preventDefault();
+        commandStack.undo();
+      } else if (
+        ((key === "z" && e.shiftKey) || key === "y") &&
+        commandState.canRedo
+      ) {
+        e.preventDefault();
+        commandStack.redo();
+      }
+    }
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [commandStack, commandState.canRedo, commandState.canUndo, sceneBusy]);
 
   async function handleSave() {
     try {
@@ -104,6 +144,31 @@ export function Toolbar() {
 
   return (
     <div className="flex items-center gap-0.5">
+      <ToolbarButton
+        onClick={() => commandStack.undo()}
+        disabled={sceneBusy || !commandState.canUndo}
+        testId="toolbar-undo"
+        title={
+          commandState.undoLabel
+            ? `Undo ${commandState.undoLabel} (Ctrl+Z)`
+            : "Undo (Ctrl+Z)"
+        }
+      >
+        <Undo2 size={14} strokeWidth={1.75} />
+      </ToolbarButton>
+      <ToolbarButton
+        onClick={() => commandStack.redo()}
+        disabled={sceneBusy || !commandState.canRedo}
+        testId="toolbar-redo"
+        title={
+          commandState.redoLabel
+            ? `Redo ${commandState.redoLabel} (Ctrl+Y)`
+            : "Redo (Ctrl+Y)"
+        }
+      >
+        <Redo2 size={14} strokeWidth={1.75} />
+      </ToolbarButton>
+      <ToolbarSeparator />
       <ToolbarButton
         onClick={handleSave}
         disabled={

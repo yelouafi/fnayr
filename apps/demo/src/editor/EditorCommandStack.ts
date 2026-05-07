@@ -1,0 +1,363 @@
+import type { ComponentData, ComponentType } from "../engine/ecs/types";
+import type { EcsWorld } from "../engine/ecs/world";
+import type { Hierarchy } from "../engine/ecs/hierarchy";
+import type { renderingRegistry } from "../engine/rendering/components";
+import type { EditorStore } from "./EditorStore";
+
+type Registry = typeof renderingRegistry;
+type ComponentKey = ComponentType<Registry>;
+
+export type EditorCommand = {
+  label: string;
+  execute: () => void;
+  undo: () => void;
+};
+
+export type EditorCommandStackState = {
+  canUndo: boolean;
+  canRedo: boolean;
+  undoLabel: string | null;
+  redoLabel: string | null;
+};
+
+type ComponentSnapshot = {
+  type: ComponentKey;
+  data: unknown;
+};
+
+type EntitySnapshot = {
+  entity: number;
+  parent: number | undefined;
+  components: ComponentSnapshot[];
+};
+
+function cloneValue<T>(value: T): T {
+  if (value === undefined || value === null) {
+    return value;
+  }
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function valuesEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function getEntityComponentSnapshots(
+  world: EcsWorld<Registry>,
+  entity: number
+): ComponentSnapshot[] {
+  const snapshots: ComponentSnapshot[] = [];
+  for (const type of Object.keys(world.registry) as ComponentKey[]) {
+    if (!world.hasComponent(entity, type)) {
+      continue;
+    }
+    snapshots.push({
+      type,
+      data: cloneValue(world.getComponent(entity, type)),
+    });
+  }
+  return snapshots;
+}
+
+function restoreComponents(
+  world: EcsWorld<Registry>,
+  entity: number,
+  components: readonly ComponentSnapshot[]
+): void {
+  for (const snapshot of components) {
+    world.setComponent(entity, snapshot.type, cloneValue(snapshot.data) as never);
+  }
+}
+
+function snapshotEntityTree(
+  world: EcsWorld<Registry>,
+  hierarchy: Hierarchy<Registry>,
+  entity: number,
+  snapshots: EntitySnapshot[] = []
+): EntitySnapshot[] {
+  snapshots.push({
+    entity,
+    parent: hierarchy.getParent(entity),
+    components: getEntityComponentSnapshots(world, entity),
+  });
+
+  for (const child of hierarchy.getChildren(entity)) {
+    snapshotEntityTree(world, hierarchy, child, snapshots);
+  }
+
+  return snapshots;
+}
+
+function restoreEntityTree(
+  world: EcsWorld<Registry>,
+  hierarchy: Hierarchy<Registry>,
+  snapshots: readonly EntitySnapshot[]
+): void {
+  const restoredEntities = new Map<number, number>();
+
+  for (const snapshot of snapshots) {
+    const restored = world.isAlive(snapshot.entity)
+      ? snapshot.entity
+      : world.createEntity();
+    restoredEntities.set(snapshot.entity, restored);
+    restoreComponents(world, restored, snapshot.components);
+  }
+
+  for (const snapshot of snapshots) {
+    const restored = restoredEntities.get(snapshot.entity);
+    const restoredParent =
+      snapshot.parent === undefined
+        ? undefined
+        : restoredEntities.get(snapshot.parent) ?? snapshot.parent;
+    if (
+      restored !== undefined &&
+      snapshot.parent !== undefined &&
+      restoredParent !== undefined &&
+      world.isAlive(restoredParent) &&
+      world.isAlive(restored)
+    ) {
+      hierarchy.setParent(restored, restoredParent);
+    }
+  }
+}
+
+export class EditorCommandStack {
+  private readonly store: EditorStore<Registry>;
+  private readonly commands: EditorCommand[] = [];
+  private readonly listeners = new Set<() => void>();
+  private index = 0;
+  private cleanIndex = 0;
+  private version = 0;
+
+  constructor(store: EditorStore<Registry>) {
+    this.store = store;
+  }
+
+  subscribe = (callback: () => void): (() => void) => {
+    this.listeners.add(callback);
+    return () => {
+      this.listeners.delete(callback);
+    };
+  };
+
+  getSnapshot = (): number => {
+    return this.version;
+  };
+
+  getState(): EditorCommandStackState {
+    return {
+      canUndo: this.canUndo(),
+      canRedo: this.canRedo(),
+      undoLabel: this.commands[this.index - 1]?.label ?? null,
+      redoLabel: this.commands[this.index]?.label ?? null,
+    };
+  }
+
+  execute(command: EditorCommand | null | undefined): boolean {
+    if (!command) {
+      return false;
+    }
+
+    command.execute();
+    this.commands.splice(this.index);
+    this.commands.push(command);
+    this.index = this.commands.length;
+    this.syncDirtyState();
+    this.notify();
+    return true;
+  }
+
+  canUndo(): boolean {
+    return this.index > 0;
+  }
+
+  canRedo(): boolean {
+    return this.index < this.commands.length;
+  }
+
+  undo(): boolean {
+    if (!this.canUndo()) {
+      return false;
+    }
+
+    const command = this.commands[this.index - 1]!;
+    command.undo();
+    this.index--;
+    this.syncDirtyState();
+    this.notify();
+    return true;
+  }
+
+  redo(): boolean {
+    if (!this.canRedo()) {
+      return false;
+    }
+
+    const command = this.commands[this.index]!;
+    command.execute();
+    this.index++;
+    this.syncDirtyState();
+    this.notify();
+    return true;
+  }
+
+  markClean(): void {
+    this.cleanIndex = this.index;
+    this.store.markClean();
+    this.notify();
+  }
+
+  reset(): void {
+    this.commands.length = 0;
+    this.index = 0;
+    this.cleanIndex = 0;
+    this.store.markClean();
+    this.notify();
+  }
+
+  dispose(): void {
+    this.listeners.clear();
+  }
+
+  private syncDirtyState(): void {
+    if (this.index === this.cleanIndex) {
+      this.store.markClean();
+    } else {
+      this.store.markDirty();
+    }
+  }
+
+  private notify(): void {
+    this.version++;
+    for (const listener of this.listeners) {
+      listener();
+    }
+  }
+}
+
+export function createSetComponentCommand<K extends ComponentKey>(
+  world: EcsWorld<Registry>,
+  entity: number,
+  type: K,
+  data: ComponentData<Registry, K>,
+  label = `Edit ${String(type)}`
+): EditorCommand | null {
+  if (!world.isAlive(entity)) {
+    return null;
+  }
+
+  const hadPrevious = world.hasComponent(entity, type);
+  const previous = hadPrevious
+    ? cloneValue(world.getComponent(entity, type))
+    : undefined;
+  const next = cloneValue(data);
+
+  if (hadPrevious && valuesEqual(previous, next)) {
+    return null;
+  }
+
+  return {
+    label,
+    execute: () => {
+      if (world.isAlive(entity)) {
+        world.setComponent(entity, type, cloneValue(next) as never);
+      }
+    },
+    undo: () => {
+      if (!world.isAlive(entity)) {
+        return;
+      }
+      if (hadPrevious) {
+        world.setComponent(entity, type, cloneValue(previous) as never);
+      } else {
+        world.removeComponent(entity, type);
+      }
+    },
+  };
+}
+
+export function createRemoveComponentCommand<K extends ComponentKey>(
+  world: EcsWorld<Registry>,
+  entity: number,
+  type: K,
+  label = `Remove ${String(type)}`
+): EditorCommand | null {
+  if (!world.isAlive(entity) || !world.hasComponent(entity, type)) {
+    return null;
+  }
+
+  const previous = cloneValue(world.getComponent(entity, type));
+  return {
+    label,
+    execute: () => {
+      if (world.isAlive(entity)) {
+        world.removeComponent(entity, type);
+      }
+    },
+    undo: () => {
+      if (world.isAlive(entity)) {
+        world.setComponent(entity, type, cloneValue(previous) as never);
+      }
+    },
+  };
+}
+
+export function createEntityCommand(
+  world: EcsWorld<Registry>,
+  input: {
+    label?: string;
+    components: Partial<{
+      [K in ComponentKey]: ComponentData<Registry, K>;
+    }>;
+  }
+): EditorCommand & { getEntity: () => number | null } {
+  let entity: number | null = null;
+  const components = Object.entries(input.components).map(([type, data]) => ({
+    type: type as ComponentKey,
+    data: cloneValue(data),
+  }));
+
+  return {
+    label: input.label ?? "Create Entity",
+    getEntity: () => entity,
+    execute: () => {
+      if (entity === null || !world.isAlive(entity)) {
+        entity = world.createEntity();
+      }
+
+      restoreComponents(world, entity, components);
+    },
+    undo: () => {
+      if (entity !== null && world.isAlive(entity)) {
+        world.destroyEntity(entity);
+      }
+    },
+  };
+}
+
+export function createDestroyEntityCommand(
+  world: EcsWorld<Registry>,
+  hierarchy: Hierarchy<Registry>,
+  entity: number,
+  label = "Delete Entity"
+): EditorCommand | null {
+  if (!world.isAlive(entity)) {
+    return null;
+  }
+
+  const snapshots = snapshotEntityTree(world, hierarchy, entity);
+  return {
+    label,
+    execute: () => {
+      if (world.isAlive(entity)) {
+        world.destroyEntity(entity);
+      }
+    },
+    undo: () => {
+      restoreEntityTree(world, hierarchy, snapshots);
+    },
+  };
+}

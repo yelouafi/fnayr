@@ -1,0 +1,156 @@
+import { describe, expect, it, vi } from "vitest";
+import { createWorld } from "../engine/ecs/world";
+import { Hierarchy } from "../engine/ecs/hierarchy";
+import { renderingRegistry } from "../engine/rendering/components";
+import { EditorStore } from "./EditorStore";
+import {
+  EditorCommandStack,
+  createDestroyEntityCommand,
+  createEntityCommand,
+  createRemoveComponentCommand,
+  createSetComponentCommand,
+} from "./EditorCommandStack";
+
+function createHarness() {
+  const world = createWorld(renderingRegistry);
+  const hierarchy = new Hierarchy(world);
+  const store = new EditorStore(world);
+  const commandStack = new EditorCommandStack(store);
+  return { world, hierarchy, store, commandStack };
+}
+
+describe("EditorCommandStack", () => {
+  it("executes, undoes, redoes, and tracks the clean save point", () => {
+    const { world, store, commandStack } = createHarness();
+    const entity = world.createEntity();
+    store.runWithoutDirty(() => {
+      world.setComponent(entity, "Meta", { name: "Before" });
+    });
+    commandStack.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = commandStack.subscribe(listener);
+    commandStack.execute(
+      createSetComponentCommand(world, entity, "Meta", { name: "After" })
+    );
+
+    expect(world.getComponent(entity, "Meta")).toEqual({ name: "After" });
+    expect(commandStack.getState()).toMatchObject({
+      canUndo: true,
+      canRedo: false,
+      undoLabel: "Edit Meta",
+    });
+    expect(store.isSceneDirty()).toBe(true);
+
+    commandStack.markClean();
+    expect(store.isSceneDirty()).toBe(false);
+
+    commandStack.undo();
+    expect(world.getComponent(entity, "Meta")).toEqual({ name: "Before" });
+    expect(store.isSceneDirty()).toBe(true);
+    expect(commandStack.getState()).toMatchObject({
+      canUndo: false,
+      canRedo: true,
+      redoLabel: "Edit Meta",
+    });
+
+    commandStack.redo();
+    expect(world.getComponent(entity, "Meta")).toEqual({ name: "After" });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalled();
+
+    unsubscribe();
+  });
+
+  it("undoes component add and remove commands", () => {
+    const { world, commandStack } = createHarness();
+    const entity = world.createEntity();
+    commandStack.markClean();
+
+    commandStack.execute(
+      createSetComponentCommand(world, entity, "Transform3D", {
+        position: [1, 2, 3],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      })
+    );
+    expect(world.hasComponent(entity, "Transform3D")).toBe(true);
+
+    commandStack.undo();
+    expect(world.hasComponent(entity, "Transform3D")).toBe(false);
+
+    commandStack.redo();
+    expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
+      1, 2, 3,
+    ]);
+
+    commandStack.execute(
+      createRemoveComponentCommand(world, entity, "Transform3D")
+    );
+    expect(world.hasComponent(entity, "Transform3D")).toBe(false);
+
+    commandStack.undo();
+    expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
+      1, 2, 3,
+    ]);
+  });
+
+  it("undoes and redoes entity creation", () => {
+    const { world, commandStack } = createHarness();
+    commandStack.markClean();
+
+    const command = createEntityCommand(world, {
+      label: "Create Cube",
+      components: {
+        Meta: { name: "Cube" },
+        Transform3D: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+      },
+    });
+
+    commandStack.execute(command);
+    const entity = command.getEntity();
+    expect(entity).not.toBeNull();
+    expect(world.getComponent(entity!, "Meta")).toEqual({ name: "Cube" });
+
+    commandStack.undo();
+    expect(world.isAlive(entity!)).toBe(false);
+
+    commandStack.redo();
+    const redoneEntity = command.getEntity();
+    expect(redoneEntity).not.toBeNull();
+    expect(world.isAlive(redoneEntity!)).toBe(true);
+    expect(world.getComponent(redoneEntity!, "Meta")).toEqual({ name: "Cube" });
+  });
+
+  it("undoes entity deletion and restores child hierarchy", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(child, "Meta", { name: "Child" });
+    hierarchy.setParent(child, parent);
+    commandStack.markClean();
+
+    commandStack.execute(
+      createDestroyEntityCommand(world, hierarchy, parent, "Delete Parent")
+    );
+    expect(world.isAlive(parent)).toBe(false);
+    expect(world.isAlive(child)).toBe(false);
+
+    commandStack.undo();
+    const restored = Array.from(world.entities());
+    const restoredParent = restored.find(
+      (entity) => world.getComponent(entity, "Meta")?.name === "Parent"
+    );
+    const restoredChild = restored.find(
+      (entity) => world.getComponent(entity, "Meta")?.name === "Child"
+    );
+    expect(restoredParent).toBeDefined();
+    expect(restoredChild).toBeDefined();
+    expect(hierarchy.getParent(restoredChild!)).toBe(restoredParent);
+  });
+});

@@ -24,6 +24,10 @@ import {
   assetDiagnosticStatusLabel,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
+import {
+  createRemoveComponentCommand,
+  createSetComponentCommand,
+} from "./EditorCommandStack";
 
 type ComponentKey = keyof typeof renderingRegistry;
 
@@ -136,7 +140,7 @@ function EmptyInspector({ label }: { label: string }) {
 }
 
 export function Inspector() {
-  const { world, assetDiagnostics, store } = useEditor();
+  const { world, assetDiagnostics, store, commandStack } = useEditor();
   const selectedEntity = useSelectedEntity();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
@@ -192,18 +196,38 @@ export function Inspector() {
     if (sepIdx === -1) {
       const type = raw as ComponentKey;
       const schema = world.registry[type] as SchemaLike;
-      world.setComponent(selectedEntity!, type, getDefault(schema) as never);
+      const command = createSetComponentCommand(
+        world,
+        selectedEntity!,
+        type,
+        getDefault(schema) as never,
+        `Add ${type}`
+      );
+      if (commandStack.execute(command)) {
+        store.focusEntityComponent(selectedEntity!, type);
+      }
     } else {
       const type = raw.slice(0, sepIdx) as ComponentKey;
       const variant = raw.slice(sepIdx + 2);
       const schema = world.registry[type] as unknown as TaggedUnionSchema;
       const variantSchema = schema.variants[variant];
-      world.setComponent(selectedEntity!, type, getDefault(variantSchema) as never);
+      const command = createSetComponentCommand(
+        world,
+        selectedEntity!,
+        type,
+        getDefault(variantSchema) as never,
+        `Add ${type}`
+      );
+      if (commandStack.execute(command)) {
+        store.focusEntityComponent(selectedEntity!, type);
+      }
     }
   }
 
   function handleRemoveComponent(type: ComponentKey) {
-    world.removeComponent(selectedEntity!, type);
+    commandStack.execute(
+      createRemoveComponentCommand(world, selectedEntity!, type)
+    );
   }
 
   return (
@@ -257,7 +281,14 @@ export function Inspector() {
                   value={data}
                   schema={schema}
                   onChange={(newValue) => {
-                    world.setComponent(selectedEntity, type, newValue as never);
+                    commandStack.execute(
+                      createSetComponentCommand(
+                        world,
+                        selectedEntity,
+                        type,
+                        newValue as never
+                      )
+                    );
                   }}
                 />
                 <AssetDiagnosticsPanel

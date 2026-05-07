@@ -48,6 +48,7 @@ import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "./AssetManifestStore";
 import { EditorSceneController } from "./EditorSceneController";
 import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
+import { EditorCommandStack } from "./EditorCommandStack";
 
 type Registry = typeof renderingRegistry;
 
@@ -91,6 +92,7 @@ export type EditorSession = {
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
   assetDiagnostics: AssetDiagnosticsStore;
+  commandStack: EditorCommandStack;
   reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;
 };
@@ -100,6 +102,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const binding = new ThreeBinding(world);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
+  const commandStack = new EditorCommandStack(store);
   const commands = new CommandBuffer(world);
   const cameraSync = createCameraSyncSystem(binding);
 
@@ -166,6 +169,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     projectFolder,
     assetManifestStore,
     projectReady,
+    commandStack,
   });
   const slots: Map<string, SlotEntry> = new Map();
 
@@ -369,6 +373,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   commands.flush();
   world.endFrame();
   store.markClean();
+  commandStack.markClean();
 
   // RAF loop — no scheduler, just render sync + render
   let rafId = 0;
@@ -405,6 +410,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     gizmo.dispose();
     sceneController.dispose();
     assetDiagnostics.dispose();
+    commandStack.dispose();
     store.dispose();
     assetManifestStore.dispose();
     resolver.dispose();
@@ -433,6 +439,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     projectReady,
     sceneController,
     assetDiagnostics,
+    commandStack,
     reloadAsset,
   };
 
@@ -453,6 +460,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     projectReady,
     sceneController,
     assetDiagnostics,
+    commandStack,
     reloadAsset,
     dispose,
   };

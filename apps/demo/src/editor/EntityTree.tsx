@@ -2,6 +2,11 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { Plus, Trash2, Box, Circle, Square, Layers, Package } from "lucide-react";
 import { useEditor, useSelectedEntity, useEntities } from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
+import {
+  createDestroyEntityCommand,
+  createEntityCommand,
+  createSetComponentCommand,
+} from "./EditorCommandStack";
 
 type Preset = {
   label: string;
@@ -86,7 +91,7 @@ const PRESETS: Preset[] = [
 ];
 
 export function EntityTree() {
-  const { world, hierarchy, store } = useEditor();
+  const { world, hierarchy, store, commandStack } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
@@ -124,23 +129,37 @@ export function EntityTree() {
   }, [showAddMenu]);
 
   const handleCreateEntity = useCallback((preset: Preset) => {
-    const entity = world.createEntity();
-    world.setComponent(entity, "Meta", { name: preset.name });
-    world.setComponent(entity, "Transform3D", {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0, 1],
-      scale: [1, 1, 1],
+    const command = createEntityCommand(world, {
+      label: `Create ${preset.label}`,
+      components: {
+        Meta: { name: preset.name },
+        Transform3D: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+        ...preset.components,
+      },
     });
-    for (const [comp, data] of Object.entries(preset.components)) {
-      world.setComponent(entity, comp as any, data as any);
-    }
-    store.selectEntity(entity);
+    commandStack.execute({
+      label: command.label,
+      execute: () => {
+        command.execute();
+        const entity = command.getEntity();
+        if (entity !== null) {
+          store.selectEntity(entity);
+        }
+      },
+      undo: command.undo,
+    });
     closeAssetInspector();
     setShowAddMenu(false);
-  }, [closeAssetInspector, world, store]);
+  }, [closeAssetInspector, commandStack, world, store]);
 
   function handleDeleteEntity(entity: number) {
-    world.destroyEntity(entity);
+    commandStack.execute(
+      createDestroyEntityCommand(world, hierarchy, entity)
+    );
   }
 
   function startRename(entity: number, currentName: string) {
@@ -151,7 +170,15 @@ export function EntityTree() {
   function commitRename(entity: number) {
     const name = renameValue.trim();
     const existing = world.getComponent(entity, "Meta") as { name: string } | undefined;
-    world.setComponent(entity, "Meta", { ...existing, name });
+    commandStack.execute(
+      createSetComponentCommand(
+        world,
+        entity,
+        "Meta",
+        { ...existing, name },
+        "Rename Entity"
+      )
+    );
     setRenamingEntity(null);
   }
 
@@ -231,6 +258,7 @@ export function EntityTree() {
         <span>Scene</span>
         <div className="relative" ref={addMenuRef}>
           <button
+            data-testid="add-entity"
             onClick={() => setShowAddMenu(!showAddMenu)}
             className="text-muted hover:text-accent cursor-pointer p-0.5 rounded hover:bg-surface"
             title="Add entity"
@@ -242,6 +270,7 @@ export function EntityTree() {
               {PRESETS.map((preset) => (
                 <button
                   key={preset.label}
+                  data-testid={`create-entity-${preset.label.toLowerCase()}`}
                   onClick={() => handleCreateEntity(preset)}
                   className="flex items-center gap-2 w-full text-left px-3 py-1.5 text-body text-secondary hover:text-primary hover:bg-surface cursor-pointer"
                 >

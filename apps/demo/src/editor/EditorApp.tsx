@@ -90,6 +90,7 @@ export function EditorApp() {
     projectReady: session.projectReady,
     sceneController: session.sceneController,
     assetDiagnostics: session.assetDiagnostics,
+    commandStack: session.commandStack,
     reloadAsset: session.reloadAsset,
   };
 

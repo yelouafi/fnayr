@@ -11,6 +11,7 @@ import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EditorSceneController } from "./EditorSceneController";
 import type { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
+import type { EditorCommandStack } from "./EditorCommandStack";
 
 type Registry = typeof renderingRegistry;
 
@@ -27,6 +28,7 @@ export type EditorContextValue = {
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
   assetDiagnostics: AssetDiagnosticsStore;
+  commandStack: EditorCommandStack;
   reloadAsset: (type: string, uris: string[]) => void;
 };
 

@@ -46,6 +46,12 @@ export function useSceneControllerState() {
   return sceneController.getState();
 }
 
+export function useCommandStackState() {
+  const { commandStack } = useEditor();
+  useSyncExternalStore(commandStack.subscribe, commandStack.getSnapshot);
+  return commandStack.getState();
+}
+
 export function useThumbnailCache() {
   const { thumbnailCache } = useEditor();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);
