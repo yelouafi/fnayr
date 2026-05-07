@@ -5,21 +5,78 @@ import { EDITOR_LAYER } from "../engine/rendering/constants";
 import type { EditorStore } from "./EditorStore";
 
 const tempBox = new THREE.Box3();
+const tempLocalBox = new THREE.Box3();
+const tempMatrix = new THREE.Matrix4();
+const tempInverseMatrix = new THREE.Matrix4();
+const tempCenter = new THREE.Vector3();
+const tempSize = new THREE.Vector3();
 
-function hasRenderableBounds(object: THREE.Object3D): boolean {
-  tempBox.setFromObject(object);
+function isMeshLike(object: THREE.Object3D): object is THREE.Mesh {
+  return (object as THREE.Mesh).isMesh === true;
+}
+
+function hasFiniteBox(box: THREE.Box3): boolean {
   return (
-    !tempBox.isEmpty() &&
-    Number.isFinite(tempBox.min.x) &&
-    Number.isFinite(tempBox.min.y) &&
-    Number.isFinite(tempBox.min.z) &&
-    Number.isFinite(tempBox.max.x) &&
-    Number.isFinite(tempBox.max.y) &&
-    Number.isFinite(tempBox.max.z)
+    !box.isEmpty() &&
+    Number.isFinite(box.min.x) &&
+    Number.isFinite(box.min.y) &&
+    Number.isFinite(box.min.z) &&
+    Number.isFinite(box.max.x) &&
+    Number.isFinite(box.max.y) &&
+    Number.isFinite(box.max.z)
   );
 }
 
-function disposeHelper(helper: THREE.BoxHelper): void {
+function computeLocalBounds(root: THREE.Object3D, target: THREE.Box3): boolean {
+  root.updateWorldMatrix(true, true);
+  tempInverseMatrix.copy(root.matrixWorld).invert();
+  target.makeEmpty();
+
+  root.traverse((object) => {
+    if (object.userData.editorOnly === true || !object.visible) {
+      return;
+    }
+    if (!isMeshLike(object) || !object.geometry) {
+      return;
+    }
+
+    if (!object.geometry.boundingBox) {
+      object.geometry.computeBoundingBox();
+    }
+    const geometryBounds = object.geometry.boundingBox;
+    if (!geometryBounds) {
+      return;
+    }
+
+    tempMatrix.multiplyMatrices(tempInverseMatrix, object.matrixWorld);
+    tempLocalBox.copy(geometryBounds).applyMatrix4(tempMatrix);
+    target.union(tempLocalBox);
+  });
+
+  return hasFiniteBox(target);
+}
+
+function createHelper(): THREE.LineSegments {
+  const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
+  const geometry = new THREE.EdgesGeometry(boxGeometry);
+  boxGeometry.dispose();
+  const material = new THREE.LineBasicMaterial({
+    color: 0xf2a93b,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    opacity: 0.9,
+  });
+  const helper = new THREE.LineSegments(geometry, material);
+  helper.userData.editorOnly = true;
+  helper.userData.editorSelectionBounds = true;
+  helper.raycast = () => {};
+  helper.layers.set(EDITOR_LAYER);
+  helper.renderOrder = 10_000;
+  return helper;
+}
+
+function disposeHelper(helper: THREE.LineSegments): void {
   helper.removeFromParent();
   helper.geometry.dispose();
   if (Array.isArray(helper.material)) {
@@ -30,7 +87,7 @@ function disposeHelper(helper: THREE.BoxHelper): void {
 }
 
 export class SelectionBounds<R extends ComponentRegistry> {
-  private helper: THREE.BoxHelper | null = null;
+  private helper: THREE.LineSegments | null = null;
   private helperObject: THREE.Object3D | null = null;
   private readonly unsubscribe: () => void;
 
@@ -62,7 +119,7 @@ export class SelectionBounds<R extends ComponentRegistry> {
     const selected = this.store.getSelectedEntity();
     const selectedObject = selected === null ? undefined : this.binding.get(selected);
 
-    if (!selectedObject || !hasRenderableBounds(selectedObject)) {
+    if (!selectedObject || !computeLocalBounds(selectedObject, tempBox)) {
       this.clearHelper();
       return;
     }
@@ -74,22 +131,8 @@ export class SelectionBounds<R extends ComponentRegistry> {
 
     this.clearHelper();
     this.helperObject = selectedObject;
-    this.helper = new THREE.BoxHelper(selectedObject, 0xf2a93b);
-    this.helper.userData.editorOnly = true;
-    this.helper.userData.editorSelectionBounds = true;
-    this.helper.raycast = () => {};
-    this.helper.layers.set(EDITOR_LAYER);
-    this.helper.renderOrder = 10_000;
-
-    const material = this.helper.material;
-    if (!Array.isArray(material)) {
-      material.depthTest = false;
-      material.depthWrite = false;
-      material.transparent = true;
-      material.opacity = 0.9;
-    }
-
-    this.binding.scene.add(this.helper);
+    this.helper = createHelper();
+    selectedObject.add(this.helper);
     this.updateHelper();
   }
 
@@ -98,12 +141,19 @@ export class SelectionBounds<R extends ComponentRegistry> {
       return;
     }
 
-    if (!hasRenderableBounds(this.helperObject)) {
+    if (!computeLocalBounds(this.helperObject, tempBox)) {
       this.clearHelper();
       return;
     }
 
-    this.helper.update();
+    tempBox.getCenter(tempCenter);
+    tempBox.getSize(tempSize);
+    this.helper.position.copy(tempCenter);
+    this.helper.scale.set(
+      Math.max(tempSize.x, 0.0001),
+      Math.max(tempSize.y, 0.0001),
+      Math.max(tempSize.z, 0.0001)
+    );
     this.helper.visible = true;
   }
 
