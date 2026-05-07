@@ -41,6 +41,7 @@ import {
 import { EDITOR_LAYER } from "../engine/rendering/constants";
 import { EditorStore } from "./EditorStore";
 import { GizmoManager } from "./GizmoManager";
+import { SelectionBounds } from "./SelectionBounds";
 import { EditorCameraControls } from "./EditorCameraControls";
 import { ProjectFolder } from "./ProjectFolder";
 import { AssetUriResolver } from "./AssetUriResolver";
@@ -93,6 +94,7 @@ export type EditorSession = {
   sceneController: EditorSceneController;
   assetDiagnostics: AssetDiagnosticsStore;
   commandStack: EditorCommandStack;
+  selectionBounds: SelectionBounds<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;
 };
@@ -242,6 +244,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     camera,
     canvas
   );
+  const selectionBounds = new SelectionBounds(binding, store);
   const controls = new EditorCameraControls(camera, canvas);
   controls.attach();
 
@@ -405,6 +408,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     transformSync(world, 0, commands);
     commands.flush();
     gizmo.tick();
+    selectionBounds.tick();
     world.endFrame();
     surface.render(camera);
     rafId = requestAnimationFrame(loop);
@@ -414,6 +418,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   function dispose() {
     cancelAnimationFrame(rafId);
     controls.dispose();
+    selectionBounds.dispose();
     gizmo.dispose();
     sceneController.dispose();
     assetDiagnostics.dispose();
@@ -447,6 +452,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     sceneController,
     assetDiagnostics,
     commandStack,
+    selectionBounds,
     reloadAsset,
   };
 
@@ -468,6 +474,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     sceneController,
     assetDiagnostics,
     commandStack,
+    selectionBounds,
     reloadAsset,
     dispose,
   };

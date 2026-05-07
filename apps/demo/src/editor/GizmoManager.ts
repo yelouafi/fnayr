@@ -7,6 +7,7 @@ import type { EditorStore } from "./EditorStore";
 import type { renderingRegistry } from "../engine/rendering/components";
 import type { EditorCommandStack } from "./EditorCommandStack";
 import { createSetComponentSnapshotCommand } from "./EditorCommandStack";
+import { EDITOR_LAYER } from "../engine/rendering/constants";
 
 type Registry = typeof renderingRegistry;
 type Transform3DData = ComponentData<Registry, "Transform3D">;
@@ -70,7 +71,13 @@ export class GizmoManager {
   ) {
     this.controls = new TransformControls(camera, domElement);
     this.controls.setSize(0.75);
-    binding.scene.add(this.controls.getHelper());
+    const helper = this.controls.getHelper();
+    helper.userData.editorOnly = true;
+    helper.traverse((child) => {
+      child.userData.editorOnly = true;
+      child.layers.set(EDITOR_LAYER);
+    });
+    binding.scene.add(helper);
 
     this.controls.addEventListener("dragging-changed", (event: any) => {
       const dragging = Boolean(event.value);

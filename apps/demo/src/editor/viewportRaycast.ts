@@ -5,6 +5,17 @@ import type { ComponentRegistry } from "../engine/ecs/types";
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
+function hasEditorOnlyAncestor(object: THREE.Object3D): boolean {
+  let current: THREE.Object3D | null = object;
+  while (current) {
+    if (current.userData.editorOnly === true) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
 /**
  * Raycast into the scene and return the entityId of the first hit mesh, or null.
  */
@@ -22,10 +33,15 @@ export function pickEntity<R extends ComponentRegistry>(
   const intersects = raycaster.intersectObjects(binding.scene.children, true);
 
   for (const hit of intersects) {
+    if (hasEditorOnlyAncestor(hit.object)) {
+      continue;
+    }
+
     let obj: THREE.Object3D | null = hit.object;
     while (obj) {
-      if (obj.userData.entityId != null) {
-        return obj.userData.entityId as number;
+      const entityId = obj.userData.entityId;
+      if (typeof entityId === "number" && binding.has(entityId)) {
+        return entityId;
       }
       obj = obj.parent;
     }
