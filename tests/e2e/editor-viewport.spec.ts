@@ -38,6 +38,17 @@ async function projectedEntityCenter(page: Page, name: string) {
   }, name);
 }
 
+function countSelectionBounds() {
+  const editor = (window as any).__editor;
+  let count = 0;
+  editor.binding.scene.traverse((child: any) => {
+    if (child.userData.editorSelectionBounds === true) {
+      count++;
+    }
+  });
+  return count;
+}
+
 test("selects scene objects from the viewport and clears on empty space", async ({
   page,
 }) => {
@@ -59,14 +70,7 @@ test("selects scene objects from the viewport and clears on empty space", async 
     .toBe("Box");
   await expect(page.getByTestId("component-header-MeshRenderer")).toBeVisible();
   await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const editor = (window as any).__editor;
-        return editor.binding.scene.children.filter(
-          (child: any) => child.userData.editorSelectionBounds === true
-        ).length;
-      })
-    )
+    .poll(async () => page.evaluate(countSelectionBounds))
     .toBe(1);
 
   const viewport = page.getByTestId("viewport");
@@ -80,11 +84,15 @@ test("selects scene objects from the viewport and clears on empty space", async 
     .poll(async () =>
       page.evaluate(() => {
         const editor = (window as any).__editor;
+        let selectionBounds = 0;
+        editor.binding.scene.traverse((child: any) => {
+          if (child.userData.editorSelectionBounds === true) {
+            selectionBounds++;
+          }
+        });
         return {
           selected: editor.store.getSelectedEntity(),
-          selectionBounds: editor.binding.scene.children.filter(
-            (child: any) => child.userData.editorSelectionBounds === true
-          ).length,
+          selectionBounds,
         };
       })
     )

@@ -100,6 +100,42 @@ describe("SelectionBounds", () => {
     store.dispose();
   });
 
+  it("draws one aggregate bound for selected model roots", () => {
+    const world = createWorld(renderingRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new SelectionBounds(binding, store);
+    const entity = world.createEntity();
+    const root = new THREE.Group();
+    const leftMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial()
+    );
+    const rightMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(2, 0.5, 0.5),
+      new THREE.MeshBasicMaterial()
+    );
+    root.userData.entityId = entity;
+    leftMesh.position.x = -5;
+    rightMesh.position.x = 5;
+    root.add(leftMesh, rightMesh);
+    binding.set(entity, root);
+    binding.scene.add(root);
+
+    store.selectEntity(entity);
+    bounds.tick();
+
+    const helpers = selectionHelpers(binding.scene);
+    expect(helpers).toHaveLength(1);
+    expect(helpers[0].parent).toBe(root);
+    expect(helpers[0].scale.x).toBeCloseTo(11.5);
+    expect(helpers[0].scale.y).toBeCloseTo(1);
+    expect(helpers[0].scale.z).toBeCloseTo(1);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
   it("ignores editor-only and invisible descendant geometry", () => {
     const world = createWorld(renderingRegistry);
     const binding = new ThreeBinding(world);
