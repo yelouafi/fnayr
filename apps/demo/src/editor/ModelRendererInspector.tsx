@@ -370,11 +370,10 @@ export function ModelRendererInspector({
                     )
                   )
                 }
-                emptyLabel="original"
+                emptyLabel="Original material"
                 summaryTestId={`model-material-override-summary-${safeId}`}
                 dropzoneTestId={`model-material-override-dropzone-${safeId}`}
                 removeTestId={`model-material-override-remove-${safeId}`}
-                checkboxTestId={`model-material-override-enabled-${safeId}`}
               />
             );
           })}

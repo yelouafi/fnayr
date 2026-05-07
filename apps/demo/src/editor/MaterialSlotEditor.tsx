@@ -1,17 +1,17 @@
 import { useState } from "react";
-import { X } from "lucide-react";
+import { ExternalLink, X } from "lucide-react";
 import {
   MaterialGraph,
   type MaterialGraphData,
 } from "@fnayr/three-engine";
 import { getDefault } from "../engine/schema";
-import { SchemaField } from "./fields/SchemaField";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import {
   type AssetType,
   inferAssetType,
   isTypeCompatible,
 } from "./assetTypeDetection";
+import { useAssetInspector } from "./AssetInspectorContext";
 import { useAssetManifestStore } from "./useEditor";
 
 type AssetDragPayload = {
@@ -32,7 +32,6 @@ type MaterialSlotEditorProps = {
   summaryTestId?: string;
   dropzoneTestId?: string;
   removeTestId?: string;
-  checkboxTestId?: string;
 };
 
 const materialTextureKeys = [
@@ -98,16 +97,16 @@ export function describeMaterialGraph(
   if (material.kind === "material") {
     const uri = typeof material.uri === "string" ? material.uri : "";
     return uri
-      ? `material, ${getCatalogLabel(assetManifestStore, uri)}`
-      : "material";
+      ? `Material asset, ${getCatalogLabel(assetManifestStore, uri)}`
+      : "Material asset";
   }
   if (material.kind === "standard") {
     const textureCount = countTextureRefs(material);
     return textureCount > 0
-      ? `standard, ${textureCount} texture${textureCount === 1 ? "" : "s"}`
-      : "standard";
+      ? `Embedded standard, ${textureCount} texture${textureCount === 1 ? "" : "s"}`
+      : "Embedded standard";
   }
-  return "material";
+  return "Material";
 }
 
 function materialAssetFromDragPayload(
@@ -136,27 +135,27 @@ export function MaterialSlotEditor({
   summaryTestId = `${testId}-summary`,
   dropzoneTestId = `${testId}-dropzone`,
   removeTestId = `${testId}-remove`,
-  checkboxTestId = `${testId}-enabled`,
 }: MaterialSlotEditorProps) {
   const assetManifestStore = useAssetManifestStore();
+  const { openMaterialAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const hasValue = value !== undefined && value !== null;
-  const enabled = canDisable ? hasValue : true;
-  const editorValue = hasValue
-    ? value
-    : enabled
-      ? defaultMaterialGraph()
-      : undefined;
-  const summary = enabled
-    ? describeMaterialGraph(
-        editorValue ?? defaultMaterialGraph(),
-        assetManifestStore
-      )
+  const materialAssetUri =
+    value?.kind === "material" && typeof value.uri === "string"
+      ? value.uri
+      : "";
+  const materialAssetPath = materialAssetUri
+    ? assetManifestStore.resolveCatalogUri(materialAssetUri)
+    : "";
+  const summary = hasValue && value
+    ? describeMaterialGraph(value, assetManifestStore)
     : emptyLabel;
+  const canClear = canDisable ? hasValue : value?.kind === "material";
+  const dropLabel = hasValue ? "Replace material asset" : "Assign material asset";
 
-  function setEnabled(nextEnabled: boolean): void {
-    onChange(nextEnabled ? defaultMaterialGraph() : undefined);
+  function clearSlot(): void {
+    onChange(undefined);
   }
 
   function handleDragOver(e: React.DragEvent): void {
@@ -202,6 +201,13 @@ export function MaterialSlotEditor({
     }
   }
 
+  async function openAssignedMaterial(): Promise<void> {
+    if (!materialAssetPath) {
+      return;
+    }
+    await openMaterialAsset(materialAssetPath);
+  }
+
   const labelContent = (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-body text-secondary">{label}</span>
@@ -219,22 +225,9 @@ export function MaterialSlotEditor({
       className="overflow-hidden rounded border border-subtle bg-surface/40"
     >
       <div className="flex items-center gap-2 px-2 py-1.5">
-        {canDisable ? (
-          <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
-            <input
-              data-testid={checkboxTestId}
-              type="checkbox"
-              checked={enabled}
-              onChange={(event) => setEnabled(event.target.checked)}
-              className="accent-accent"
-            />
-            {labelContent}
-          </label>
-        ) : (
-          <div className="flex min-w-0 flex-1 items-center gap-2">
-            {labelContent}
-          </div>
-        )}
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {labelContent}
+        </div>
         <span
           data-testid={summaryTestId}
           className="min-w-0 max-w-32 truncate text-label text-muted"
@@ -247,13 +240,25 @@ export function MaterialSlotEditor({
             {idLabel}
           </span>
         )}
-        {canDisable && enabled && (
+        {materialAssetPath && (
+          <button
+            type="button"
+            data-testid={`${testId}-open`}
+            aria-label={`Open ${label} material asset`}
+            title="Open material asset"
+            onClick={openAssignedMaterial}
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle text-muted hover:bg-surface-hover hover:text-primary"
+          >
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        {canClear && (
           <button
             type="button"
             data-testid={removeTestId}
-            aria-label={`Remove ${label} material override`}
-            title="Remove override"
-            onClick={() => onChange(undefined)}
+            aria-label={`Clear ${label} material`}
+            title={canDisable ? "Remove override" : "Reset material"}
+            onClick={clearSlot}
             className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle text-muted hover:bg-surface-hover hover:text-primary"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -269,15 +274,16 @@ export function MaterialSlotEditor({
           dragOver ? "ring-1 ring-inset ring-accent/50" : ""
         }`}
       >
-        {enabled && editorValue ? (
-          <SchemaField
-            value={editorValue}
-            schema={MaterialGraph}
-            onChange={(next) => onChange(next as MaterialGraphData)}
-          />
-        ) : (
-          <div className="h-6 rounded border border-dashed border-subtle" />
-        )}
+        <div className="flex min-h-8 items-center gap-2 rounded border border-dashed border-subtle px-2 py-1.5">
+          <span className="min-w-0 flex-1 truncate text-label text-muted">
+            {materialAssetUri || dropLabel}
+          </span>
+          {value?.kind === "standard" && (
+            <span className="shrink-0 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted">
+              embedded
+            </span>
+          )}
+        </div>
         {typeWarning && (
           <div className="mt-1 text-label text-amber-400">{typeWarning}</div>
         )}

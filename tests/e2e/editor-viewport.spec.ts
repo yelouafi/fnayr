@@ -75,7 +75,7 @@ test("selects scene objects from the viewport and clears on empty space", async 
   await expect(page.getByTestId("mesh-renderer-inspector")).toBeVisible();
   await expect(page.getByTestId("mesh-renderer-material-slot")).toBeVisible();
   await expect(page.getByTestId("mesh-renderer-material-summary")).toHaveText(
-    "standard"
+    "Embedded standard"
   );
   await expect
     .poll(async () => page.evaluate(countSelectionBounds))
@@ -305,7 +305,7 @@ test("shows model renderer summary and edits shadow settings", async ({
   ).toContainText("Paint");
   await expect(
     page.getByTestId("model-material-override-summary-mesh-Body")
-  ).toContainText("material");
+  ).toContainText("Material asset");
 
   await page.getByTestId("model-renderer-cast-shadow").check();
   await page.getByTestId("model-renderer-receive-shadow").check();

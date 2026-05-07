@@ -59,7 +59,7 @@ export function MeshRendererInspector({ value, onChange }: Props) {
           value={value.material}
           onChange={setMaterial}
           canDisable={false}
-          emptyLabel="standard"
+          emptyLabel="Default material"
           summaryTestId="mesh-renderer-material-summary"
           dropzoneTestId="mesh-renderer-material-dropzone"
         />

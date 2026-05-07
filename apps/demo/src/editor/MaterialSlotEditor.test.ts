@@ -44,7 +44,7 @@ function makeStore(): AssetManifestStore {
 }
 
 describe("MaterialSlotEditor helpers", () => {
-  it("creates the standard material graph used when enabling empty slots", () => {
+  it("creates the fallback standard material graph for required mesh slots", () => {
     expect(defaultMaterialGraph()).toMatchObject({
       kind: "standard",
       roughness: 0.5,
@@ -52,7 +52,7 @@ describe("MaterialSlotEditor helpers", () => {
     });
   });
 
-  it("describes inline standard materials by texture usage", () => {
+  it("describes embedded standard materials by texture usage", () => {
     const store = makeStore();
 
     expect(
@@ -65,7 +65,7 @@ describe("MaterialSlotEditor helpers", () => {
         },
         store
       )
-    ).toBe("standard");
+    ).toBe("Embedded standard");
 
     expect(
       describeMaterialGraph(
@@ -87,7 +87,7 @@ describe("MaterialSlotEditor helpers", () => {
         },
         store
       )
-    ).toBe("standard, 2 textures");
+    ).toBe("Embedded standard, 2 textures");
   });
 
   it("describes material asset refs using catalog labels", () => {
@@ -102,6 +102,6 @@ describe("MaterialSlotEditor helpers", () => {
         },
         store
       )
-    ).toBe("material, Painted Metal");
+    ).toBe("Material asset, Painted Metal");
   });
 });

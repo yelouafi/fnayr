@@ -514,6 +514,12 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     page.getByTestId("model-material-override-summary-mesh-RobotMesh")
   ).toContainText("painted.material");
 
+  await page.getByTestId("model-material-override-mesh-RobotMesh-open").click();
+  await expect(page.getByTestId("material-asset-editor")).toBeVisible();
+  await expect(page.getByTestId("material-asset-fields")).toBeVisible();
+  await page.getByTitle("Close material").click();
+  await expect(page.getByTestId("model-material-overrides")).toBeVisible();
+
   await page
     .getByTestId("model-material-override-remove-mesh-RobotMesh")
     .click();
