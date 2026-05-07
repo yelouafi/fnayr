@@ -69,6 +69,14 @@ test("selects scene objects from the viewport and clears on empty space", async 
     )
     .toBe("Box");
   await expect(page.getByTestId("component-header-MeshRenderer")).toBeVisible();
+  if (!(await page.getByTestId("mesh-renderer-inspector").isVisible())) {
+    await page.getByTestId("component-header-MeshRenderer").click();
+  }
+  await expect(page.getByTestId("mesh-renderer-inspector")).toBeVisible();
+  await expect(page.getByTestId("mesh-renderer-material-slot")).toBeVisible();
+  await expect(page.getByTestId("mesh-renderer-material-summary")).toHaveText(
+    "standard"
+  );
   await expect
     .poll(async () => page.evaluate(countSelectionBounds))
     .toBe(1);
@@ -97,7 +105,7 @@ test("selects scene objects from the viewport and clears on empty space", async 
       })
     )
     .toEqual({ selected: null, selectionBounds: 0 });
-  await expect(page.getByText("No entity selected", { exact: true })).toBeVisible();
+  await expect(page.getByText("No selection", { exact: true })).toBeVisible();
 });
 
 test("updates transform tool mode, space, and snapping from editor controls", async ({
@@ -217,7 +225,13 @@ test("shows model renderer summary and edits shadow settings", async ({
             gltf: {
               version: 1,
               subAssets: [
-                { id: "mesh/Body", kind: "mesh", index: 0, label: "Body" },
+                {
+                  id: "mesh/Body",
+                  kind: "mesh",
+                  index: 0,
+                  label: "Body",
+                  materialIndices: [0],
+                },
                 {
                   id: "material/Paint",
                   kind: "material",
@@ -279,6 +293,19 @@ test("shows model renderer summary and edits shadow settings", async ({
   await expect(page.getByTestId("model-renderer-override-count")).toHaveText(
     "1/1"
   );
+  await expect(page.getByTestId("model-material-overrides")).toBeVisible();
+  await expect(page.getByTestId("model-material-override-count")).toHaveText(
+    "1/1"
+  );
+  await expect(
+    page.getByTestId("model-material-override-mesh-Body")
+  ).toContainText("Body");
+  await expect(
+    page.getByTestId("model-material-override-mesh-Body")
+  ).toContainText("Paint");
+  await expect(
+    page.getByTestId("model-material-override-summary-mesh-Body")
+  ).toContainText("material");
 
   await page.getByTestId("model-renderer-cast-shadow").check();
   await page.getByTestId("model-renderer-receive-shadow").check();

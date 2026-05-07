@@ -1,5 +1,6 @@
 import {
   ModelRenderer,
+  type MaterialGraphData,
   type ModelRendererData,
 } from "@fnayr/three-engine";
 import type { ObjectSchema } from "../engine/schema";
@@ -10,6 +11,11 @@ import {
 } from "./AssetDiagnosticsBadge";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import { SchemaField } from "./fields/SchemaField";
+import {
+  MaterialSlotEditor,
+  testIdPart,
+} from "./MaterialSlotEditor";
+import type { GltfSubAsset } from "./gltfManifestIndex";
 import { useAssetManifestStore } from "./useEditor";
 
 type Props = {
@@ -35,6 +41,12 @@ type ModelRendererSummary = {
   materialCount: number;
   overrideCount: number;
   overrideTargetCount: number;
+};
+
+export type ModelMaterialSlot = {
+  id: string;
+  label: string;
+  sourceLabel: string;
 };
 
 const assetSchema = ModelRenderer.properties.asset as ObjectSchema;
@@ -69,6 +81,101 @@ function gltfSubAssets(assetManifestStore: AssetManifestStore, uri: string) {
   return Array.isArray(gltf?.subAssets) ? gltf.subAssets : [];
 }
 
+function isGltfSubAsset(value: unknown): value is GltfSubAsset {
+  return (
+    isRecord(value) &&
+    typeof value.kind === "string" &&
+    typeof value.id === "string" &&
+    typeof value.label === "string" &&
+    typeof value.index === "number"
+  );
+}
+
+function typedGltfSubAssets(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): GltfSubAsset[] {
+  return gltfSubAssets(assetManifestStore, uri).filter(isGltfSubAsset);
+}
+
+function gltfMaterialLabelsForMesh(
+  mesh: GltfSubAsset,
+  materials: GltfSubAsset[]
+): string {
+  const indices = mesh.materialIndices ?? [];
+  if (indices.length === 0) {
+    return "";
+  }
+  const byIndex = new Map(materials.map((material) => [material.index, material]));
+  return indices
+    .map((index) => byIndex.get(index)?.label ?? `material ${index}`)
+    .join(", ");
+}
+
+export function getModelMaterialOverrides(
+  value: ModelRendererData
+): Record<string, MaterialGraphData> {
+  const options = isRecord(value.asset.options) ? value.asset.options : {};
+  const overrides = isRecord(options.materialOverrides)
+    ? options.materialOverrides
+    : {};
+  return overrides as Record<string, MaterialGraphData>;
+}
+
+export function getModelMaterialSlots(
+  value: ModelRendererData,
+  assetManifestStore: AssetManifestStore
+): ModelMaterialSlot[] {
+  const uri = value.asset.uri ?? "";
+  const subAssets = typedGltfSubAssets(assetManifestStore, uri);
+  const materials = subAssets.filter((subAsset) => subAsset.kind === "material");
+  return subAssets
+    .filter((subAsset) => subAsset.kind === "mesh")
+    .map((mesh) => ({
+      id: mesh.id,
+      label: mesh.label,
+      sourceLabel: gltfMaterialLabelsForMesh(mesh, materials),
+    }));
+}
+
+export function nextModelRendererWithMaterialOverride(
+  value: ModelRendererData,
+  target: string,
+  material: MaterialGraphData | undefined
+): ModelRendererData {
+  const assetRecord = value.asset as unknown as Record<string, unknown>;
+  const options = isRecord(assetRecord.options) ? { ...assetRecord.options } : {};
+  const overrides = { ...getModelMaterialOverrides(value) };
+
+  if (material) {
+    overrides[target] = material;
+  } else {
+    delete overrides[target];
+  }
+
+  if (Object.keys(overrides).length > 0) {
+    options.materialOverrides = overrides;
+  } else {
+    delete options.materialOverrides;
+  }
+
+  if (Object.keys(options).length === 0) {
+    const { options: _options, ...rest } = assetRecord;
+    return {
+      ...value,
+      asset: rest as unknown as ModelRendererData["asset"],
+    };
+  }
+
+  return {
+    ...value,
+    asset: {
+      ...value.asset,
+      options: options as ModelRendererData["asset"]["options"],
+    },
+  };
+}
+
 export function getModelRendererSummary(
   value: ModelRendererData,
   assetManifestStore: AssetManifestStore
@@ -84,7 +191,7 @@ export function getModelRendererSummary(
     (subAsset): subAsset is GltfSubAssetRecord =>
       isRecord(subAsset) && subAsset.kind === "material"
   ).length;
-  const materialOverrides = value.asset.options?.materialOverrides ?? {};
+  const materialOverrides = getModelMaterialOverrides(value);
 
   return {
     label: entry?.label ?? entry?.id ?? (uri || "No model"),
@@ -128,6 +235,11 @@ export function ModelRendererInspector({
 }: Props) {
   const assetManifestStore = useAssetManifestStore();
   const summary = getModelRendererSummary(value, assetManifestStore);
+  const materialSlots = getModelMaterialSlots(value, assetManifestStore);
+  const materialOverrides = getModelMaterialOverrides(value);
+  const activeMaterialOverrideCount = materialSlots.filter(
+    (slot) => materialOverrides[slot.id] !== undefined
+  ).length;
   const status = getWorstDiagnosticStatus(diagnostics);
 
   function setShadowFlag(
@@ -222,6 +334,52 @@ export function ModelRendererInspector({
           }
         />
       </div>
+
+      {materialSlots.length > 0 && (
+        <div
+          data-testid="model-material-overrides"
+          className="flex flex-col gap-1.5"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-muted text-label font-medium">
+              mesh material overrides
+            </div>
+            <span
+              data-testid="model-material-override-count"
+              className="rounded border border-subtle bg-surface px-1.5 py-0.5 text-label tabular-nums text-muted"
+            >
+              {activeMaterialOverrideCount}/{materialSlots.length}
+            </span>
+          </div>
+          {materialSlots.map((slot) => {
+            const safeId = testIdPart(slot.id);
+            return (
+              <MaterialSlotEditor
+                key={slot.id}
+                testId={`model-material-override-${safeId}`}
+                label={slot.label}
+                sourceLabel={slot.sourceLabel}
+                idLabel={slot.id}
+                value={materialOverrides[slot.id]}
+                onChange={(material) =>
+                  onChange(
+                    nextModelRendererWithMaterialOverride(
+                      value,
+                      slot.id,
+                      material
+                    )
+                  )
+                }
+                emptyLabel="original"
+                summaryTestId={`model-material-override-summary-${safeId}`}
+                dropzoneTestId={`model-material-override-dropzone-${safeId}`}
+                removeTestId={`model-material-override-remove-${safeId}`}
+                checkboxTestId={`model-material-override-enabled-${safeId}`}
+              />
+            );
+          })}
+        </div>
+      )}
 
       <div className="grid grid-cols-2 gap-1.5">
         <label className="flex items-center gap-2 rounded border border-subtle bg-surface/40 px-2 py-1.5 text-body text-secondary cursor-pointer">

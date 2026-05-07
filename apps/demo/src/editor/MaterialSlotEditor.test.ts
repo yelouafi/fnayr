@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+import { AssetManager } from "../engine/assets";
+import { AssetUriResolver } from "./AssetUriResolver";
+import { AssetManifestStore } from "./AssetManifestStore";
+import {
+  defaultMaterialGraph,
+  describeMaterialGraph,
+} from "./MaterialSlotEditor";
+import type { ProjectFolder } from "./ProjectFolder";
+
+function makeProjectFolder(): ProjectFolder {
+  return {
+    isOpen: true,
+    getFile: vi.fn(),
+    writeTextFile: vi.fn(),
+    createObjectURL: vi.fn((path: string) => `/api/assets/file/${path}`),
+    subscribe: vi.fn(() => () => {}),
+    getSnapshot: vi.fn(() => 0),
+  } as unknown as ProjectFolder;
+}
+
+function makeStore(): AssetManifestStore {
+  const folder = makeProjectFolder();
+  const store = new AssetManifestStore(
+    folder,
+    new AssetManager(),
+    new AssetUriResolver(folder)
+  );
+  store.setManifest({
+    version: 1,
+    assets: [
+      {
+        id: "materials-painted",
+        type: "material",
+        uri: "materials/painted.material.json",
+        label: "Painted Metal",
+        tags: [],
+        dependencies: [],
+        meta: {},
+      },
+    ],
+  });
+  return store;
+}
+
+describe("MaterialSlotEditor helpers", () => {
+  it("creates the standard material graph used when enabling empty slots", () => {
+    expect(defaultMaterialGraph()).toMatchObject({
+      kind: "standard",
+      roughness: 0.5,
+      metalness: 0,
+    });
+  });
+
+  it("describes inline standard materials by texture usage", () => {
+    const store = makeStore();
+
+    expect(
+      describeMaterialGraph(
+        {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+        store
+      )
+    ).toBe("standard");
+
+    expect(
+      describeMaterialGraph(
+        {
+          kind: "standard",
+          color: [0.8, 0.8, 0.8, 1],
+          roughness: 0.5,
+          metalness: 0,
+          baseColorTexture: {
+            kind: "asset",
+            type: "texture",
+            uri: "textures/albedo.png",
+          },
+          normalTexture: {
+            kind: "asset",
+            type: "texture",
+            uri: "textures/normal.png",
+          },
+        },
+        store
+      )
+    ).toBe("standard, 2 textures");
+  });
+
+  it("describes material asset refs using catalog labels", () => {
+    const store = makeStore();
+
+    expect(
+      describeMaterialGraph(
+        {
+          kind: "material",
+          type: "material",
+          uri: "asset:materials-painted",
+        },
+        store
+      )
+    ).toBe("material, Painted Metal");
+  });
+});

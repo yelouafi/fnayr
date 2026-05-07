@@ -15,9 +15,13 @@ import { useAssetInspector } from "./AssetInspectorContext";
 import { SchemaField } from "./fields/SchemaField";
 import { getDefault } from "../engine/schema";
 import type { SchemaLike, TaggedUnionSchema } from "../engine/schema";
-import type { ModelRendererData } from "@fnayr/three-engine";
+import type {
+  MeshRendererData,
+  ModelRendererData,
+} from "@fnayr/three-engine";
 import type { renderingRegistry } from "../engine/rendering/components";
 import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
   AssetDiagnosticIcon,
@@ -290,7 +294,12 @@ export function Inspector() {
             </div>
             {!isCollapsed && (
               <div className="px-3 py-2">
-                {type === "ModelRenderer" ? (
+                {type === "MeshRenderer" ? (
+                  <MeshRendererInspector
+                    value={data as MeshRendererData}
+                    onChange={handleComponentChange as (value: MeshRendererData) => void}
+                  />
+                ) : type === "ModelRenderer" ? (
                   <ModelRendererInspector
                     value={data as ModelRendererData}
                     diagnostics={componentDiagnostics}
