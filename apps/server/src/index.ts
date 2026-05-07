@@ -36,7 +36,7 @@ app.route("/api", project);
 app.route("/api/scenes", scenes);
 app.route("/api/assets", assets);
 
-const port = Number(process.env.PORT ?? 3001);
+const port = Number(process.env.PORT ?? 3009);
 
 serve({ fetch: app.fetch, port }, () => {
   console.log(`Server running on http://localhost:${port}`);

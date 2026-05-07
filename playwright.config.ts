@@ -15,8 +15,8 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'rm -rf .e2e-data && mkdir -p .e2e-data && FNAYR_DATA_DIR="$PWD/.e2e-data" PORT=3001 pnpm --filter @fnayr/server dev',
-      url: "http://127.0.0.1:3001/api/health",
+        'rm -rf .e2e-data && mkdir -p .e2e-data && FNAYR_DATA_DIR="$PWD/.e2e-data" PORT=3009 pnpm --filter @fnayr/server dev',
+      url: "http://127.0.0.1:3009/api/health",
       reuseExistingServer: false,
       timeout: 60_000,
     },

@@ -10,7 +10,7 @@ export default defineConfig({
   plugins: [tailwindcss(), react()],
   server: {
     proxy: {
-      "/api": "http://127.0.0.1:3001",
+      "/api": "http://127.0.0.1:3009",
     },
     watch: {
       ignored: [
