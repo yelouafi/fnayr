@@ -15,6 +15,12 @@ function isMeshLike(object: THREE.Object3D): object is THREE.Mesh {
   return (object as THREE.Mesh).isMesh === true;
 }
 
+function isSkinnedMeshLike(
+  object: THREE.Object3D
+): object is THREE.SkinnedMesh {
+  return (object as THREE.SkinnedMesh).isSkinnedMesh === true;
+}
+
 function hasFiniteBox(box: THREE.Box3): boolean {
   return (
     !box.isEmpty() &&
@@ -27,32 +33,86 @@ function hasFiniteBox(box: THREE.Box3): boolean {
   );
 }
 
-function computeLocalBounds(root: THREE.Object3D, target: THREE.Box3): boolean {
+function hasRenderablePath(
+  root: THREE.Object3D,
+  object: THREE.Object3D
+): boolean {
+  let current: THREE.Object3D | null = object;
+  while (current) {
+    if (current.userData.editorOnly === true || !current.visible) {
+      return false;
+    }
+    if (current === root) {
+      return true;
+    }
+    current = current.parent;
+  }
+  return false;
+}
+
+function getMeshLocalBounds(
+  object: THREE.Mesh,
+  target: THREE.Box3
+): boolean {
+  const geometry = object.geometry;
+  const position = geometry.getAttribute("position");
+  if (!position || position.count === 0) {
+    return false;
+  }
+
+  if (isSkinnedMeshLike(object)) {
+    object.computeBoundingBox();
+    if (!object.boundingBox) {
+      return false;
+    }
+    target.copy(object.boundingBox);
+    return hasFiniteBox(target);
+  }
+
+  if (!geometry.boundingBox) {
+    geometry.computeBoundingBox();
+  }
+  if (!geometry.boundingBox) {
+    return false;
+  }
+
+  target.copy(geometry.boundingBox);
+  return hasFiniteBox(target);
+}
+
+export function computeRenderableLocalBounds(
+  root: THREE.Object3D,
+  target: THREE.Box3
+): boolean {
   root.updateWorldMatrix(true, true);
   tempInverseMatrix.copy(root.matrixWorld).invert();
   target.makeEmpty();
 
   root.traverse((object) => {
-    if (object.userData.editorOnly === true || !object.visible) {
-      return;
-    }
-    if (!isMeshLike(object) || !object.geometry) {
+    if (!isMeshLike(object) || !hasRenderablePath(root, object)) {
       return;
     }
 
-    if (!object.geometry.boundingBox) {
-      object.geometry.computeBoundingBox();
-    }
-    const geometryBounds = object.geometry.boundingBox;
-    if (!geometryBounds) {
+    if (!getMeshLocalBounds(object, tempLocalBox)) {
       return;
     }
 
     tempMatrix.multiplyMatrices(tempInverseMatrix, object.matrixWorld);
-    tempLocalBox.copy(geometryBounds).applyMatrix4(tempMatrix);
+    tempLocalBox.applyMatrix4(tempMatrix);
     target.union(tempLocalBox);
   });
 
+  return hasFiniteBox(target);
+}
+
+export function computeRenderableWorldBounds(
+  root: THREE.Object3D,
+  target: THREE.Box3
+): boolean {
+  if (!computeRenderableLocalBounds(root, target)) {
+    return false;
+  }
+  target.applyMatrix4(root.matrixWorld);
   return hasFiniteBox(target);
 }
 
@@ -101,7 +161,8 @@ export class SelectionBounds<R extends ComponentRegistry> {
 
   tick(): void {
     const selected = this.store.getSelectedEntity();
-    const selectedObject = selected === null ? undefined : this.binding.get(selected);
+    const selectedObject =
+      selected === null ? undefined : this.binding.get(selected);
     if (!selectedObject || selectedObject !== this.helperObject) {
       this.syncToSelection();
       return;
@@ -117,9 +178,13 @@ export class SelectionBounds<R extends ComponentRegistry> {
 
   private syncToSelection(): void {
     const selected = this.store.getSelectedEntity();
-    const selectedObject = selected === null ? undefined : this.binding.get(selected);
+    const selectedObject =
+      selected === null ? undefined : this.binding.get(selected);
 
-    if (!selectedObject || !computeLocalBounds(selectedObject, tempBox)) {
+    if (
+      !selectedObject ||
+      !computeRenderableLocalBounds(selectedObject, tempBox)
+    ) {
       this.clearHelper();
       return;
     }
@@ -141,7 +206,7 @@ export class SelectionBounds<R extends ComponentRegistry> {
       return;
     }
 
-    if (!computeLocalBounds(this.helperObject, tempBox)) {
+    if (!computeRenderableLocalBounds(this.helperObject, tempBox)) {
       this.clearHelper();
       return;
     }

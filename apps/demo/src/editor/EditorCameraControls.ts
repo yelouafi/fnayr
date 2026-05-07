@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { computeRenderableWorldBounds } from "./SelectionBounds";
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -167,9 +168,9 @@ export class EditorCameraControls {
 
   /** Snap the camera to frame the given object. */
   focusOnObject(obj: THREE.Object3D): void {
-    const box = new THREE.Box3().setFromObject(obj);
+    const box = new THREE.Box3();
 
-    if (box.isEmpty()) {
+    if (!computeRenderableWorldBounds(obj, box)) {
       // No geometry (e.g. lights) — use the object's world position directly
       obj.getWorldPosition(this.target);
       this.spherical.radius = 2;

@@ -17,6 +17,32 @@ function selectionHelpers(scene: THREE.Scene): THREE.Object3D[] {
   return helpers;
 }
 
+function createFullySkinnedBox(width: number): THREE.SkinnedMesh {
+  const geometry = new THREE.BoxGeometry(width, 1, 1);
+  const vertexCount = geometry.getAttribute("position").count;
+  const skinIndices: number[] = [];
+  const skinWeights: number[] = [];
+  for (let i = 0; i < vertexCount; i++) {
+    skinIndices.push(0, 0, 0, 0);
+    skinWeights.push(1, 0, 0, 0);
+  }
+  geometry.setAttribute(
+    "skinIndex",
+    new THREE.Uint16BufferAttribute(skinIndices, 4)
+  );
+  geometry.setAttribute(
+    "skinWeight",
+    new THREE.Float32BufferAttribute(skinWeights, 4)
+  );
+
+  const bone = new THREE.Bone();
+  const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial());
+  mesh.add(bone);
+  mesh.bind(new THREE.Skeleton([bone]));
+  bone.scale.x = 0.2;
+  return mesh;
+}
+
 describe("SelectionBounds", () => {
   it("adds editor-layer bounds for the selected render object", () => {
     const world = createWorld(renderingRegistry);
@@ -69,6 +95,78 @@ describe("SelectionBounds", () => {
     expect(helper.parent).toBe(mesh);
     expect(helper.position.toArray()).toEqual([0, 0, 0]);
     expect(helper.scale.toArray()).toEqual([2, 1, 0.5]);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
+  it("ignores editor-only and invisible descendant geometry", () => {
+    const world = createWorld(renderingRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new SelectionBounds(binding, store);
+    const entity = world.createEntity();
+    const root = new THREE.Group();
+    root.userData.entityId = entity;
+    root.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(1, 1, 1),
+        new THREE.MeshBasicMaterial()
+      )
+    );
+
+    const editorOnlyGroup = new THREE.Group();
+    editorOnlyGroup.userData.editorOnly = true;
+    editorOnlyGroup.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(100, 100, 100),
+        new THREE.MeshBasicMaterial()
+      )
+    );
+    root.add(editorOnlyGroup);
+
+    const hiddenGroup = new THREE.Group();
+    hiddenGroup.visible = false;
+    hiddenGroup.add(
+      new THREE.Mesh(
+        new THREE.BoxGeometry(200, 200, 200),
+        new THREE.MeshBasicMaterial()
+      )
+    );
+    root.add(hiddenGroup);
+
+    binding.set(entity, root);
+    binding.scene.add(root);
+
+    store.selectEntity(entity);
+    bounds.tick();
+
+    const [helper] = selectionHelpers(binding.scene);
+    expect(helper.scale.toArray()).toEqual([1, 1, 1]);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
+  it("uses posed skinned mesh bounds instead of static rest geometry", () => {
+    const world = createWorld(renderingRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new SelectionBounds(binding, store);
+    const entity = world.createEntity();
+    const root = new THREE.Group();
+    root.userData.entityId = entity;
+    root.add(createFullySkinnedBox(10));
+    binding.set(entity, root);
+    binding.scene.add(root);
+
+    store.selectEntity(entity);
+    bounds.tick();
+
+    const [helper] = selectionHelpers(binding.scene);
+    expect(helper.scale.x).toBeCloseTo(2);
+    expect(helper.scale.y).toBeCloseTo(1);
+    expect(helper.scale.z).toBeCloseTo(1);
 
     bounds.dispose();
     store.dispose();
