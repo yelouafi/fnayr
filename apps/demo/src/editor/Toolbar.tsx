@@ -1,12 +1,18 @@
 import { useEffect, type ReactNode } from "react";
 import {
+  Axis3d,
   Save,
   SaveAll,
   FolderOpen,
   Focus,
   FolderRoot,
   FolderSync,
+  Globe,
+  Magnet,
+  Move3d,
   Redo2,
+  Rotate3d,
+  Scale3d,
   Undo2,
 } from "lucide-react";
 import {
@@ -16,9 +22,11 @@ import {
   useSceneControllerState,
   useSceneDirty,
   useSelectedEntity,
+  useTransformToolState,
 } from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { getUndoRedoShortcut } from "./editorShortcuts";
+import type { TransformMode } from "./GizmoManager";
 
 function ToolbarButton({
   onClick,
@@ -37,10 +45,12 @@ function ToolbarButton({
 }) {
   return (
     <button
+      type="button"
       data-testid={testId}
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-pressed={active}
       className={`
         p-1.5 rounded text-secondary hover:text-primary hover:bg-surface
         disabled:opacity-30 disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-secondary
@@ -57,6 +67,63 @@ function ToolbarSeparator() {
   return <div className="w-px h-4 bg-subtle mx-0.5" />;
 }
 
+const transformModes: Array<{
+  mode: TransformMode;
+  title: string;
+  shortcut: string;
+  icon: ReactNode;
+}> = [
+  {
+    mode: "translate",
+    title: "Translate",
+    shortcut: "W",
+    icon: <Move3d size={14} strokeWidth={1.75} />,
+  },
+  {
+    mode: "rotate",
+    title: "Rotate",
+    shortcut: "E",
+    icon: <Rotate3d size={14} strokeWidth={1.75} />,
+  },
+  {
+    mode: "scale",
+    title: "Scale",
+    shortcut: "R",
+    icon: <Scale3d size={14} strokeWidth={1.75} />,
+  },
+];
+
+const snapOptions: Record<
+  TransformMode,
+  Array<{ value: string; label: string; numericValue: number | null }>
+> = {
+  translate: [
+    { value: "off", label: "Snap off", numericValue: null },
+    { value: "0.25", label: "0.25u", numericValue: 0.25 },
+    { value: "0.5", label: "0.5u", numericValue: 0.5 },
+    { value: "1", label: "1u", numericValue: 1 },
+  ],
+  rotate: [
+    { value: "off", label: "Snap off", numericValue: null },
+    { value: "5", label: "5deg", numericValue: 5 },
+    { value: "15", label: "15deg", numericValue: 15 },
+    { value: "45", label: "45deg", numericValue: 45 },
+  ],
+  scale: [
+    { value: "off", label: "Snap off", numericValue: null },
+    { value: "0.1", label: "0.1x", numericValue: 0.1 },
+    { value: "0.25", label: "0.25x", numericValue: 0.25 },
+    { value: "0.5", label: "0.5x", numericValue: 0.5 },
+  ],
+};
+
+function snapValueForMode(mode: TransformMode, value: number | null): string {
+  if (value === null) {
+    return "off";
+  }
+  return String(value);
+}
+
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return (
     target instanceof HTMLInputElement ||
@@ -66,11 +133,9 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function Toolbar() {
-  const { store, binding, controls, sceneController, commandStack } = useEditor();
+export function ToolbarLeftGroup() {
+  const { store, sceneController, commandStack } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
-  const selectedEntity = useSelectedEntity();
-  const projectFolder = useProjectFolder();
   const sceneDirty = useSceneDirty();
   const sceneState = useSceneControllerState();
   const commandState = useCommandStackState();
@@ -150,7 +215,7 @@ export function Toolbar() {
   }
 
   return (
-    <div className="flex items-center gap-0.5">
+    <div data-testid="toolbar-left" className="flex items-center gap-0.5">
       <ToolbarButton
         onClick={() => commandStack.undo()}
         disabled={sceneBusy || !commandState.canUndo}
@@ -213,7 +278,90 @@ export function Toolbar() {
       >
         <FolderOpen size={14} strokeWidth={1.75} />
       </ToolbarButton>
-      <ToolbarSeparator />
+    </div>
+  );
+}
+
+export function ToolbarCenterGroup() {
+  const { gizmo } = useEditor();
+  const transformToolState = useTransformToolState();
+  const activeSnapOptions = snapOptions[transformToolState.mode];
+  const activeSnapValue = snapValueForMode(
+    transformToolState.mode,
+    transformToolState.snap[transformToolState.mode]
+  );
+
+  return (
+    <div
+      data-testid="toolbar-center"
+      className="flex items-center justify-center gap-0.5"
+    >
+      {transformModes.map((item) => (
+        <ToolbarButton
+          key={item.mode}
+          onClick={() => gizmo.setMode(item.mode)}
+          testId={`transform-mode-${item.mode}`}
+          active={transformToolState.mode === item.mode}
+          title={`${item.title} (${item.shortcut})`}
+        >
+          {item.icon}
+        </ToolbarButton>
+      ))}
+      <ToolbarButton
+        onClick={() => gizmo.toggleSpace()}
+        testId="transform-space-toggle"
+        active={transformToolState.space === "local"}
+        title={
+          transformToolState.space === "world"
+            ? "Transform space: World"
+            : "Transform space: Local"
+        }
+      >
+        {transformToolState.space === "world" ? (
+          <Globe size={14} strokeWidth={1.75} />
+        ) : (
+          <Axis3d size={14} strokeWidth={1.75} />
+        )}
+      </ToolbarButton>
+      <label className="flex h-7 items-center gap-1 rounded px-1 text-secondary">
+        <Magnet size={13} strokeWidth={1.75} />
+        <select
+          data-testid="transform-snap-select"
+          value={activeSnapValue}
+          title={`Snap for ${transformToolState.mode}`}
+          onChange={(e) => {
+            const selected = activeSnapOptions.find(
+              (option) => option.value === e.target.value
+            );
+            gizmo.setSnap(
+              transformToolState.mode,
+              selected?.numericValue ?? null
+            );
+          }}
+          className="h-6 w-[76px] bg-panel-alt text-label text-secondary border border-subtle rounded px-1 outline-none hover:border-border focus:border-focus cursor-pointer"
+        >
+          {activeSnapOptions.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+export function ToolbarRightGroup() {
+  const { binding, controls } = useEditor();
+  const { closeAssetInspector } = useAssetInspector();
+  const selectedEntity = useSelectedEntity();
+  const projectFolder = useProjectFolder();
+
+  return (
+    <div
+      data-testid="toolbar-right"
+      className="flex items-center justify-end gap-0.5"
+    >
       <ToolbarButton
         onClick={() => {
           if (selectedEntity == null) return;
@@ -245,5 +393,15 @@ export function Toolbar() {
         </ToolbarButton>
       )}
     </div>
+  );
+}
+
+export function Toolbar() {
+  return (
+    <>
+      <ToolbarLeftGroup />
+      <ToolbarCenterGroup />
+      <ToolbarRightGroup />
+    </>
   );
 }

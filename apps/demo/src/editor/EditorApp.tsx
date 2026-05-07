@@ -3,7 +3,11 @@ import { EditorContext } from "./EditorContext";
 import type { EditorContextValue } from "./EditorContext";
 import { createEditorSession, type EditorSession } from "./setup";
 import { Viewport } from "./Viewport";
-import { Toolbar } from "./Toolbar";
+import {
+  ToolbarCenterGroup,
+  ToolbarLeftGroup,
+  ToolbarRightGroup,
+} from "./Toolbar";
 import { EntityTree } from "./EntityTree";
 import { Inspector } from "./Inspector";
 import { AssetBrowser } from "./AssetBrowser";
@@ -99,8 +103,11 @@ export function EditorApp() {
       <AssetInspectorProvider>
         <div className="w-screen h-screen flex flex-col bg-editor-bg">
           {/* Title bar */}
-          <div className="h-titlebar shrink-0 flex items-center justify-between bg-panel-alt border-b border-subtle px-3">
-            <div className="flex items-center gap-2">
+          <div
+            data-testid="editor-titlebar"
+            className="h-titlebar shrink-0 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 bg-panel-alt border-b border-subtle px-3"
+          >
+            <div className="flex items-center gap-2 min-w-0">
               <div className="w-[18px] h-[18px] rounded bg-accent/90 flex items-center justify-center">
                 <span className="text-header font-semibold text-editor-bg tracking-tight">F</span>
               </div>
@@ -115,8 +122,13 @@ export function EditorApp() {
               >
                 {theme === "dark" ? <Sun size={14} strokeWidth={1.75} /> : <Moon size={14} strokeWidth={1.75} />}
               </button>
+              <div className="w-px h-4 bg-subtle mx-0.5" />
+              <ToolbarLeftGroup />
             </div>
-            <Toolbar />
+            <ToolbarCenterGroup />
+            <div className="flex items-center justify-end min-w-0">
+              <ToolbarRightGroup />
+            </div>
           </div>
 
           {/* Main content */}

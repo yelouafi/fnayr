@@ -91,3 +91,99 @@ test("selects scene objects from the viewport and clears on empty space", async 
     .toEqual({ selected: null, selectionBounds: 0 });
   await expect(page.getByText("No entity selected", { exact: true })).toBeVisible();
 });
+
+test("updates transform tool mode, space, and snapping from editor controls", async ({
+  page,
+}) => {
+  await waitForEditor(page);
+
+  const toolbarLayout = await page.evaluate(() => {
+    const titlebar = document
+      .querySelector('[data-testid="editor-titlebar"]')
+      ?.getBoundingClientRect();
+    const left = document
+      .querySelector('[data-testid="toolbar-left"]')
+      ?.getBoundingClientRect();
+    const center = document
+      .querySelector('[data-testid="toolbar-center"]')
+      ?.getBoundingClientRect();
+    const right = document
+      .querySelector('[data-testid="toolbar-right"]')
+      ?.getBoundingClientRect();
+    if (!titlebar || !left || !center || !right) {
+      throw new Error("Missing toolbar layout");
+    }
+    return {
+      centerGapLeft: center.left - left.right,
+      centerGapRight: right.left - center.right,
+      centerOffset: Math.abs(
+        center.left + center.width / 2 - (titlebar.left + titlebar.width / 2)
+      ),
+    };
+  });
+  expect(toolbarLayout.centerGapLeft).toBeGreaterThan(0);
+  expect(toolbarLayout.centerGapRight).toBeGreaterThan(0);
+  expect(toolbarLayout.centerOffset).toBeLessThanOrEqual(1);
+
+  await expect(page.getByTestId("transform-mode-translate")).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+
+  await page.keyboard.press("e");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        return editor.gizmo.getToolState().mode;
+      })
+    )
+    .toBe("rotate");
+  await expect(page.getByTestId("transform-mode-rotate")).toHaveAttribute(
+    "aria-pressed",
+    "true"
+  );
+
+  await page.getByTestId("transform-mode-scale").click();
+  await page.getByTestId("transform-snap-select").selectOption("0.25");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        return {
+          mode: editor.gizmo.getToolState().mode,
+          snap: editor.gizmo.getToolState().snap.scale,
+          controlsSnap: editor.gizmo.controls.scaleSnap,
+        };
+      })
+    )
+    .toEqual({ mode: "scale", snap: 0.25, controlsSnap: 0.25 });
+
+  await page.getByTestId("transform-space-toggle").click();
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        return {
+          controlsSpace: editor.gizmo.controls.space,
+          stateSpace: editor.gizmo.getToolState().space,
+        };
+      })
+    )
+    .toEqual({ controlsSpace: "local", stateSpace: "local" });
+
+  await page.getByTestId("transform-mode-translate").click();
+  await page.getByTestId("transform-snap-select").selectOption("0.5");
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        return {
+          mode: editor.gizmo.getToolState().mode,
+          snap: editor.gizmo.getToolState().snap.translate,
+          controlsSnap: editor.gizmo.controls.translationSnap,
+        };
+      })
+    )
+    .toEqual({ mode: "translate", snap: 0.5, controlsSnap: 0.5 });
+});

@@ -11,6 +11,18 @@ import { EDITOR_LAYER } from "../engine/rendering/constants";
 
 type Registry = typeof renderingRegistry;
 type Transform3DData = ComponentData<Registry, "Transform3D">;
+export type TransformMode = "translate" | "rotate" | "scale";
+export type TransformSpace = "world" | "local";
+export type TransformSnapState = {
+  translate: number | null;
+  rotate: number | null;
+  scale: number | null;
+};
+export type TransformToolState = {
+  mode: TransformMode;
+  space: TransformSpace;
+  snap: TransformSnapState;
+};
 type TransformSnapshot =
   | { exists: true; data: Transform3DData }
   | { exists: false };
@@ -49,6 +61,17 @@ export class GizmoManager {
   private controls: TransformControls;
   private _attachedEntity: number | null = null;
   private _dragging = false;
+  private toolStateVersion = 0;
+  private readonly toolStateListeners = new Set<() => void>();
+  private toolState: TransformToolState = {
+    mode: "translate",
+    space: "world",
+    snap: {
+      translate: null,
+      rotate: null,
+      scale: null,
+    },
+  };
   private dragStart:
     | {
         entity: number;
@@ -117,12 +140,66 @@ export class GizmoManager {
     return this._attachedEntity;
   }
 
-  setMode(mode: "translate" | "rotate" | "scale"): void {
+  getToolState(): TransformToolState {
+    return {
+      mode: this.toolState.mode,
+      space: this.toolState.space,
+      snap: { ...this.toolState.snap },
+    };
+  }
+
+  getSnapshot = (): number => {
+    return this.toolStateVersion;
+  };
+
+  subscribe = (callback: () => void): (() => void) => {
+    this.toolStateListeners.add(callback);
+    return () => {
+      this.toolStateListeners.delete(callback);
+    };
+  };
+
+  setMode(mode: TransformMode): void {
+    if (this.toolState.mode === mode) {
+      return;
+    }
+    this.toolState = { ...this.toolState, mode };
     this.controls.setMode(mode);
+    this.notifyToolState();
+  }
+
+  setSpace(space: TransformSpace): void {
+    if (this.toolState.space === space) {
+      return;
+    }
+    this.toolState = { ...this.toolState, space };
+    this.controls.setSpace(space);
+    this.notifyToolState();
+  }
+
+  toggleSpace(): void {
+    this.setSpace(this.toolState.space === "world" ? "local" : "world");
+  }
+
+  setSnap(mode: TransformMode, value: number | null): void {
+    const nextValue = typeof value === "number" && value > 0 ? value : null;
+    if (this.toolState.snap[mode] === nextValue) {
+      return;
+    }
+    this.toolState = {
+      ...this.toolState,
+      snap: {
+        ...this.toolState.snap,
+        [mode]: nextValue,
+      },
+    };
+    this.applySnapSettings();
+    this.notifyToolState();
   }
 
   dispose(): void {
     this.unsubSelection();
+    this.toolStateListeners.clear();
     this.controls.detach();
     const helper = this.controls.getHelper();
     helper.removeFromParent();
@@ -213,5 +290,22 @@ export class GizmoManager {
         modeCommandLabel(dragStart.mode)
       )
     );
+  }
+
+  private applySnapSettings(): void {
+    this.controls.setTranslationSnap(this.toolState.snap.translate);
+    this.controls.setRotationSnap(
+      this.toolState.snap.rotate === null
+        ? null
+        : THREE.MathUtils.degToRad(this.toolState.snap.rotate)
+    );
+    this.controls.setScaleSnap(this.toolState.snap.scale);
+  }
+
+  private notifyToolState(): void {
+    this.toolStateVersion++;
+    for (const listener of this.toolStateListeners) {
+      listener();
+    }
   }
 }

@@ -52,6 +52,12 @@ export function useCommandStackState() {
   return commandStack.getState();
 }
 
+export function useTransformToolState() {
+  const { gizmo } = useEditor();
+  useSyncExternalStore(gizmo.subscribe, gizmo.getSnapshot);
+  return gizmo.getToolState();
+}
+
 export function useThumbnailCache() {
   const { thumbnailCache } = useEditor();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);
