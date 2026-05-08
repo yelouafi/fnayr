@@ -11,14 +11,11 @@ import {
 import { EntityTree } from "./EntityTree";
 import { Inspector } from "./Inspector";
 import { AssetBrowser } from "./AssetBrowser";
-import {
-  AssetInspectorProvider,
-  useAssetInspector,
-} from "./AssetInspectorContext";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
 import { useEditor, useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
 import {
+  AssetInspectorProvider,
   EditorReactProvider,
   type EditorReactContextValue,
 } from "@fnayr/editor-react";
@@ -36,26 +33,32 @@ function SceneLabel() {
 
 function EditorReactBridge({ children }: { children: ReactNode }) {
   const {
+    assetDiagnostics,
     assetManifestStore,
     projectFolder,
     reloadAsset,
+    store,
     thumbnailCache,
+    world,
   } = useEditor();
-  const { openMaterialAsset } = useAssetInspector();
   const value = useMemo<EditorReactContextValue>(
     () => ({
+      assetDiagnostics,
       assetManifestStore,
-      openMaterialAsset,
       projectFolder,
       reloadAsset,
+      store,
       thumbnailCache,
+      world,
     }),
     [
+      assetDiagnostics,
       assetManifestStore,
-      openMaterialAsset,
       projectFolder,
       reloadAsset,
+      store,
       thumbnailCache,
+      world,
     ]
   );
 
@@ -135,8 +138,8 @@ export function EditorApp() {
 
   return (
     <EditorContext.Provider value={ctx}>
-      <AssetInspectorProvider>
-        <EditorReactBridge>
+      <EditorReactBridge>
+        <AssetInspectorProvider>
         <div className="w-screen h-screen flex flex-col bg-editor-bg">
           {/* Title bar */}
           <div
@@ -195,8 +198,8 @@ export function EditorApp() {
 
           <AssetBrowser />
         </div>
-        </EditorReactBridge>
-      </AssetInspectorProvider>
+        </AssetInspectorProvider>
+      </EditorReactBridge>
     </EditorContext.Provider>
   );
 }

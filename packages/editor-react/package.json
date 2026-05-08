@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./AssetDiagnosticsBadge": "./src/AssetDiagnosticsBadge.tsx",
+    "./AssetInspector": "./src/AssetInspector.tsx",
+    "./AssetInspectorContext": "./src/AssetInspectorContext.tsx",
     "./EditorReactContext": "./src/EditorReactContext.tsx",
     "./MaterialSlotEditor": "./src/MaterialSlotEditor.tsx",
     "./MeshRendererInspector": "./src/MeshRendererInspector.tsx",
@@ -21,6 +23,7 @@
   "dependencies": {
     "@fnayr/ecs": "workspace:*",
     "@fnayr/editor-assets": "workspace:*",
+    "@fnayr/editor-core": "workspace:*",
     "@fnayr/three-engine": "workspace:*",
     "lucide-react": "^0.563.0",
     "react": "^18.2.0"

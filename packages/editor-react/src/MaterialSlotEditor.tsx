@@ -12,9 +12,9 @@ import {
   isTypeCompatible,
 } from "@fnayr/editor-assets";
 import { createMaterialAssetFile } from "@fnayr/editor-assets";
+import { useAssetInspector } from "./AssetInspectorContext";
 import {
   useAssetManifestStore,
-  useOpenMaterialAsset,
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
@@ -144,7 +144,7 @@ export function MaterialSlotEditor({
   const assetManifestStore = useAssetManifestStore();
   const projectFolder = useProjectFolder();
   const reloadAsset = useReloadAsset();
-  const openMaterialAsset = useOpenMaterialAsset();
+  const { openMaterialAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);

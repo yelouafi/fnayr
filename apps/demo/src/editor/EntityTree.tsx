@@ -8,12 +8,12 @@ import {
   useSelectedEntity,
   useEntities,
 } from "./useEditor";
-import { useAssetInspector } from "./AssetInspectorContext";
 import {
   createDestroyEntityCommand,
   createEntityCommand,
   createSetComponentCommand,
 } from "@fnayr/editor-core";
+import { useAssetInspector } from "@fnayr/editor-react";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 import {
   captureEntityEditorGeneratedMaterialAssets,

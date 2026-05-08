@@ -33,11 +33,11 @@ import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
-import { useAssetInspector } from "./AssetInspectorContext";
 import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
+  useAssetInspector,
 } from "@fnayr/editor-react";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 

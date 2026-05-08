@@ -4,18 +4,23 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { EditorStore } from "@fnayr/editor-core";
 import type {
+  AssetDiagnosticsStore,
   AssetManifestStore,
   ProjectFolder,
   ThumbnailCache,
 } from "@fnayr/editor-assets";
 
 export type EditorReactContextValue = {
+  world: EcsWorld<any>;
+  store: EditorStore<any>;
   projectFolder: ProjectFolder;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
+  assetDiagnostics: AssetDiagnosticsStore;
   reloadAsset: (type: string, uris: string[]) => void;
-  openMaterialAsset: (path: string) => Promise<void>;
 };
 
 const EditorReactContext = createContext<EditorReactContextValue | null>(null);
@@ -48,6 +53,19 @@ export function useProjectFolder(): ProjectFolder {
   return projectFolder;
 }
 
+export function useEditorWorld(): EcsWorld<any> {
+  return useEditorReact().world;
+}
+
+export function useEditorStore(): EditorStore<any> {
+  return useEditorReact().store;
+}
+
+export function useEntities(): number {
+  const { store } = useEditorReact();
+  return useSyncExternalStore(store.subscribeEntities, store.getEntitySnapshot);
+}
+
 export function useThumbnailCache(): ThumbnailCache {
   const { thumbnailCache } = useEditorReact();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);
@@ -67,6 +85,11 @@ export function useReloadAsset(): (type: string, uris: string[]) => void {
   return useEditorReact().reloadAsset;
 }
 
-export function useOpenMaterialAsset(): (path: string) => Promise<void> {
-  return useEditorReact().openMaterialAsset;
+export function useAllAssetDiagnostics() {
+  const { assetDiagnostics } = useEditorReact();
+  useSyncExternalStore(
+    assetDiagnostics.subscribe,
+    assetDiagnostics.getSnapshot
+  );
+  return assetDiagnostics.getAllDiagnostics();
 }

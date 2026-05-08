@@ -8,7 +8,6 @@ import type { EditorSession } from "./setup";
 import { pickEntity } from "@fnayr/editor-three";
 import { inferAssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
-import { useAssetInspector } from "./AssetInspectorContext";
 import {
   droppedAssetEntityName,
   parseDraggedAssetPayload,
@@ -25,6 +24,7 @@ import {
   restoreEditorGeneratedMaterialAsset,
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
+import { useAssetInspector } from "@fnayr/editor-react";
 
 type Props = {
   session: EditorSession;

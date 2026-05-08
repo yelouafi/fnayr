@@ -202,6 +202,9 @@ importers:
       '@fnayr/editor-assets':
         specifier: workspace:*
         version: link:../editor-assets
+      '@fnayr/editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
       '@fnayr/three-engine':
         specifier: workspace:*
         version: link:../three-engine

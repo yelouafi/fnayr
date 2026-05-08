@@ -21,22 +21,22 @@ import {
 } from "./AssetInspectorContext";
 import {
   useAllAssetDiagnostics,
-  useEditor,
   useEntities,
+  useEditorStore,
+  useEditorWorld,
   useAssetManifestStore,
   useProjectFolder,
   useThumbnailCache,
-} from "./useEditor";
+} from "./EditorReactContext";
 import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
-  SchemaField,
-} from "@fnayr/editor-react";
+} from "./AssetDiagnosticsBadge";
+import { SchemaField } from "./fields/SchemaField";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
-import type { editorRegistry } from "./editorRegistry";
 
-type EditorAssetUsage = AssetUsage<typeof editorRegistry>;
+type EditorAssetUsage = AssetUsage;
 
 type TexturePreviewState =
   | { status: "idle"; src: null; width: null; height: null }
@@ -185,7 +185,7 @@ function CopyButton({
   );
 }
 
-function usageQueryForAsset(
+export function usageQueryForAsset(
   selectedAsset: SelectedAsset | null
 ): { uris: string[]; sub?: string } | null {
   if (!selectedAsset || selectedAsset.kind === "folder") {
@@ -206,7 +206,7 @@ function usageQueryForAsset(
   };
 }
 
-function diagnosticsForUsage(
+export function diagnosticsForUsage(
   diagnostics: readonly AssetDiagnostic[],
   usage: EditorAssetUsage
 ): AssetDiagnostic[] {
@@ -324,7 +324,8 @@ function TexturePreview({
 }
 
 export function AssetInspector() {
-  const { world, store } = useEditor();
+  const world = useEditorWorld();
+  const store = useEditorStore();
   const entityVersion = useEntities();
   const assetDiagnostics = useAllAssetDiagnostics();
   const {

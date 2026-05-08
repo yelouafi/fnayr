@@ -12,8 +12,6 @@ import {
   useProjectFolder,
   useSelectedEntity,
 } from "./useEditor";
-import { AssetInspector } from "./AssetInspector";
-import { useAssetInspector } from "./AssetInspectorContext";
 import { getDefault } from "@fnayr/ecs";
 import type { SchemaLike, TaggedUnionSchema } from "@fnayr/ecs";
 import type {
@@ -24,6 +22,7 @@ import type { editorRegistry } from "./editorRegistry";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import {
   AssetDiagnosticIcon,
+  AssetInspector,
   AssetStatusBadge,
   assetDiagnosticStatusClass,
   assetDiagnosticStatusLabel,
@@ -31,6 +30,7 @@ import {
   MeshRendererInspector,
   ModelRendererInspector,
   SchemaField,
+  useAssetInspector,
 } from "@fnayr/editor-react";
 import {
   createRemoveComponentCommand,

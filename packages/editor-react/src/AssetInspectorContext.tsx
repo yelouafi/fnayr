@@ -16,9 +16,9 @@ import {
 } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
-  useEditor,
   useProjectFolder,
-} from "./useEditor";
+  useReloadAsset,
+} from "./EditorReactContext";
 import type { AssetType } from "@fnayr/editor-assets";
 import type { GltfSubAssetKind } from "@fnayr/editor-assets";
 
@@ -51,7 +51,7 @@ export type SelectedAsset =
       detail: string;
     };
 
-type AssetInspectorContextValue = {
+export type AssetInspectorContextValue = {
   selectedAsset: SelectedAsset | null;
   materialDraft: MaterialAsset | null;
   materialIssues: string[];
@@ -89,7 +89,7 @@ function fileName(path: string): string {
 }
 
 export function AssetInspectorProvider({ children }: { children: ReactNode }) {
-  const { reloadAsset } = useEditor();
+  const reloadAsset = useReloadAsset();
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
   const [selectedAsset, setSelectedAsset] = useState<SelectedAsset | null>(null);

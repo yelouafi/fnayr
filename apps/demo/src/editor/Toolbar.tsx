@@ -24,7 +24,7 @@ import {
   useSelectedEntity,
   useTransformToolState,
 } from "./useEditor";
-import { useAssetInspector } from "./AssetInspectorContext";
+import { useAssetInspector } from "@fnayr/editor-react";
 import { getUndoRedoShortcut } from "./editorShortcuts";
 import type { TransformMode } from "@fnayr/editor-three";
 
