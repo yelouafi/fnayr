@@ -7,6 +7,7 @@ import {
 } from "@fnayr/three-engine";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { ProjectFolder } from "./ProjectFolder";
+import { editorGeneratedMaterialMeta } from "./editorMaterialAssetLifecycle";
 import { materialAssetFromStandardMaterial } from "./materialAssetFiles";
 
 export type EditorMaterialAssetKey = "box" | "ground" | "default";
@@ -135,6 +136,7 @@ export async function ensureEditorMaterialAssets(
       uri: spec.path,
       type: "material",
       label: spec.label,
+      meta: editorGeneratedMaterialMeta("default-scene", { protected: true }),
     });
     manifestChanged ||= before !== manifestSnapshot(assetManifestStore);
   }

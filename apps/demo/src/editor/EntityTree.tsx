@@ -15,6 +15,11 @@ import {
   createSetComponentCommand,
 } from "./EditorCommandStack";
 import { getEditorMaterialGraph } from "./editorMaterialAssets";
+import {
+  captureEntityEditorGeneratedMaterialAssets,
+  cleanupEditorGeneratedMaterialAssets,
+  restoreEditorGeneratedMaterialAssets,
+} from "./editorMaterialAssetLifecycle";
 
 type Preset = {
   label: string;
@@ -89,7 +94,7 @@ const PRESETS: Preset[] = [
 ];
 
 export function EntityTree() {
-  const { world, hierarchy, store, commandStack } = useEditor();
+  const { world, hierarchy, store, commandStack, thumbnailCache } = useEditor();
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
   const { closeAssetInspector } = useAssetInspector();
@@ -168,10 +173,40 @@ export function EntityTree() {
     world,
   ]);
 
-  function handleDeleteEntity(entity: number) {
-    commandStack.execute(
-      createDestroyEntityCommand(world, hierarchy, entity)
-    );
+  async function handleDeleteEntity(entity: number) {
+    const snapshots = await captureEntityEditorGeneratedMaterialAssets({
+      world,
+      hierarchy,
+      projectFolder,
+      assetManifestStore,
+      entity,
+    });
+    const command = createDestroyEntityCommand(world, hierarchy, entity);
+    if (!command) {
+      return;
+    }
+
+    commandStack.execute({
+      label: command.label,
+      execute: () => {
+        command.execute();
+        void cleanupEditorGeneratedMaterialAssets({
+          world,
+          projectFolder,
+          assetManifestStore,
+          thumbnailCache,
+          snapshots,
+        });
+      },
+      undo: () => {
+        command.undo();
+        void restoreEditorGeneratedMaterialAssets({
+          projectFolder,
+          assetManifestStore,
+          snapshots,
+        });
+      },
+    });
   }
 
   function startRename(entity: number, currentName: string) {
@@ -250,7 +285,7 @@ export function EntityTree() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              handleDeleteEntity(entity);
+              void handleDeleteEntity(entity);
             }}
             className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
             title="Delete entity"

@@ -123,12 +123,18 @@ describe("materialAssetFiles", () => {
         roughness: 0.6,
         metalness: 0.1,
       },
+      meta: {
+        editorGenerated: true,
+        owner: "texture-drop",
+        cleanupOnUnused: true,
+      },
     });
 
-    expect(result).toEqual({
+    expect(result).toMatchObject({
       path: "materials/material-2.material.json",
       stableUri: "asset:materials-material-2-material",
     });
+    expect(result.text).toContain('"kind": "standard"');
     expect(writes).toHaveLength(2);
     expect(writes[0]).toMatchObject({
       path: "materials/material-2.material.json",
@@ -144,6 +150,11 @@ describe("materialAssetFiles", () => {
     expect(store.getEntryByUri("materials/material-2.material.json")).toMatchObject({
       label: "Material",
       type: "material",
+      meta: {
+        editorGenerated: true,
+        owner: "texture-drop",
+        cleanupOnUnused: true,
+      },
     });
   });
 });

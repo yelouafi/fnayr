@@ -55,11 +55,13 @@ export type CreateMaterialAssetFileOptions = {
   name: string;
   material: StandardMaterialData;
   tree?: TreeNode[];
+  meta?: Record<string, unknown>;
 };
 
 export type CreatedMaterialAssetFile = {
   path: string;
   stableUri: string;
+  text: string;
 };
 
 export async function createMaterialAssetFile(
@@ -70,19 +72,18 @@ export async function createMaterialAssetFile(
   const tree = options.tree ?? (await projectFolder.listTree());
   const path = uniqueMaterialPath(options.name, tree);
   const asset = materialAssetFromStandardMaterial(options.material);
-  await projectFolder.writeTextFile(
-    path,
-    stringifyMaterialAsset(asset),
-    "application/json"
-  );
+  const text = stringifyMaterialAsset(asset);
+  await projectFolder.writeTextFile(path, text, "application/json");
   const entry = assetManifestStore.upsertImportedAsset({
     uri: path,
     type: "material",
     label: options.name.trim() || undefined,
+    meta: options.meta,
   });
   await assetManifestStore.save();
   return {
     path,
     stableUri: assetManifestStore.stableUriForEntry(entry),
+    text,
   };
 }

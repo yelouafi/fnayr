@@ -15,6 +15,12 @@ import {
 } from "./viewportDrop";
 import { createEntityCommand } from "./EditorCommandStack";
 import { createMaterialAssetFile } from "./materialAssetFiles";
+import {
+  cleanupEditorGeneratedMaterialAsset,
+  editorGeneratedMaterialMeta,
+  restoreEditorGeneratedMaterialAsset,
+  type EditorGeneratedMaterialAssetSnapshot,
+} from "./editorMaterialAssetLifecycle";
 
 type Props = {
   session: EditorSession;
@@ -241,6 +247,9 @@ export function Viewport({ session }: Props) {
         scale: [1, 1, 1],
       },
     };
+    let generatedMaterialSnapshot:
+      | EditorGeneratedMaterialAssetSnapshot
+      | null = null;
 
     if (type === "glb") {
       components.ModelRenderer = {
@@ -271,6 +280,9 @@ export function Viewport({ session }: Props) {
             {
               name: `${name} Material`,
               material: textureMaterial,
+              meta: editorGeneratedMaterialMeta("texture-drop", {
+                cleanupOnUnused: true,
+              }),
             }
           );
           material = {
@@ -278,6 +290,15 @@ export function Viewport({ session }: Props) {
             type: "material",
             uri: result.stableUri,
           };
+          const entry = session.assetManifestStore.getEntryByUri(result.path);
+          if (entry) {
+            generatedMaterialSnapshot = {
+              path: result.path,
+              stableUri: result.stableUri,
+              text: result.text,
+              entry,
+            };
+          }
         } catch (err) {
           console.warn("Failed to create texture material asset:", err);
         }
@@ -295,16 +316,36 @@ export function Viewport({ session }: Props) {
       label: `Drop ${name}`,
       components,
     });
+    let hasExecuted = false;
     commandStack.execute({
       label: command.label,
       execute: () => {
+        if (hasExecuted && generatedMaterialSnapshot) {
+          void restoreEditorGeneratedMaterialAsset({
+            projectFolder: session.projectFolder,
+            assetManifestStore: session.assetManifestStore,
+            snapshot: generatedMaterialSnapshot,
+          });
+        }
+        hasExecuted = true;
         command.execute();
         const entity = command.getEntity();
         if (entity !== null) {
           store.selectEntity(entity);
         }
       },
-      undo: command.undo,
+      undo: () => {
+        command.undo();
+        if (generatedMaterialSnapshot) {
+          void cleanupEditorGeneratedMaterialAsset({
+            world,
+            projectFolder: session.projectFolder,
+            assetManifestStore: session.assetManifestStore,
+            thumbnailCache: session.thumbnailCache,
+            snapshot: generatedMaterialSnapshot,
+          });
+        }
+      },
     });
     closeAssetInspector();
   };

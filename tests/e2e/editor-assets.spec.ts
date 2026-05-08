@@ -431,6 +431,146 @@ test("imports assets through the editor catalog with stable asset refs", async (
   expect(resolvedUri).toBe("/api/assets/file/textures/albedo.png");
 });
 
+test("cleans up generated texture-drop material assets on undo", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  const textureName = `cleanup-albedo-${Date.now()}.png`;
+  const fileChooserPromise = page.waitForEvent("filechooser");
+  await page.getByTitle("Add assets").click();
+  const fileChooser = await fileChooserPromise;
+  await fileChooser.setFiles({
+    name: textureName,
+    mimeType: "image/png",
+    buffer: onePixelPng,
+  });
+
+  const texturePath = `textures/${textureName}`;
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const manifest = await res.json();
+      return manifest.assets.find(
+        (entry: { uri?: string }) => entry.uri === texturePath
+      );
+    })
+    .toMatchObject({
+      type: "texture",
+      uri: texturePath,
+    });
+
+  await page.getByTestId("asset-folder-textures").click();
+  const textureEntry = page.getByTestId(
+    `asset-entry-textures-${textureName.replace(/[^a-zA-Z0-9_-]+/g, "-")}`
+  );
+  await expect(textureEntry).toBeVisible();
+  await textureEntry.dragTo(page.getByTestId("viewport"));
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "MeshRenderer")?.material;
+      })
+    )
+    .toMatchObject({
+      kind: "material",
+      type: "material",
+    });
+
+  const materialRef = await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    const entity = editor.store.getSelectedEntity();
+    return editor.world.getComponent(entity, "MeshRenderer")?.material;
+  });
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const manifest = await res.json();
+      return (
+        manifest.assets.find(
+          (entry: { id?: string }) => `asset:${entry.id}` === materialRef.uri
+        ) ?? null
+      );
+    })
+    .toMatchObject({
+      type: "material",
+      meta: {
+        editorGenerated: true,
+        owner: "texture-drop",
+        cleanupOnUnused: true,
+      },
+    });
+
+  const manifestRes = await request.get("/api/assets/file/assets/asset-manifest.json");
+  const manifest = await manifestRes.json();
+  const materialManifestEntry = manifest.assets.find(
+    (entry: { id?: string }) => `asset:${entry.id}` === materialRef.uri
+  );
+  const materialPath = materialManifestEntry.uri;
+  await expect
+    .poll(async () => {
+      const res = await request.get(`/api/assets/file/${materialPath}`);
+      return res.ok();
+    })
+    .toBe(true);
+
+  await page.getByTestId("toolbar-undo").click();
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return "missing-manifest";
+      }
+      const nextManifest = await res.json();
+      return nextManifest.assets.some(
+        (entry: { uri?: string }) => entry.uri === materialPath
+      );
+    })
+    .toBe(false);
+  await expect
+    .poll(async () => {
+      const res = await request.get(`/api/assets/file/${materialPath}`);
+      return res.ok();
+    })
+    .toBe(false);
+
+  await page.getByTestId("toolbar-redo").click();
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const nextManifest = await res.json();
+      return nextManifest.assets.find(
+        (entry: { uri?: string }) => entry.uri === materialPath
+      );
+    })
+    .toMatchObject({
+      id: materialManifestEntry.id,
+      meta: {
+        editorGenerated: true,
+        owner: "texture-drop",
+      },
+    });
+  await expect
+    .poll(async () => {
+      const res = await request.get(`/api/assets/file/${materialPath}`);
+      return res.ok();
+    })
+    .toBe(true);
+});
+
 test("indexes GLB sub-assets into the asset manifest", async ({
   page,
   request,

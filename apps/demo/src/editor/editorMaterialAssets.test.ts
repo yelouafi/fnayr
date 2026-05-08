@@ -64,6 +64,11 @@ describe("editor material assets", () => {
       .toMatchObject({
         label: "Default Material",
         type: "material",
+        meta: {
+          editorGenerated: true,
+          owner: "default-scene",
+          protected: true,
+        },
       });
   });
 
