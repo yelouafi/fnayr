@@ -1,13 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorld, type EcsWorld } from "@fnayr/ecs";
 import { Hierarchy } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import type { ProjectFolder } from "@fnayr/editor-assets";
-import type { AssetManifestStore } from "@fnayr/editor-assets";
-import { EditorStore } from "@fnayr/editor-core";
-import { EditorSceneController } from "./EditorSceneController";
+import { EditorStore } from "./store";
+import {
+  EditorSceneController,
+  type EditorSceneAssetManifestStore,
+  type EditorSceneProjectFolder,
+} from "./scene-controller";
+import { testRegistry } from "./test-registry.test-utils";
 
-type Registry = typeof editorRegistry;
+type Registry = typeof testRegistry;
 
 function stubLocalStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -57,18 +59,19 @@ function createHarness(options: {
   fetchImpl: typeof fetch;
   loadManifest?: () => Promise<boolean>;
 }) {
-  const world = createWorld(editorRegistry);
+  const world = createWorld(testRegistry);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
   const projectFolder = {
     get isOpen() {
       return options.projectOpen ?? true;
     },
-  } as ProjectFolder;
+  } as EditorSceneProjectFolder;
   const assetManifestStore = {
     load: vi.fn(options.loadManifest ?? (async () => true)),
-  } as unknown as AssetManifestStore;
+  } as unknown as EditorSceneAssetManifestStore;
   const controller = new EditorSceneController({
+    registry: testRegistry,
     world,
     hierarchy,
     store,

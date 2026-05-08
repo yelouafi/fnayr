@@ -1,4 +1,5 @@
 export * from "./asset-references";
 export * from "./commands";
+export * from "./scene-controller";
 export * from "./scene-persistence";
 export * from "./store";

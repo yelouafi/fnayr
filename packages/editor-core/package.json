@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./asset-references": "./src/asset-references.ts",
     "./commands": "./src/commands.ts",
+    "./scene-controller": "./src/scene-controller.ts",
     "./scene-persistence": "./src/scene-persistence.ts",
     "./store": "./src/store.ts"
   },

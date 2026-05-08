@@ -1,17 +1,15 @@
-import type { EcsWorld } from "@fnayr/ecs";
-import type { Hierarchy } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import type { ProjectFolder } from "@fnayr/editor-assets";
-import type { AssetManifestStore } from "@fnayr/editor-assets";
-import type { EditorStore } from "@fnayr/editor-core";
-import type { EditorCommandStack } from "@fnayr/editor-core";
+import type {
+  ComponentRegistry,
+  EcsWorld,
+  Hierarchy,
+} from "@fnayr/ecs";
+import type { EditorStore } from "./store";
+import type { EditorCommandStack } from "./commands";
 import {
   replaceEditorScene,
   serializeEditorScene,
   type ReplaceEditorSceneResult,
-} from "@fnayr/editor-core";
-
-type Registry = typeof editorRegistry;
+} from "./scene-persistence";
 
 export type EditorSceneControllerPhase = "idle" | "loading" | "saving";
 
@@ -29,14 +27,23 @@ export type EditorSceneSaveResult = "saved" | "needs-name";
 
 type FetchLike = typeof fetch;
 
-type EditorSceneControllerOptions = {
-  world: EcsWorld<Registry>;
-  hierarchy: Hierarchy<Registry>;
-  store: EditorStore<Registry>;
-  projectFolder: ProjectFolder;
-  assetManifestStore: AssetManifestStore;
+export type EditorSceneProjectFolder = {
+  readonly isOpen: boolean;
+};
+
+export type EditorSceneAssetManifestStore = {
+  load(): Promise<boolean>;
+};
+
+export type EditorSceneControllerOptions<R extends ComponentRegistry> = {
+  registry: R;
+  world: EcsWorld<R>;
+  hierarchy: Hierarchy<R>;
+  store: EditorStore<R>;
+  projectFolder: EditorSceneProjectFolder;
+  assetManifestStore: EditorSceneAssetManifestStore;
   projectReady: Promise<void>;
-  commandStack?: EditorCommandStack<Registry>;
+  commandStack?: EditorCommandStack<R>;
   fetchImpl?: FetchLike;
 };
 
@@ -78,14 +85,15 @@ async function readJson(res: Response, label: string): Promise<unknown> {
   }
 }
 
-export class EditorSceneController {
-  private readonly world: EcsWorld<Registry>;
-  private readonly hierarchy: Hierarchy<Registry>;
-  private readonly store: EditorStore<Registry>;
-  private readonly projectFolder: ProjectFolder;
-  private readonly assetManifestStore: AssetManifestStore;
+export class EditorSceneController<R extends ComponentRegistry> {
+  private readonly registry: R;
+  private readonly world: EcsWorld<R>;
+  private readonly hierarchy: Hierarchy<R>;
+  private readonly store: EditorStore<R>;
+  private readonly projectFolder: EditorSceneProjectFolder;
+  private readonly assetManifestStore: EditorSceneAssetManifestStore;
   private readonly projectReady: Promise<void>;
-  private readonly commandStack: EditorCommandStack<Registry> | undefined;
+  private readonly commandStack: EditorCommandStack<R> | undefined;
   private readonly fetchImpl: FetchLike;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
@@ -93,7 +101,8 @@ export class EditorSceneController {
   private version = 0;
   private autoloadStarted = false;
 
-  constructor(options: EditorSceneControllerOptions) {
+  constructor(options: EditorSceneControllerOptions<R>) {
+    this.registry = options.registry;
     this.world = options.world;
     this.hierarchy = options.hierarchy;
     this.store = options.store;
@@ -123,13 +132,13 @@ export class EditorSceneController {
   }
 
   serializeScene() {
-    return serializeEditorScene(editorRegistry, this.world, this.hierarchy);
+    return serializeEditorScene(this.registry, this.world, this.hierarchy);
   }
 
   loadSceneData(json: unknown): ReplaceEditorSceneResult {
     this.store.selectEntity(null);
     const result = this.store.runWithoutDirty(() =>
-      replaceEditorScene(editorRegistry, this.world, this.hierarchy, json)
+      replaceEditorScene(this.registry, this.world, this.hierarchy, json)
     );
     if (result.issues.length > 0) {
       console.warn("Loaded scene with validation issues:", result.issues);

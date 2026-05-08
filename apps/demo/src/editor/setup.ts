@@ -39,7 +39,10 @@ import {
 } from "./editorAssetSystems";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "@fnayr/editor-three";
-import { EditorStore } from "@fnayr/editor-core";
+import {
+  EditorSceneController,
+  EditorStore,
+} from "@fnayr/editor-core";
 import { GizmoManager } from "@fnayr/editor-three";
 import { SelectionBounds } from "@fnayr/editor-three";
 import { EditorCameraControls } from "@fnayr/editor-three";
@@ -47,7 +50,6 @@ import { ProjectFolder } from "@fnayr/editor-assets";
 import { AssetUriResolver } from "@fnayr/editor-assets";
 import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "@fnayr/editor-assets";
-import { EditorSceneController } from "./EditorSceneController";
 import { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import { EditorCommandStack } from "@fnayr/editor-core";
 import {
@@ -96,7 +98,7 @@ export type EditorSession = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   projectReady: Promise<void>;
-  sceneController: EditorSceneController;
+  sceneController: EditorSceneController<Registry>;
   assetDiagnostics: AssetDiagnosticsStore;
   commandStack: EditorCommandStack<Registry>;
   selectionBounds: SelectionBounds<Registry>;
@@ -181,6 +183,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     projectConnected
   );
   const sceneController = new EditorSceneController({
+    registry: editorRegistry,
     world,
     hierarchy,
     store,

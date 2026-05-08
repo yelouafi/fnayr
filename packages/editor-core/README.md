@@ -38,6 +38,7 @@ This package owns:
 - editor selection and dirty-state store
 - undo/redo command stack
 - component/entity command helpers
+- scene save/load orchestration against injected project and fetch APIs
 - scene serialization and replacement helpers
 - asset usage discovery across component data
 
