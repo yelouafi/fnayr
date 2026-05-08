@@ -14,7 +14,6 @@ import {
 } from "./useEditor";
 import { AssetInspector } from "./AssetInspector";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { SchemaField } from "./fields/SchemaField";
 import { getDefault } from "@fnayr/ecs";
 import type { SchemaLike, TaggedUnionSchema } from "@fnayr/ecs";
 import type {
@@ -23,15 +22,16 @@ import type {
 } from "@fnayr/three-engine";
 import type { editorRegistry } from "./editorRegistry";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
-import { MeshRendererInspector } from "./MeshRendererInspector";
-import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
   AssetDiagnosticIcon,
   AssetStatusBadge,
   assetDiagnosticStatusClass,
   assetDiagnosticStatusLabel,
   getWorstDiagnosticStatus,
-} from "./AssetDiagnosticsBadge";
+  MeshRendererInspector,
+  ModelRendererInspector,
+  SchemaField,
+} from "@fnayr/editor-react";
 import {
   createRemoveComponentCommand,
   createSetComponentCommand,

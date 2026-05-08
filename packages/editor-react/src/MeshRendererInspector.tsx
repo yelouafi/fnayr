@@ -10,7 +10,10 @@ import {
 } from "./MaterialSlotEditor";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 import { SchemaField } from "./fields/SchemaField";
-import { useAssetManifestStore, useProjectFolder } from "./useEditor";
+import {
+  useAssetManifestStore,
+  useProjectFolder,
+} from "./EditorReactContext";
 
 type Props = {
   value: MeshRendererData;

@@ -29,6 +29,9 @@ importers:
       '@fnayr/editor-core':
         specifier: workspace:*
         version: link:../../packages/editor-core
+      '@fnayr/editor-react':
+        specifier: workspace:*
+        version: link:../../packages/editor-react
       '@fnayr/editor-three':
         specifier: workspace:*
         version: link:../../packages/editor-three
@@ -184,6 +187,37 @@ importers:
       fast-check:
         specifier: ^4.5.3
         version: 4.5.3
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.5
+        version: 2.1.9(@types/node@25.2.2)(lightningcss@1.30.2)
+
+  packages/editor-react:
+    dependencies:
+      '@fnayr/ecs':
+        specifier: workspace:*
+        version: link:../ecs
+      '@fnayr/editor-assets':
+        specifier: workspace:*
+        version: link:../editor-assets
+      '@fnayr/three-engine':
+        specifier: workspace:*
+        version: link:../three-engine
+      lucide-react:
+        specifier: ^0.563.0
+        version: 0.563.0(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+    devDependencies:
+      '@fnayr/assets':
+        specifier: workspace:*
+        version: link:../assets
+      '@types/react':
+        specifier: ^18.2.0
+        version: 18.3.28
       typescript:
         specifier: ^5.4.0
         version: 5.9.3

@@ -5,7 +5,7 @@ import {
   useAssetManifestStore,
   useProjectFolder,
   useThumbnailCache,
-} from "../useEditor";
+} from "../EditorReactContext";
 import {
   type AssetType,
   inferAssetType,

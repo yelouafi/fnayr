@@ -38,7 +38,7 @@ import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
-} from "./AssetDiagnosticsBadge";
+} from "@fnayr/editor-react";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 
 type FolderOption = {

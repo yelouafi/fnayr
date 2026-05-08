@@ -27,12 +27,12 @@ import {
   useProjectFolder,
   useThumbnailCache,
 } from "./useEditor";
-import { SchemaField } from "./fields/SchemaField";
 import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
-} from "./AssetDiagnosticsBadge";
+  SchemaField,
+} from "@fnayr/editor-react";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import type { editorRegistry } from "./editorRegistry";
 

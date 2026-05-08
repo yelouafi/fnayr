@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { EditorContext } from "./EditorContext";
 import type { EditorContextValue } from "./EditorContext";
 import { createEditorSession, type EditorSession } from "./setup";
@@ -11,10 +11,17 @@ import {
 import { EntityTree } from "./EntityTree";
 import { Inspector } from "./Inspector";
 import { AssetBrowser } from "./AssetBrowser";
-import { AssetInspectorProvider } from "./AssetInspectorContext";
+import {
+  AssetInspectorProvider,
+  useAssetInspector,
+} from "./AssetInspectorContext";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
-import { useSceneDirty, useSceneName } from "./useEditor";
+import { useEditor, useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
+import {
+  EditorReactProvider,
+  type EditorReactContextValue,
+} from "@fnayr/editor-react";
 
 function SceneLabel() {
   const sceneName = useSceneName();
@@ -25,6 +32,34 @@ function SceneLabel() {
       {dirty ? " *" : ""}
     </span>
   );
+}
+
+function EditorReactBridge({ children }: { children: ReactNode }) {
+  const {
+    assetManifestStore,
+    projectFolder,
+    reloadAsset,
+    thumbnailCache,
+  } = useEditor();
+  const { openMaterialAsset } = useAssetInspector();
+  const value = useMemo<EditorReactContextValue>(
+    () => ({
+      assetManifestStore,
+      openMaterialAsset,
+      projectFolder,
+      reloadAsset,
+      thumbnailCache,
+    }),
+    [
+      assetManifestStore,
+      openMaterialAsset,
+      projectFolder,
+      reloadAsset,
+      thumbnailCache,
+    ]
+  );
+
+  return <EditorReactProvider value={value}>{children}</EditorReactProvider>;
 }
 
 type Theme = "dark" | "light";
@@ -101,6 +136,7 @@ export function EditorApp() {
   return (
     <EditorContext.Provider value={ctx}>
       <AssetInspectorProvider>
+        <EditorReactBridge>
         <div className="w-screen h-screen flex flex-col bg-editor-bg">
           {/* Title bar */}
           <div
@@ -159,6 +195,7 @@ export function EditorApp() {
 
           <AssetBrowser />
         </div>
+        </EditorReactBridge>
       </AssetInspectorProvider>
     </EditorContext.Provider>
   );

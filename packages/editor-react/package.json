@@ -1,0 +1,34 @@
+{
+  "name": "@fnayr/editor-react",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./AssetDiagnosticsBadge": "./src/AssetDiagnosticsBadge.tsx",
+    "./EditorReactContext": "./src/EditorReactContext.tsx",
+    "./MaterialSlotEditor": "./src/MaterialSlotEditor.tsx",
+    "./MeshRendererInspector": "./src/MeshRendererInspector.tsx",
+    "./ModelRendererInspector": "./src/ModelRendererInspector.tsx",
+    "./fields/SchemaField": "./src/fields/SchemaField.tsx"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@fnayr/ecs": "workspace:*",
+    "@fnayr/editor-assets": "workspace:*",
+    "@fnayr/three-engine": "workspace:*",
+    "lucide-react": "^0.563.0",
+    "react": "^18.2.0"
+  },
+  "devDependencies": {
+    "@fnayr/assets": "workspace:*",
+    "@types/react": "^18.2.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.5"
+  }
+}

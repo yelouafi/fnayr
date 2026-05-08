@@ -4,7 +4,7 @@ import {
   useAssetManifestStore,
   useProjectFolder,
   useThumbnailCache,
-} from "../useEditor";
+} from "../EditorReactContext";
 import { inferAssetType, isTypeCompatible } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 

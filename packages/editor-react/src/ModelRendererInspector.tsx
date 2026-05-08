@@ -16,7 +16,7 @@ import {
   testIdPart,
 } from "./MaterialSlotEditor";
 import type { GltfSubAsset } from "@fnayr/editor-assets";
-import { useAssetManifestStore } from "./useEditor";
+import { useAssetManifestStore } from "./EditorReactContext";
 
 type Props = {
   value: ModelRendererData;

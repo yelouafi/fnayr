@@ -11,9 +11,13 @@ import {
   inferAssetType,
   isTypeCompatible,
 } from "@fnayr/editor-assets";
-import { useAssetInspector } from "./AssetInspectorContext";
 import { createMaterialAssetFile } from "@fnayr/editor-assets";
-import { useAssetManifestStore, useEditor, useProjectFolder } from "./useEditor";
+import {
+  useAssetManifestStore,
+  useOpenMaterialAsset,
+  useProjectFolder,
+  useReloadAsset,
+} from "./EditorReactContext";
 
 type AssetDragPayload = {
   path?: string;
@@ -139,8 +143,8 @@ export function MaterialSlotEditor({
 }: MaterialSlotEditorProps) {
   const assetManifestStore = useAssetManifestStore();
   const projectFolder = useProjectFolder();
-  const { reloadAsset } = useEditor();
-  const { openMaterialAsset } = useAssetInspector();
+  const reloadAsset = useReloadAsset();
+  const openMaterialAsset = useOpenMaterialAsset();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
