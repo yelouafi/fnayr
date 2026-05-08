@@ -10,7 +10,7 @@ import type { editorRegistry } from "./editorRegistry";
 import type { GizmoManager } from "@fnayr/editor-three";
 import type { EditorCameraControls } from "@fnayr/editor-three";
 import type { ProjectFolder } from "@fnayr/editor-assets";
-import type { ThumbnailCache } from "./ThumbnailCache";
+import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import type { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import type { EditorCommandStack } from "@fnayr/editor-core";

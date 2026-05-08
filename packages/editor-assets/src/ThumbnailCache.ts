@@ -1,12 +1,24 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
-import type { ProjectFolder } from "@fnayr/editor-assets";
-import { inferAssetType } from "@fnayr/editor-assets";
+import type { AssetType } from "./assetTypeDetection";
+import { inferAssetType } from "./assetTypeDetection";
+import type { ProjectFolder } from "./ProjectFolder";
 
 type ThumbnailEntry = {
   dataUrl: string | null;
   loading: boolean;
+};
+
+type ThumbnailAssetType = Extract<AssetType, "texture" | "glb">;
+
+export type ThumbnailGenerator = (
+  relativePath: string,
+  type: ThumbnailAssetType
+) => Promise<string | null>;
+
+export type ThumbnailCacheOptions = {
+  generateThumbnail?: ThumbnailGenerator;
 };
 
 const IMAGE_SIZE = 48;
@@ -16,12 +28,23 @@ export class ThumbnailCache {
   private _cache = new Map<string, ThumbnailEntry>();
   private _listeners = new Set<() => void>();
   private _version = 0;
+  private _generateThumbnail: ThumbnailGenerator;
 
   // Lazily created offscreen renderer shared across all GLB thumbnails
   private _offscreenRenderer: THREE.WebGLRenderer | null = null;
   private _gltfLoader: GLTFLoader | null = null;
 
-  constructor(private _projectFolder: ProjectFolder) {}
+  constructor(
+    private _projectFolder: ProjectFolder,
+    options: ThumbnailCacheOptions = {}
+  ) {
+    this._generateThumbnail =
+      options.generateThumbnail ??
+      ((relativePath, type) =>
+        type === "texture"
+          ? this._generateImageThumbnail(relativePath)
+          : this._generateModelThumbnail(relativePath));
+  }
 
   getThumbnail(relativePath: string): string | null {
     const existing = this._cache.get(relativePath);
@@ -40,10 +63,8 @@ export class ThumbnailCache {
       const type = inferAssetType(relativePath);
       let dataUrl: string | null = null;
 
-      if (type === "texture") {
-        dataUrl = await this._generateImageThumbnail(relativePath);
-      } else if (type === "glb") {
-        dataUrl = await this._generateModelThumbnail(relativePath);
+      if (type === "texture" || type === "glb") {
+        dataUrl = await this._generateThumbnail(relativePath, type);
       }
 
       this._cache.set(relativePath, { dataUrl, loading: false });
@@ -192,6 +213,7 @@ export class ThumbnailCache {
     this._offscreenRenderer?.dispose();
     this._offscreenRenderer = null;
     this._cache.clear();
+    this._listeners.clear();
   }
 
   // useSyncExternalStore integration

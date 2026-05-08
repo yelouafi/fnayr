@@ -2,6 +2,7 @@ export * from "./AssetDiagnosticsStore";
 export * from "./AssetManifestStore";
 export * from "./AssetUriResolver";
 export * from "./ProjectFolder";
+export * from "./ThumbnailCache";
 export * from "./assetTypeDetection";
 export * from "./editorMaterialAssetLifecycle";
 export * from "./editorMaterialAssets";

@@ -9,6 +9,7 @@
     "./AssetManifestStore": "./src/AssetManifestStore.ts",
     "./AssetUriResolver": "./src/AssetUriResolver.ts",
     "./ProjectFolder": "./src/ProjectFolder.ts",
+    "./ThumbnailCache": "./src/ThumbnailCache.ts",
     "./assetTypeDetection": "./src/assetTypeDetection.ts",
     "./editorMaterialAssetLifecycle": "./src/editorMaterialAssetLifecycle.ts",
     "./editorMaterialAssets": "./src/editorMaterialAssets.ts",
@@ -27,9 +28,11 @@
     "@fnayr/ecs": "workspace:*",
     "@fnayr/editor-core": "workspace:*",
     "@fnayr/shared": "workspace:*",
-    "@fnayr/three-engine": "workspace:*"
+    "@fnayr/three-engine": "workspace:*",
+    "three": "^0.182.0"
   },
   "devDependencies": {
+    "@types/three": "^0.182.0",
     "typescript": "^5.4.0",
     "vitest": "^2.0.5"
   }

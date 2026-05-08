@@ -48,7 +48,7 @@ import { SelectionBounds } from "@fnayr/editor-three";
 import { EditorCameraControls } from "@fnayr/editor-three";
 import { ProjectFolder } from "@fnayr/editor-assets";
 import { AssetUriResolver } from "@fnayr/editor-assets";
-import { ThumbnailCache } from "./ThumbnailCache";
+import { ThumbnailCache } from "@fnayr/editor-assets";
 import { AssetManifestStore } from "@fnayr/editor-assets";
 import { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import { EditorCommandStack } from "@fnayr/editor-core";

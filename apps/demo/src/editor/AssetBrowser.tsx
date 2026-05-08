@@ -27,7 +27,7 @@ import {
   useThumbnailCache,
 } from "./useEditor";
 import type { TreeNode } from "@fnayr/editor-assets";
-import type { ThumbnailCache } from "./ThumbnailCache";
+import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";

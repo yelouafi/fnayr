@@ -161,7 +161,13 @@ importers:
       '@fnayr/three-engine':
         specifier: workspace:*
         version: link:../three-engine
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
     devDependencies:
+      '@types/three':
+        specifier: ^0.182.0
+        version: 0.182.0
       typescript:
         specifier: ^5.4.0
         version: 5.9.3

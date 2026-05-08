@@ -43,6 +43,7 @@ This package owns:
 - project folder API access and object URL resolution
 - editor asset manifest loading, normalization, saving, and warmup preloads
 - asset diagnostics over editor slots, asset cache entries, and manifest resolution
+- thumbnail generation/cache invalidation for project textures and GLB files
 - imported asset catalog entries and type inference
 - GLB/GLTF sub-asset indexing metadata
 - material asset file creation and default editor material seeding
