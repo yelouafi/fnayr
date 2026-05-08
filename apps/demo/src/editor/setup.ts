@@ -38,11 +38,11 @@ import {
   type SlotEntry,
 } from "./editorAssetSystems";
 import { AssetManager } from "@fnayr/assets";
-import { EDITOR_LAYER } from "./editorConstants";
+import { EDITOR_LAYER } from "@fnayr/editor-three";
 import { EditorStore } from "@fnayr/editor-core";
-import { GizmoManager } from "./GizmoManager";
-import { SelectionBounds } from "./SelectionBounds";
-import { EditorCameraControls } from "./EditorCameraControls";
+import { GizmoManager } from "@fnayr/editor-three";
+import { SelectionBounds } from "@fnayr/editor-three";
+import { EditorCameraControls } from "@fnayr/editor-three";
 import { ProjectFolder } from "@fnayr/editor-assets";
 import { AssetUriResolver } from "@fnayr/editor-assets";
 import { ThumbnailCache } from "./ThumbnailCache";
@@ -86,7 +86,7 @@ export type EditorSession = {
   binding: ThreeBinding<Registry>;
   hierarchy: Hierarchy<Registry>;
   store: EditorStore<Registry>;
-  gizmo: GizmoManager;
+  gizmo: GizmoManager<Registry>;
   controls: EditorCameraControls;
   renderer: RenderSurfaceRenderer & { domElement: HTMLCanvasElement };
   camera: THREE.PerspectiveCamera;

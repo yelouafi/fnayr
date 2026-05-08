@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { createWorld } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import {
+  RenderRuntime as ThreeBinding,
+  threeEngineRegistry,
+} from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
 import { EditorCommandStack } from "@fnayr/editor-core";
 import { EditorStore } from "@fnayr/editor-core";
@@ -42,7 +44,7 @@ function createCanvas(): HTMLCanvasElement {
 }
 
 function createHarness() {
-  const world = createWorld(editorRegistry);
+  const world = createWorld(threeEngineRegistry);
   const binding = new ThreeBinding(world);
   const store = new EditorStore(world);
   const commandStack = new EditorCommandStack(store);

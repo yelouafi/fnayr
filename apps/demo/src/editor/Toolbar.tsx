@@ -26,7 +26,7 @@ import {
 } from "./useEditor";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { getUndoRedoShortcut } from "./editorShortcuts";
-import type { TransformMode } from "./GizmoManager";
+import type { TransformMode } from "@fnayr/editor-three";
 
 function ToolbarButton({
   onClick,

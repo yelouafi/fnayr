@@ -16,6 +16,7 @@
     "@fnayr/ecs": "workspace:*",
     "@fnayr/editor-assets": "workspace:*",
     "@fnayr/editor-core": "workspace:*",
+    "@fnayr/editor-three": "workspace:*",
     "@fnayr/shared": "workspace:*",
     "@fnayr/three-engine": "workspace:*",
     "lucide-react": "^0.563.0",

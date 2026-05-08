@@ -1,0 +1,32 @@
+{
+  "name": "@fnayr/editor-three",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./EditorCameraControls": "./src/EditorCameraControls.ts",
+    "./GizmoManager": "./src/GizmoManager.ts",
+    "./SelectionBounds": "./src/SelectionBounds.ts",
+    "./editorConstants": "./src/editorConstants.ts",
+    "./viewportDrop": "./src/viewportDrop.ts",
+    "./viewportRaycast": "./src/viewportRaycast.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@fnayr/ecs": "workspace:*",
+    "@fnayr/editor-core": "workspace:*",
+    "@fnayr/three-engine": "workspace:*",
+    "three": "^0.182.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.182.0",
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.5"
+  }
+}

@@ -29,6 +29,9 @@ importers:
       '@fnayr/editor-core':
         specifier: workspace:*
         version: link:../../packages/editor-core
+      '@fnayr/editor-three':
+        specifier: workspace:*
+        version: link:../../packages/editor-three
       '@fnayr/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -175,6 +178,31 @@ importers:
       fast-check:
         specifier: ^4.5.3
         version: 4.5.3
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.5
+        version: 2.1.9(@types/node@25.2.2)(lightningcss@1.30.2)
+
+  packages/editor-three:
+    dependencies:
+      '@fnayr/ecs':
+        specifier: workspace:*
+        version: link:../ecs
+      '@fnayr/editor-core':
+        specifier: workspace:*
+        version: link:../editor-core
+      '@fnayr/three-engine':
+        specifier: workspace:*
+        version: link:../three-engine
+      three:
+        specifier: ^0.182.0
+        version: 0.182.0
+    devDependencies:
+      '@types/three':
+        specifier: ^0.182.0
+        version: 0.182.0
       typescript:
         specifier: ^5.4.0
         version: 5.9.3

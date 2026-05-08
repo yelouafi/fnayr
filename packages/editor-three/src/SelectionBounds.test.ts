@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { createWorld } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import {
+  RenderRuntime as ThreeBinding,
+  threeEngineRegistry,
+} from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
 import { EditorStore } from "@fnayr/editor-core";
 import { SelectionBounds } from "./SelectionBounds";
@@ -45,7 +47,7 @@ function createFullySkinnedBox(width: number): THREE.SkinnedMesh {
 
 describe("SelectionBounds", () => {
   it("adds editor-layer bounds for the selected render object", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);
@@ -74,7 +76,7 @@ describe("SelectionBounds", () => {
   });
 
   it("uses selected-object local bounds instead of a world-space AABB", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);
@@ -101,7 +103,7 @@ describe("SelectionBounds", () => {
   });
 
   it("draws one aggregate bound for selected model roots", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);
@@ -137,7 +139,7 @@ describe("SelectionBounds", () => {
   });
 
   it("ignores editor-only and invisible descendant geometry", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);
@@ -185,7 +187,7 @@ describe("SelectionBounds", () => {
   });
 
   it("uses posed skinned mesh bounds instead of static rest geometry", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);
@@ -209,7 +211,7 @@ describe("SelectionBounds", () => {
   });
 
   it("clears bounds when selection is cleared or has no render object", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
     const bounds = new SelectionBounds(binding, store);

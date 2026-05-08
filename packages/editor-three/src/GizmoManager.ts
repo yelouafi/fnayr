@@ -1,16 +1,20 @@
 import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { ComponentData } from "@fnayr/ecs";
-import type { EcsWorld } from "@fnayr/ecs";
-import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import type {
+  ComponentRegistry,
+  ComponentType,
+  EcsWorld,
+} from "@fnayr/ecs";
+import type {
+  RenderRuntime as ThreeBinding,
+  Transform3DData,
+} from "@fnayr/three-engine";
 import type { EditorStore } from "@fnayr/editor-core";
-import type { editorRegistry } from "./editorRegistry";
 import type { EditorCommandStack } from "@fnayr/editor-core";
 import { createSetComponentSnapshotCommand } from "@fnayr/editor-core";
 import { EDITOR_LAYER } from "./editorConstants";
 
-type Registry = typeof editorRegistry;
-type Transform3DData = ComponentData<Registry, "Transform3D">;
+const TRANSFORM_3D = "Transform3D";
 export type TransformMode = "translate" | "rotate" | "scale";
 export type TransformSpace = "world" | "local";
 export type TransformSnapState = {
@@ -57,7 +61,11 @@ function modeCommandLabel(mode: string): string {
   }
 }
 
-export class GizmoManager {
+function transformComponentType<R extends ComponentRegistry>(): ComponentType<R> {
+  return TRANSFORM_3D as ComponentType<R>;
+}
+
+export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   private controls: TransformControls;
   private _attachedEntity: number | null = null;
   private _dragging = false;
@@ -85,10 +93,10 @@ export class GizmoManager {
   onDraggingChanged: ((dragging: boolean) => void) | null = null;
 
   constructor(
-    private world: EcsWorld<Registry>,
-    private binding: ThreeBinding<Registry>,
-    private store: EditorStore<Registry>,
-    private commandStack: EditorCommandStack<Registry>,
+    private world: EcsWorld<R>,
+    private binding: ThreeBinding<R>,
+    private store: EditorStore<R>,
+    private commandStack: EditorCommandStack<R>,
     camera: THREE.Camera,
     domElement: HTMLElement
   ) {
@@ -122,7 +130,7 @@ export class GizmoManager {
       const transform = objectTransformData(obj);
 
       this.store.runWithoutDirty(() => {
-        this.world.setComponent(entity, "Transform3D", transform);
+        this.setTransformComponent(entity, transform);
       });
     });
 
@@ -249,7 +257,7 @@ export class GizmoManager {
     }
 
     const entity = this._attachedEntity;
-    const transform = this.world.getComponent(entity, "Transform3D");
+    const transform = this.getTransformComponent(entity);
     this.dragStart = {
       entity,
       transform: transform
@@ -273,8 +281,8 @@ export class GizmoManager {
     const object = this.binding.get(dragStart.entity);
     const nextTransform = object
       ? objectTransformData(object)
-      : this.world.hasComponent(dragStart.entity, "Transform3D")
-        ? this.world.getComponent(dragStart.entity, "Transform3D")
+      : this.hasTransformComponent(dragStart.entity)
+        ? this.getTransformComponent(dragStart.entity)
         : null;
     if (!nextTransform) {
       return;
@@ -282,13 +290,35 @@ export class GizmoManager {
 
     this.commandStack.execute(
       createSetComponentSnapshotCommand(
-        this.world,
+        this.world as EcsWorld<any>,
         dragStart.entity,
-        "Transform3D",
+        TRANSFORM_3D,
         dragStart.transform,
         { exists: true, data: nextTransform },
         modeCommandLabel(dragStart.mode)
       )
+    );
+  }
+
+  private getTransformComponent(entity: number): Transform3DData | undefined {
+    return this.world.getComponent(
+      entity,
+      transformComponentType<R>()
+    ) as Transform3DData | undefined;
+  }
+
+  private hasTransformComponent(entity: number): boolean {
+    return this.world.hasComponent(entity, transformComponentType<R>());
+  }
+
+  private setTransformComponent(
+    entity: number,
+    transform: Transform3DData
+  ): void {
+    this.world.setComponent(
+      entity,
+      transformComponentType<R>(),
+      transform as never
     );
   }
 

@@ -5,14 +5,14 @@ import type {
   StandardMaterialData,
 } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
-import { pickEntity } from "./viewportRaycast";
+import { pickEntity } from "@fnayr/editor-three";
 import { inferAssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   droppedAssetEntityName,
   parseDraggedAssetPayload,
-} from "./viewportDrop";
+} from "@fnayr/editor-three";
 import {
   createEntityCommand,
   type EntityCommandInput,
