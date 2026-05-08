@@ -1,5 +1,9 @@
 import { useRef, useEffect, useCallback, useState } from "react";
 import * as THREE from "three";
+import type {
+  MaterialAssetRefData,
+  StandardMaterialData,
+} from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import { pickEntity } from "./viewportRaycast";
 import { inferAssetType } from "./assetTypeDetection";
@@ -10,6 +14,7 @@ import {
   parseDraggedAssetPayload,
 } from "./viewportDrop";
 import { createEntityCommand } from "./EditorCommandStack";
+import { createMaterialAssetFile } from "./materialAssetFiles";
 
 type Props = {
   session: EditorSession;
@@ -242,21 +247,45 @@ export function Viewport({ session }: Props) {
         asset: { kind: "asset", type: "glb", uri, sub, options: {} },
       };
     } else if (type === "texture") {
+      const textureMaterial: StandardMaterialData = {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+        baseColorTexture: {
+          kind: "asset",
+          type: "texture",
+          uri,
+          sub: "",
+          options: {},
+        },
+      };
+      let material: StandardMaterialData | MaterialAssetRefData =
+        textureMaterial;
+
+      if (session.projectFolder.isOpen) {
+        try {
+          const result = await createMaterialAssetFile(
+            session.projectFolder,
+            session.assetManifestStore,
+            {
+              name: `${name} Material`,
+              material: textureMaterial,
+            }
+          );
+          material = {
+            kind: "material",
+            type: "material",
+            uri: result.stableUri,
+          };
+        } catch (err) {
+          console.warn("Failed to create texture material asset:", err);
+        }
+      }
+
       components.MeshRenderer = {
         geometry: { kind: "plane", width: 2, height: 2 },
-        material: {
-          kind: "standard",
-          color: [1, 1, 1, 1],
-          roughness: 0.5,
-          metalness: 0,
-          baseColorTexture: {
-            kind: "asset",
-            type: "texture",
-            uri,
-            sub: "",
-            options: {},
-          },
-        },
+        material,
         castShadow: false,
         receiveShadow: false,
       };

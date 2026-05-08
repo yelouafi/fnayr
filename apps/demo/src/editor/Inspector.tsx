@@ -7,7 +7,9 @@ import {
 } from "lucide-react";
 import {
   useAssetDiagnostics,
+  useAssetManifestStore,
   useEditor,
+  useProjectFolder,
   useSelectedEntity,
 } from "./useEditor";
 import { AssetInspector } from "./AssetInspector";
@@ -34,6 +36,7 @@ import {
   createRemoveComponentCommand,
   createSetComponentCommand,
 } from "./EditorCommandStack";
+import { getEditorMaterialGraph } from "./editorMaterialAssets";
 
 type ComponentKey = keyof typeof renderingRegistry;
 
@@ -147,6 +150,8 @@ function EmptyInspector({ label }: { label: string }) {
 
 export function Inspector() {
   const { world, assetDiagnostics, store, commandStack } = useEditor();
+  const projectFolder = useProjectFolder();
+  const assetManifestStore = useAssetManifestStore();
   const selectedEntity = useSelectedEntity();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
@@ -202,11 +207,22 @@ export function Inspector() {
     if (sepIdx === -1) {
       const type = raw as ComponentKey;
       const schema = world.registry[type] as SchemaLike;
+      const defaultValue =
+        type === "MeshRenderer"
+          ? {
+              ...(getDefault(schema) as MeshRendererData),
+              material: getEditorMaterialGraph(
+                assetManifestStore,
+                "default",
+                projectFolder.isOpen
+              ),
+            }
+          : (getDefault(schema) as never);
       const command = createSetComponentCommand(
         world,
         selectedEntity!,
         type,
-        getDefault(schema) as never,
+        defaultValue as never,
         `Add ${type}`
       );
       if (commandStack.execute(command)) {

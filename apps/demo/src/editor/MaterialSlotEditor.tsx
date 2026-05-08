@@ -2,7 +2,6 @@ import { useState } from "react";
 import { ExternalLink, FilePlus2, X } from "lucide-react";
 import {
   MaterialGraph,
-  stringifyMaterialAsset,
   type MaterialGraphData,
 } from "@fnayr/three-engine";
 import { getDefault } from "../engine/schema";
@@ -13,10 +12,7 @@ import {
   isTypeCompatible,
 } from "./assetTypeDetection";
 import { useAssetInspector } from "./AssetInspectorContext";
-import {
-  materialAssetFromStandardMaterial,
-  uniqueMaterialPath,
-} from "./materialAssetFiles";
+import { createMaterialAssetFile } from "./materialAssetFiles";
 import { useAssetManifestStore, useEditor, useProjectFolder } from "./useEditor";
 
 type AssetDragPayload = {
@@ -232,21 +228,14 @@ export function MaterialSlotEditor({
 
     setExtracting(true);
     try {
-      const tree = await projectFolder.listTree();
-      const path = uniqueMaterialPath(extractName, tree);
-      const asset = materialAssetFromStandardMaterial(embeddedMaterial);
-      await projectFolder.writeTextFile(
-        path,
-        stringifyMaterialAsset(asset),
-        "application/json"
+      const { path, stableUri } = await createMaterialAssetFile(
+        projectFolder,
+        assetManifestStore,
+        {
+          name: extractName,
+          material: embeddedMaterial,
+        }
       );
-      const entry = assetManifestStore.upsertImportedAsset({
-        uri: path,
-        type: "material",
-        label: extractName,
-      });
-      await assetManifestStore.save();
-      const stableUri = assetManifestStore.stableUriForEntry(entry);
       reloadAsset("material", [path, stableUri]);
       setTypeWarning(null);
       onChange({

@@ -2,8 +2,11 @@ import {
   cloneStandardMaterialData,
   type MaterialAsset,
   type StandardMaterialData,
+  stringifyMaterialAsset,
 } from "@fnayr/three-engine";
+import type { AssetManifestStore } from "./AssetManifestStore";
 import type { TreeNode } from "./ProjectFolder";
+import type { ProjectFolder } from "./ProjectFolder";
 
 export function slugifyMaterialName(value: string): string {
   const slug = value
@@ -45,5 +48,41 @@ export function materialAssetFromStandardMaterial(
 ): MaterialAsset {
   return {
     material: cloneStandardMaterialData(material),
+  };
+}
+
+export type CreateMaterialAssetFileOptions = {
+  name: string;
+  material: StandardMaterialData;
+  tree?: TreeNode[];
+};
+
+export type CreatedMaterialAssetFile = {
+  path: string;
+  stableUri: string;
+};
+
+export async function createMaterialAssetFile(
+  projectFolder: ProjectFolder,
+  assetManifestStore: AssetManifestStore,
+  options: CreateMaterialAssetFileOptions
+): Promise<CreatedMaterialAssetFile> {
+  const tree = options.tree ?? (await projectFolder.listTree());
+  const path = uniqueMaterialPath(options.name, tree);
+  const asset = materialAssetFromStandardMaterial(options.material);
+  await projectFolder.writeTextFile(
+    path,
+    stringifyMaterialAsset(asset),
+    "application/json"
+  );
+  const entry = assetManifestStore.upsertImportedAsset({
+    uri: path,
+    type: "material",
+    label: options.name.trim() || undefined,
+  });
+  await assetManifestStore.save();
+  return {
+    path,
+    stableUri: assetManifestStore.stableUriForEntry(entry),
   };
 }

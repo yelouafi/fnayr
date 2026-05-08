@@ -75,7 +75,7 @@ test("selects scene objects from the viewport and clears on empty space", async 
   await expect(page.getByTestId("mesh-renderer-inspector")).toBeVisible();
   await expect(page.getByTestId("mesh-renderer-material-slot")).toBeVisible();
   await expect(page.getByTestId("mesh-renderer-material-summary")).toHaveText(
-    "Embedded standard"
+    "Material asset, Box Material"
   );
   await expect
     .poll(async () => page.evaluate(countSelectionBounds))

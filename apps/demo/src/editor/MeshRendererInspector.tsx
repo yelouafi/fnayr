@@ -8,7 +8,9 @@ import {
   defaultMaterialGraph,
   MaterialSlotEditor,
 } from "./MaterialSlotEditor";
+import { getEditorMaterialGraph } from "./editorMaterialAssets";
 import { SchemaField } from "./fields/SchemaField";
+import { useAssetManifestStore, useProjectFolder } from "./useEditor";
 
 type Props = {
   value: MeshRendererData;
@@ -18,6 +20,9 @@ type Props = {
 const geometrySchema = MeshRenderer.properties.geometry as SchemaLike;
 
 export function MeshRendererInspector({ value, onChange }: Props) {
+  const projectFolder = useProjectFolder();
+  const assetManifestStore = useAssetManifestStore();
+
   function setShadowFlag(
     key: "castShadow" | "receiveShadow",
     nextValue: boolean
@@ -31,7 +36,11 @@ export function MeshRendererInspector({ value, onChange }: Props) {
   function setMaterial(material: MaterialGraphData | undefined): void {
     onChange({
       ...value,
-      material: material ?? defaultMaterialGraph(),
+      material:
+        material ??
+        (projectFolder.isOpen
+          ? getEditorMaterialGraph(assetManifestStore, "default", true)
+          : defaultMaterialGraph()),
     });
   }
 

@@ -50,6 +50,11 @@ import { AssetManifestStore } from "./AssetManifestStore";
 import { EditorSceneController } from "./EditorSceneController";
 import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 import { EditorCommandStack } from "./EditorCommandStack";
+import {
+  ensureEditorMaterialAssets,
+  editorMaterialAssetSpecs,
+  getEditorMaterialGraphs,
+} from "./editorMaterialAssets";
 
 type Registry = typeof renderingRegistry;
 
@@ -154,16 +159,27 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetManager,
     resolver
   );
-  const projectReady = projectFolder
+  const projectConnectionReady = projectFolder
     .restore()
-    .then(async (connected) => {
-      if (connected) {
-        await assetManifestStore.load();
-      }
-    })
     .catch((error) => {
       console.warn("Failed to restore project folder:", error);
+      return false;
     });
+  const projectReady = projectConnectionReady
+    .then(async (connected) => {
+      if (!connected) {
+        return;
+      }
+      await assetManifestStore.load();
+    })
+    .catch((error) => {
+      console.warn("Failed to load project assets:", error);
+    });
+  const projectConnected = await projectConnectionReady;
+  const editorMaterials = getEditorMaterialGraphs(
+    assetManifestStore,
+    projectConnected
+  );
   const sceneController = new EditorSceneController({
     world,
     hierarchy,
@@ -235,6 +251,21 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
       }
     }
   }
+
+  void projectReady
+    .then(() => ensureEditorMaterialAssets(projectFolder, assetManifestStore))
+    .then((materials) => {
+      const materialUris = Object.values(materials)
+        .map((material) => (material.kind === "material" ? material.uri : ""))
+        .filter(Boolean);
+      reloadAsset("material", [
+        ...Object.values(editorMaterialAssetSpecs).map((spec) => spec.path),
+        ...materialUris,
+      ]);
+    })
+    .catch((error) => {
+      console.warn("Failed to prepare editor material assets:", error);
+    });
 
   const gizmo = new GizmoManager(
     world,
@@ -312,12 +343,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   });
   world.setComponent(box, "MeshRenderer", {
     geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-    material: {
-      kind: "standard",
-      color: [0.9, 0.15, 0.15, 1],
-      roughness: 0.5,
-      metalness: 0,
-    },
+    material: editorMaterials.box,
     castShadow: false,
     receiveShadow: false,
   });
@@ -331,12 +357,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   });
   world.setComponent(ground, "MeshRenderer", {
     geometry: { kind: "plane", width: 1, height: 1 },
-    material: {
-      kind: "standard",
-      color: [0.2, 0.7, 0.2, 1],
-      roughness: 0.5,
-      metalness: 0,
-    },
+    material: editorMaterials.ground,
     castShadow: false,
     receiveShadow: false,
   });

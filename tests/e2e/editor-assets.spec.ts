@@ -128,11 +128,87 @@ test("resizes the assets panel", async ({ page }) => {
     .toBeGreaterThan(200);
 });
 
+test("seeds default scene mesh materials as material assets", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  await expect
+    .poll(async () => {
+      const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+      if (!res.ok()) {
+        return null;
+      }
+      const manifest = await res.json();
+      return ["Box Material", "Ground Material", "Default Material"].map(
+        (label) =>
+          manifest.assets.find((entry: { label?: string }) => entry.label === label)
+            ?.uri ?? null
+      );
+    })
+    .toEqual([
+      "materials/box.material.json",
+      "materials/ground.material.json",
+      "materials/default.material.json",
+    ]);
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const materials: Record<string, unknown> = {};
+        editor.world.forEachEntity((entity: number) => {
+          const meta = editor.world.getComponent(entity, "Meta");
+          if (meta?.name === "Box" || meta?.name === "Ground") {
+            materials[meta.name] =
+              editor.world.getComponent(entity, "MeshRenderer")?.material ??
+              null;
+          }
+        });
+        return materials;
+      })
+    )
+    .toMatchObject({
+      Box: {
+        kind: "material",
+        type: "material",
+        uri: "asset:materials-box-material",
+      },
+      Ground: {
+        kind: "material",
+        type: "material",
+        uri: "asset:materials-ground-material",
+      },
+    });
+});
+
 test("extracts embedded mesh materials into material assets", async ({
   page,
   request,
 }) => {
   await waitForEditor(page);
+
+  await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    editor.world.forEachEntity((entity: number) => {
+      const meta = editor.world.getComponent(entity, "Meta");
+      if (meta?.name !== "Box") {
+        return;
+      }
+      const renderer = editor.world.getComponent(entity, "MeshRenderer");
+      editor.world.setComponent(entity, "MeshRenderer", {
+        ...renderer,
+        material: {
+          kind: "standard",
+          color: [0.9, 0.15, 0.15, 1],
+          roughness: 0.5,
+          metalness: 0,
+        },
+      });
+      editor.store.selectEntity(entity);
+    });
+  });
 
   await page.getByRole("button", { name: "Box", exact: true }).click();
   await page.getByTestId("component-header-MeshRenderer").click();
@@ -285,7 +361,7 @@ test("extracts embedded mesh materials into material assets", async ({
     .toMatchObject(materialRef);
 });
 
-test("imports assets through the editor catalog and authors stable asset refs", async ({
+test("imports assets through the editor catalog with stable asset refs", async ({
   page,
   request,
 }) => {
@@ -335,70 +411,6 @@ test("imports assets through the editor catalog and authors stable asset refs", 
   );
   await expect(page.getByTestId("asset-copy-stable-uri")).toBeVisible();
   await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
-
-  await page.getByText("Box", { exact: true }).click();
-  await expect(page.getByTestId("right-sidebar")).toContainText("Inspector");
-  await page.getByText("MeshRenderer", { exact: true }).click();
-
-  const baseColorTextureField = page
-    .locator('[data-schema-field="baseColorTexture"]')
-    .first();
-  await baseColorTextureField.scrollIntoViewIfNeeded();
-
-  const dropzone = page.getByTestId("asset-ref-dropzone-texture").first();
-  await dropzone.scrollIntoViewIfNeeded();
-  await assetEntry.scrollIntoViewIfNeeded();
-  await assetEntry.dragTo(dropzone);
-
-  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
-  await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const editor = (window as any).__editor;
-        const entity = editor.store.getSelectedEntity();
-        return editor.world.getComponent(entity, "MeshRenderer").material
-          .baseColorTexture.uri;
-      })
-    )
-    .toBe("asset:textures-albedo");
-
-  await expect(page.getByTestId("asset-health-textures-albedo-png")).toHaveText(
-    "Ready",
-    { timeout: 5_000 }
-  );
-  await assetEntry.click();
-  const usagePanel = page
-    .getByTestId("right-sidebar")
-    .getByTestId("asset-usages");
-  await expect(usagePanel).toContainText("Box");
-  await expect(usagePanel).toContainText(
-    "MeshRenderer / material.baseColorTexture"
-  );
-  await usagePanel.getByRole("button", { name: /Box/ }).click();
-  await expect(
-    page.getByTestId("right-sidebar").getByTestId("asset-inspector")
-  ).toHaveCount(0);
-  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
-
-  await expect(page.getByTestId("toolbar-undo")).toBeEnabled();
-  await page.getByTestId("toolbar-undo").click();
-  await expect(dropzone).toHaveAttribute("data-uri", "");
-  await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const editor = (window as any).__editor;
-        const entity = editor.store.getSelectedEntity();
-        return (
-          editor.world.getComponent(entity, "MeshRenderer").material
-            .baseColorTexture ?? null
-        );
-      })
-    )
-    .toBeNull();
-
-  await expect(page.getByTestId("toolbar-redo")).toBeEnabled();
-  await page.getByTestId("toolbar-redo").click();
-  await expect(dropzone).toHaveAttribute("data-uri", "asset:textures-albedo");
 
   await page.reload();
   await page.waitForFunction(() => {
@@ -1119,10 +1131,10 @@ test("creates, edits, textures, and applies material assets from the editor", as
 
   await page.getByText("Box", { exact: true }).click();
   await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
-  await page.getByText("MeshRenderer", { exact: true }).click();
-  const materialField = page.locator('[data-schema-field="material"]').first();
-  await materialField.locator("select").selectOption("material");
-  const materialDropzone = page.getByTestId("asset-ref-dropzone-material").first();
+  await page.getByTestId("component-header-MeshRenderer").click();
+  const materialDropzone = page
+    .getByTestId("mesh-renderer-material-dropzone")
+    .first();
   await materialEntry.dragTo(materialDropzone);
 
   await expect
