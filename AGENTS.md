@@ -22,7 +22,7 @@ pnpm test:run     # Run workspace test suites
 ## Architecture
 
 - **Engine architecture**: See [engine-architecture.md](engine-architecture.md) for detailed documentation of the schema system and ECS runtime.
-- **Workspace layout**: `apps/demo` (Vite app), `apps/server` (API), `packages/assets` (asset loading/cache/slot systems), `packages/ecs` (schema, ECS runtime, and data serialization), `packages/editor-core` (renderer-agnostic editor state/commands/persistence), `packages/editor-assets` (editor project/asset authoring helpers), `packages/editor-react` (React editor controls/schema fields/asset inspectors), `packages/editor-three` (Three.js editor viewport authoring helpers), `packages/three-engine` (Three.js ECS runtime bridge), `packages/shared` (shared types/helpers)
+- **Workspace layout**: `apps/demo` (Vite app), `apps/server` (API), `packages/assets` (asset loading/cache/slot systems), `packages/ecs` (schema, ECS runtime, and data serialization), `packages/editor-core` (renderer-agnostic editor state/commands/persistence), `packages/editor-assets` (editor project/asset authoring helpers), `packages/editor-react` (React editor controls/schema fields/asset browser/asset inspectors), `packages/editor-three` (Three.js editor viewport authoring helpers), `packages/three-engine` (Three.js ECS runtime bridge), `packages/shared` (shared types/helpers)
 - **Demo entry flow**: `apps/demo/index.html` → `apps/demo/src/main.tsx` (mounts React root with StrictMode) → `apps/demo/src/App.tsx`
 - **Demo build**: Vite with `@vitejs/plugin-react` (automatic JSX transform)
 - **TypeScript**: Strict mode, ES2020 target, bundler module resolution, no emit (type-check only)

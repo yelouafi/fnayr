@@ -1,3 +1,4 @@
+export * from "./AssetBrowser";
 export * from "./AssetDiagnosticsBadge";
 export * from "./AssetInspector";
 export * from "./AssetInspectorContext";
