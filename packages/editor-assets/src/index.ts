@@ -1,3 +1,4 @@
+export * from "./AssetDiagnosticsStore";
 export * from "./AssetManifestStore";
 export * from "./AssetUriResolver";
 export * from "./ProjectFolder";

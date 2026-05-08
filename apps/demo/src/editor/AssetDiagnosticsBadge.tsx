@@ -2,7 +2,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import type {
   AssetDiagnostic,
   AssetDiagnosticStatus,
-} from "./AssetDiagnosticsStore";
+} from "@fnayr/editor-assets";
 
 export const assetDiagnosticStatusOrder: Record<AssetDiagnosticStatus, number> =
   {

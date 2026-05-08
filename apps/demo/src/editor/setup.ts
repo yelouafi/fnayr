@@ -48,7 +48,7 @@ import { AssetUriResolver } from "@fnayr/editor-assets";
 import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "@fnayr/editor-assets";
 import { EditorSceneController } from "./EditorSceneController";
-import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
+import { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import { EditorCommandStack } from "@fnayr/editor-core";
 import {
   ensureEditorMaterialAssets,

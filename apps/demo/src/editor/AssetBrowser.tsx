@@ -39,7 +39,7 @@ import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
-import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import type { AssetDiagnostic } from "@fnayr/editor-assets";
 
 type FolderOption = {
   path: string;

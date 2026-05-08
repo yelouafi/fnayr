@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./AssetDiagnosticsStore": "./src/AssetDiagnosticsStore.ts",
     "./AssetManifestStore": "./src/AssetManifestStore.ts",
     "./AssetUriResolver": "./src/AssetUriResolver.ts",
     "./ProjectFolder": "./src/ProjectFolder.ts",

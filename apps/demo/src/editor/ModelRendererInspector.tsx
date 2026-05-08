@@ -4,7 +4,7 @@ import {
   type ModelRendererData,
 } from "@fnayr/three-engine";
 import type { ObjectSchema } from "@fnayr/ecs";
-import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,

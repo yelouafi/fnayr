@@ -22,7 +22,7 @@ import type {
   ModelRendererData,
 } from "@fnayr/three-engine";
 import type { editorRegistry } from "./editorRegistry";
-import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
 import {

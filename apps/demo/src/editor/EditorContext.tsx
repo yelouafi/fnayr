@@ -10,7 +10,7 @@ import type { ProjectFolder } from "@fnayr/editor-assets";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import type { EditorSceneController } from "./EditorSceneController";
-import type { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
+import type { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import type { EditorCommandStack } from "@fnayr/editor-core";
 
 type Registry = typeof editorRegistry;
