@@ -8,7 +8,7 @@ import {
   defaultMaterialGraph,
   MaterialSlotEditor,
 } from "./MaterialSlotEditor";
-import { getEditorMaterialGraph } from "./editorMaterialAssets";
+import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 import { SchemaField } from "./fields/SchemaField";
 import { useAssetManifestStore, useProjectFolder } from "./useEditor";
 

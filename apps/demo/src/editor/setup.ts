@@ -43,10 +43,10 @@ import { EditorStore } from "@fnayr/editor-core";
 import { GizmoManager } from "./GizmoManager";
 import { SelectionBounds } from "./SelectionBounds";
 import { EditorCameraControls } from "./EditorCameraControls";
-import { ProjectFolder } from "./ProjectFolder";
-import { AssetUriResolver } from "./AssetUriResolver";
+import { ProjectFolder } from "@fnayr/editor-assets";
+import { AssetUriResolver } from "@fnayr/editor-assets";
 import { ThumbnailCache } from "./ThumbnailCache";
-import { AssetManifestStore } from "./AssetManifestStore";
+import { AssetManifestStore } from "@fnayr/editor-assets";
 import { EditorSceneController } from "./EditorSceneController";
 import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 import { EditorCommandStack } from "@fnayr/editor-core";
@@ -54,7 +54,7 @@ import {
   ensureEditorMaterialAssets,
   editorMaterialAssetSpecs,
   getEditorMaterialGraphs,
-} from "./editorMaterialAssets";
+} from "@fnayr/editor-assets";
 
 type Registry = typeof editorRegistry;
 

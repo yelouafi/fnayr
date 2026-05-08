@@ -24,6 +24,7 @@ The default dev command starts the API server and the Vite demo app. The demo ru
 | `packages/ecs` | Schema builders, validation, ECS runtime, systems, hierarchy, events, and JSON bridge |
 | `packages/assets` | Generic asset loading, caching, slot lifecycle, and resolver systems |
 | `packages/editor-core` | Renderer-agnostic editor state, command stack, scene persistence, and asset usage helpers |
+| `packages/editor-assets` | Editor project folder, asset manifest, GLB indexing, and material asset authoring helpers |
 | `packages/three-engine` | Three.js runtime projection on top of ECS, including render systems, loaders, and asset handlers |
 | `packages/shared` | Shared API/editor types and helpers |
 
@@ -32,6 +33,7 @@ The default dev command starts the API server and the Vite demo app. The demo ru
 - [`packages/ecs/README.md`](packages/ecs/README.md) for schemas, world JSON, ECS runtime, systems, events, resources, and hierarchy.
 - [`packages/assets/README.md`](packages/assets/README.md) for the generic asset lifecycle and resolver boundary.
 - [`packages/editor-core/README.md`](packages/editor-core/README.md) for editor state, undo/redo commands, scene persistence, and asset usage discovery.
+- [`packages/editor-assets/README.md`](packages/editor-assets/README.md) for project files, asset manifests, imported assets, GLB metadata, and material asset helpers.
 - [`packages/three-engine/README.md`](packages/three-engine/README.md) for the ECS-to-Three runtime, render sync systems, GLB and texture handling.
 - [`engine-architecture.md`](engine-architecture.md) for the longer engine direction and design north star.
 

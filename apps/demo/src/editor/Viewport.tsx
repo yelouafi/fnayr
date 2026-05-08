@@ -6,8 +6,8 @@ import type {
 } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import { pickEntity } from "./viewportRaycast";
-import { inferAssetType } from "./assetTypeDetection";
-import { upsertImportedFileAsset } from "./importedAssetCatalog";
+import { inferAssetType } from "@fnayr/editor-assets";
+import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   droppedAssetEntityName,
@@ -18,13 +18,13 @@ import {
   type EntityCommandInput,
 } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
-import { createMaterialAssetFile } from "./materialAssetFiles";
+import { createMaterialAssetFile } from "@fnayr/editor-assets";
 import {
   cleanupEditorGeneratedMaterialAsset,
   editorGeneratedMaterialMeta,
   restoreEditorGeneratedMaterialAsset,
   type EditorGeneratedMaterialAssetSnapshot,
-} from "./editorMaterialAssetLifecycle";
+} from "@fnayr/editor-assets";
 
 type Props = {
   session: EditorSession;

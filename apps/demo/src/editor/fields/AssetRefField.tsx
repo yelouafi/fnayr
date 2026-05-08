@@ -10,8 +10,8 @@ import {
   type AssetType,
   inferAssetType,
   isTypeCompatible,
-} from "../assetTypeDetection";
-import { upsertImportedFileAsset } from "../importedAssetCatalog";
+} from "@fnayr/editor-assets";
+import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 
 type Props = {
   value: Record<string, unknown>;

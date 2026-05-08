@@ -14,12 +14,12 @@ import {
   createEntityCommand,
   createSetComponentCommand,
 } from "@fnayr/editor-core";
-import { getEditorMaterialGraph } from "./editorMaterialAssets";
+import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 import {
   captureEntityEditorGeneratedMaterialAssets,
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
-} from "./editorMaterialAssetLifecycle";
+} from "@fnayr/editor-assets";
 
 type Preset = {
   label: string;

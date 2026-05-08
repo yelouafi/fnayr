@@ -9,13 +9,13 @@ import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { SchemaField } from "./fields/SchemaField";
 import {
   MaterialSlotEditor,
   testIdPart,
 } from "./MaterialSlotEditor";
-import type { GltfSubAsset } from "./gltfManifestIndex";
+import type { GltfSubAsset } from "@fnayr/editor-assets";
 import { useAssetManifestStore } from "./useEditor";
 
 type Props = {

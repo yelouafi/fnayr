@@ -1,8 +1,8 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/addons/loaders/DRACOLoader.js";
-import type { ProjectFolder } from "./ProjectFolder";
-import { inferAssetType } from "./assetTypeDetection";
+import type { ProjectFolder } from "@fnayr/editor-assets";
+import { inferAssetType } from "@fnayr/editor-assets";
 
 type ThumbnailEntry = {
   dataUrl: string | null;

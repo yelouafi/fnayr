@@ -19,8 +19,8 @@ import {
   useEditor,
   useProjectFolder,
 } from "./useEditor";
-import type { AssetType } from "./assetTypeDetection";
-import type { GltfSubAssetKind } from "./gltfManifestIndex";
+import type { AssetType } from "@fnayr/editor-assets";
+import type { GltfSubAssetKind } from "@fnayr/editor-assets";
 
 export type SelectedAsset =
   | {

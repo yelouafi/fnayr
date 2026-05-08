@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { AssetManager } from "@fnayr/assets";
-import { AssetUriResolver } from "./AssetUriResolver";
-import { AssetManifestStore } from "./AssetManifestStore";
-import type { ProjectFolder } from "./ProjectFolder";
+import { AssetUriResolver } from "@fnayr/editor-assets";
+import { AssetManifestStore } from "@fnayr/editor-assets";
+import type { ProjectFolder } from "@fnayr/editor-assets";
 import {
   getModelMaterialOverrides,
   getModelMaterialSlots,

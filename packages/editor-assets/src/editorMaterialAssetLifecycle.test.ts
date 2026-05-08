@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { AssetManager } from "@fnayr/assets";
-import { createWorld } from "@fnayr/ecs";
+import { createWorld, defineSchema, s } from "@fnayr/ecs";
 import type { EcsWorld } from "@fnayr/ecs";
 import { Hierarchy } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
+import { MeshRenderer } from "@fnayr/three-engine";
 import { AssetManifestStore } from "./AssetManifestStore";
 import { AssetUriResolver } from "./AssetUriResolver";
 import {
@@ -13,6 +13,17 @@ import {
   restoreEditorGeneratedMaterialAsset,
 } from "./editorMaterialAssetLifecycle";
 import type { ProjectFolder } from "./ProjectFolder";
+
+const Meta = defineSchema(
+  s.object({
+    name: s.string({ default: "" }),
+  })
+);
+
+const testRegistry = {
+  Meta,
+  MeshRenderer,
+} as const;
 
 function makeProjectFolder(files: Record<string, string>): ProjectFolder {
   return {
@@ -37,7 +48,7 @@ function makeProjectFolder(files: Record<string, string>): ProjectFolder {
 }
 
 function makeHarness(files: Record<string, string>) {
-  const world = createWorld(editorRegistry);
+  const world = createWorld(testRegistry);
   const hierarchy = new Hierarchy(world);
   const projectFolder = makeProjectFolder(files);
   const assetManifestStore = new AssetManifestStore(
@@ -63,7 +74,7 @@ function addGeneratedMaterialEntry(
 }
 
 function createMaterialEntity(
-  world: EcsWorld<typeof editorRegistry>,
+  world: EcsWorld<typeof testRegistry>,
   name: string,
   uri: string
 ): number {

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { AssetManager } from "@fnayr/assets";
-import { AssetUriResolver } from "./AssetUriResolver";
-import { AssetManifestStore } from "./AssetManifestStore";
+import { AssetUriResolver } from "@fnayr/editor-assets";
+import { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   defaultMaterialGraph,
   describeMaterialGraph,
 } from "./MaterialSlotEditor";
-import type { ProjectFolder } from "./ProjectFolder";
+import type { ProjectFolder } from "@fnayr/editor-assets";
 
 function makeProjectFolder(): ProjectFolder {
   return {

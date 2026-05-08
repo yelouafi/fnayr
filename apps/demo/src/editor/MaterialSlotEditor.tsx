@@ -5,14 +5,14 @@ import {
   type MaterialGraphData,
 } from "@fnayr/three-engine";
 import { getDefault } from "@fnayr/ecs";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   type AssetType,
   inferAssetType,
   isTypeCompatible,
-} from "./assetTypeDetection";
+} from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { createMaterialAssetFile } from "./materialAssetFiles";
+import { createMaterialAssetFile } from "@fnayr/editor-assets";
 import { useAssetManifestStore, useEditor, useProjectFolder } from "./useEditor";
 
 type AssetDragPayload = {

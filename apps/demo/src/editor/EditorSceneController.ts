@@ -1,8 +1,8 @@
 import type { EcsWorld } from "@fnayr/ecs";
 import type { Hierarchy } from "@fnayr/ecs";
 import { editorRegistry } from "./editorRegistry";
-import type { ProjectFolder } from "./ProjectFolder";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { ProjectFolder } from "@fnayr/editor-assets";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 import type { EditorStore } from "@fnayr/editor-core";
 import type { EditorCommandStack } from "@fnayr/editor-core";
 import {

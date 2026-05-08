@@ -5,8 +5,8 @@ import {
   useProjectFolder,
   useThumbnailCache,
 } from "../useEditor";
-import { inferAssetType, isTypeCompatible } from "../assetTypeDetection";
-import { upsertImportedFileAsset } from "../importedAssetCatalog";
+import { inferAssetType, isTypeCompatible } from "@fnayr/editor-assets";
+import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 
 export type TextureRef = {
   kind: "asset";

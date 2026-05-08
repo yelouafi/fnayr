@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorld, type EcsWorld } from "@fnayr/ecs";
 import { Hierarchy } from "@fnayr/ecs";
 import { editorRegistry } from "./editorRegistry";
-import type { ProjectFolder } from "./ProjectFolder";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { ProjectFolder } from "@fnayr/editor-assets";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { EditorStore } from "@fnayr/editor-core";
 import { EditorSceneController } from "./EditorSceneController";
 

@@ -26,13 +26,13 @@ import {
   useProjectFolder,
   useThumbnailCache,
 } from "./useEditor";
-import type { TreeNode } from "./ProjectFolder";
+import type { TreeNode } from "@fnayr/editor-assets";
 import type { ThumbnailCache } from "./ThumbnailCache";
-import type { AssetManifestStore } from "./AssetManifestStore";
-import { inferAssetType, type AssetType } from "./assetTypeDetection";
-import { upsertImportedFileAsset } from "./importedAssetCatalog";
-import { uniqueMaterialPath } from "./materialAssetFiles";
-import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
+import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
+import { upsertImportedFileAsset } from "@fnayr/editor-assets";
+import { uniqueMaterialPath } from "@fnayr/editor-assets";
+import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { findAssetUsageNames } from "@fnayr/editor-core";
 import {

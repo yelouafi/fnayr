@@ -1,16 +1,8 @@
-import type { EcsWorld } from "@fnayr/ecs";
-import type { Hierarchy } from "@fnayr/ecs";
-import type {
-  AssetManifestEntry,
-  AssetManifest,
-} from "@fnayr/assets";
-import type { editorRegistry } from "./editorRegistry";
+import type { ComponentRegistry, EcsWorld, Hierarchy } from "@fnayr/ecs";
+import type { AssetManifestEntry, AssetManifest } from "@fnayr/assets";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { ProjectFolder } from "./ProjectFolder";
-import type { ThumbnailCache } from "./ThumbnailCache";
 import { findAssetUsages } from "@fnayr/editor-core";
-
-type Registry = typeof editorRegistry;
 
 export type EditorGeneratedMaterialOwner =
   | "default-scene"
@@ -31,17 +23,21 @@ export type EditorGeneratedMaterialAssetSnapshot = {
   entry: AssetManifestEntry;
 };
 
-type CleanupOptions = {
-  world: EcsWorld<Registry>;
+export type ThumbnailInvalidator = {
+  invalidate(path: string): void;
+};
+
+type CleanupOptions<R extends ComponentRegistry = ComponentRegistry> = {
+  world: EcsWorld<R>;
   projectFolder: ProjectFolder;
   assetManifestStore: AssetManifestStore;
-  thumbnailCache?: ThumbnailCache;
+  thumbnailCache?: ThumbnailInvalidator;
   snapshot: EditorGeneratedMaterialAssetSnapshot;
 };
 
-type CaptureOptions = {
-  world: EcsWorld<Registry>;
-  hierarchy: Hierarchy<Registry>;
+type CaptureOptions<R extends ComponentRegistry = ComponentRegistry> = {
+  world: EcsWorld<R>;
+  hierarchy: Hierarchy<R>;
   projectFolder: ProjectFolder;
   assetManifestStore: AssetManifestStore;
   entity: number;
@@ -96,9 +92,9 @@ function materialUrisForEntry(
   return [entry.uri, assetManifestStore.stableUriForEntry(entry)];
 }
 
-function getEntityTree(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>,
+function getEntityTree<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
   entity: number,
   entities = new Set<number>()
 ): Set<number> {
@@ -112,8 +108,8 @@ function getEntityTree(
   return entities;
 }
 
-function hasSceneUsage(
-  world: EcsWorld<Registry>,
+function hasSceneUsage<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
   assetManifestStore: AssetManifestStore,
   entry: AssetManifestEntry
 ): boolean {
@@ -185,13 +181,15 @@ export async function captureEditorGeneratedMaterialAssetSnapshot(
   }
 }
 
-export async function captureEntityEditorGeneratedMaterialAssets({
+export async function captureEntityEditorGeneratedMaterialAssets<
+  R extends ComponentRegistry,
+>({
   world,
   hierarchy,
   projectFolder,
   assetManifestStore,
   entity,
-}: CaptureOptions): Promise<EditorGeneratedMaterialAssetSnapshot[]> {
+}: CaptureOptions<R>): Promise<EditorGeneratedMaterialAssetSnapshot[]> {
   const entityTree = getEntityTree(world, hierarchy, entity);
   const snapshots = new Map<string, EditorGeneratedMaterialAssetSnapshot>();
 
@@ -220,13 +218,15 @@ export async function captureEntityEditorGeneratedMaterialAssets({
   return Array.from(snapshots.values());
 }
 
-export async function cleanupEditorGeneratedMaterialAsset({
+export async function cleanupEditorGeneratedMaterialAsset<
+  R extends ComponentRegistry,
+>({
   world,
   projectFolder,
   assetManifestStore,
   thumbnailCache,
   snapshot,
-}: CleanupOptions): Promise<boolean> {
+}: CleanupOptions<R>): Promise<boolean> {
   if (!projectFolder.isOpen) {
     return false;
   }
@@ -256,8 +256,10 @@ export async function cleanupEditorGeneratedMaterialAsset({
   return true;
 }
 
-export async function cleanupEditorGeneratedMaterialAssets(
-  options: Omit<CleanupOptions, "snapshot"> & {
+export async function cleanupEditorGeneratedMaterialAssets<
+  R extends ComponentRegistry,
+>(
+  options: Omit<CleanupOptions<R>, "snapshot"> & {
     snapshots: readonly EditorGeneratedMaterialAssetSnapshot[];
   }
 ): Promise<boolean[]> {

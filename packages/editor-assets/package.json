@@ -1,0 +1,35 @@
+{
+  "name": "@fnayr/editor-assets",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./AssetManifestStore": "./src/AssetManifestStore.ts",
+    "./AssetUriResolver": "./src/AssetUriResolver.ts",
+    "./ProjectFolder": "./src/ProjectFolder.ts",
+    "./assetTypeDetection": "./src/assetTypeDetection.ts",
+    "./editorMaterialAssetLifecycle": "./src/editorMaterialAssetLifecycle.ts",
+    "./editorMaterialAssets": "./src/editorMaterialAssets.ts",
+    "./gltfManifestIndex": "./src/gltfManifestIndex.ts",
+    "./importedAssetCatalog": "./src/importedAssetCatalog.ts",
+    "./materialAssetFiles": "./src/materialAssetFiles.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@fnayr/assets": "workspace:*",
+    "@fnayr/ecs": "workspace:*",
+    "@fnayr/editor-core": "workspace:*",
+    "@fnayr/shared": "workspace:*",
+    "@fnayr/three-engine": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.4.0",
+    "vitest": "^2.0.5"
+  }
+}

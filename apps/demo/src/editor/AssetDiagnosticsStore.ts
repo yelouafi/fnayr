@@ -1,5 +1,5 @@
 import { AssetManager, type AssetEntry, type SlotEntry } from "@fnayr/assets";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 
 export type AssetDiagnosticStatus = "loading" | "ready" | "error";
 

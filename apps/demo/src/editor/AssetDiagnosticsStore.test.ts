@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { AssetManager, type SlotEntry } from "@fnayr/assets";
-import type { AssetManifestStore } from "./AssetManifestStore";
+import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 
 function manifestStore(

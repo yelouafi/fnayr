@@ -5,6 +5,8 @@
     { "path": "./apps/server" },
     { "path": "./packages/assets" },
     { "path": "./packages/ecs" },
+    { "path": "./packages/editor-assets" },
+    { "path": "./packages/editor-core" },
     { "path": "./packages/three-engine" },
     { "path": "./packages/shared" }
   ]
