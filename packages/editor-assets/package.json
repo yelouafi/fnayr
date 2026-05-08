@@ -11,6 +11,7 @@
     "./ProjectFolder": "./src/ProjectFolder.ts",
     "./ThumbnailCache": "./src/ThumbnailCache.ts",
     "./assetTypeDetection": "./src/assetTypeDetection.ts",
+    "./editorAssetSystems": "./src/editorAssetSystems.ts",
     "./editorMaterialAssetLifecycle": "./src/editorMaterialAssetLifecycle.ts",
     "./editorMaterialAssets": "./src/editorMaterialAssets.ts",
     "./gltfManifestIndex": "./src/gltfManifestIndex.ts",

@@ -2,7 +2,7 @@
 
 `@fnayr/editor-assets` owns the editor-side project and asset authoring layer.
 
-It does not render panels or depend on React. The demo app provides the UI shell, inspector, asset browser, thumbnails, and viewport gestures; editor-assets provides the reusable model for project files, asset manifests, imported assets, GLB indexing, and material asset files.
+It does not render panels or depend on React. The demo app provides the UI shell, inspector, asset browser, thumbnails, and viewport gestures; editor-assets provides the reusable model for project files, asset manifests, imported assets, GLB indexing, material asset files, and editor asset system adapters.
 
 ## Use
 
@@ -11,7 +11,9 @@ import { AssetManager } from "@fnayr/assets";
 import {
   AssetManifestStore,
   AssetUriResolver,
+  createEditorAssetRequestSystem,
   ProjectFolder,
+  type SlotEntry,
   upsertImportedFileAsset,
 } from "@fnayr/editor-assets";
 
@@ -19,9 +21,24 @@ const projectFolder = new ProjectFolder();
 const assetManager = new AssetManager();
 const resolver = new AssetUriResolver(projectFolder);
 const manifest = new AssetManifestStore(projectFolder, assetManager, resolver);
+const slots = new Map<string, SlotEntry>();
 
 await projectFolder.restore();
 await manifest.load();
+
+const registry = {
+  // your ECS component schemas
+};
+const assetRequestSystem = createEditorAssetRequestSystem(
+  assetManager,
+  slots,
+  registry,
+  {
+    onLoadingStats(_world, stats) {
+      console.log(stats.pending, stats.ready, stats.failed);
+    },
+  }
+);
 
 const file = new File(["{}"], "example.material.json", {
   type: "application/json",
@@ -34,6 +51,7 @@ const entry = await upsertImportedFileAsset(
 );
 
 console.log(manifest.stableUriForEntry(entry));
+assetRequestSystem.retryFailed("texture::textures/missing.png");
 ```
 
 ## Boundary
@@ -42,6 +60,7 @@ This package owns:
 
 - project folder API access and object URL resolution
 - editor asset manifest loading, normalization, saving, and warmup preloads
+- editor asset request/resolve adapters over ECS asset-ref slots
 - asset diagnostics over editor slots, asset cache entries, and manifest resolution
 - thumbnail generation/cache invalidation for project textures and GLB files
 - imported asset catalog entries and type inference

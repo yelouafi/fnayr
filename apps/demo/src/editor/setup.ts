@@ -4,8 +4,13 @@ import {
   createWorld,
   Hierarchy,
   type EcsWorld,
+  type World,
 } from "@fnayr/ecs";
-import { editorRegistry, editorResources } from "./editorRegistry";
+import {
+  editorRegistry,
+  editorResources,
+  type EditorResources,
+} from "./editorRegistry";
 import {
   createBackgroundSyncSystem,
   createCameraSyncSystem,
@@ -31,12 +36,6 @@ import {
   type RenderSurfaceRenderer,
   type TextureResolver,
 } from "@fnayr/three-engine";
-import {
-  AssetResolver,
-  createAssetResolveSystem,
-  createEditorAssetRequestSystem,
-  type SlotEntry,
-} from "./editorAssetSystems";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "@fnayr/editor-three";
 import {
@@ -46,16 +45,20 @@ import {
 import { GizmoManager } from "@fnayr/editor-three";
 import { SelectionBounds } from "@fnayr/editor-three";
 import { EditorCameraControls } from "@fnayr/editor-three";
-import { ProjectFolder } from "@fnayr/editor-assets";
-import { AssetUriResolver } from "@fnayr/editor-assets";
-import { ThumbnailCache } from "@fnayr/editor-assets";
-import { AssetManifestStore } from "@fnayr/editor-assets";
-import { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import { EditorCommandStack } from "@fnayr/editor-core";
 import {
+  AssetDiagnosticsStore,
+  AssetManifestStore,
+  AssetResolver,
+  AssetUriResolver,
+  createAssetResolveSystem,
+  createEditorAssetRequestSystem,
   ensureEditorMaterialAssets,
   editorMaterialAssetSpecs,
   getEditorMaterialGraphs,
+  ProjectFolder,
+  ThumbnailCache,
+  type SlotEntry,
 } from "@fnayr/editor-assets";
 
 type Registry = typeof editorRegistry;
@@ -283,10 +286,21 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   controls.attach();
 
   const renderSync = createRenderSyncSystem(binding);
-  const assetRequestSync = createEditorAssetRequestSystem(
+  const assetRequestSync = createEditorAssetRequestSystem<Registry>(
     assetManager,
     slots,
-    editorRegistry
+    editorRegistry,
+    {
+      onLoadingStats(statsWorld, stats) {
+        (statsWorld as World<Registry, EditorResources>).setResource(
+          "LoadingState",
+          {
+            ...stats,
+            blockGameplay: stats.pending > 0,
+          }
+        );
+      },
+    }
   );
   const assetDiagnostics = new AssetDiagnosticsStore({
     slots,

@@ -4,6 +4,7 @@ export * from "./AssetUriResolver";
 export * from "./ProjectFolder";
 export * from "./ThumbnailCache";
 export * from "./assetTypeDetection";
+export * from "./editorAssetSystems";
 export * from "./editorMaterialAssetLifecycle";
 export * from "./editorMaterialAssets";
 export * from "./gltfManifestIndex";
