@@ -23,6 +23,9 @@ importers:
       '@fnayr/ecs':
         specifier: workspace:*
         version: link:../../packages/ecs
+      '@fnayr/editor-core':
+        specifier: workspace:*
+        version: link:../../packages/editor-core
       '@fnayr/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -124,6 +127,22 @@ importers:
         version: 2.1.9(@types/node@25.2.2)(lightningcss@1.30.2)
 
   packages/ecs:
+    devDependencies:
+      fast-check:
+        specifier: ^4.5.3
+        version: 4.5.3
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+      vitest:
+        specifier: ^2.0.5
+        version: 2.1.9(@types/node@25.2.2)(lightningcss@1.30.2)
+
+  packages/editor-core:
+    dependencies:
+      '@fnayr/ecs':
+        specifier: workspace:*
+        version: link:../ecs
     devDependencies:
       fast-check:
         specifier: ^4.5.3

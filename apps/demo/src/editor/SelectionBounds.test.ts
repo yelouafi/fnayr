@@ -4,7 +4,7 @@ import { createWorld } from "@fnayr/ecs";
 import { editorRegistry } from "./editorRegistry";
 import { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import { EditorStore } from "./EditorStore";
+import { EditorStore } from "@fnayr/editor-core";
 import { SelectionBounds } from "./SelectionBounds";
 
 function selectionHelpers(scene: THREE.Scene): THREE.Object3D[] {

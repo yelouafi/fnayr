@@ -13,7 +13,7 @@ import {
   createDestroyEntityCommand,
   createEntityCommand,
   createSetComponentCommand,
-} from "./EditorCommandStack";
+} from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "./editorMaterialAssets";
 import {
   captureEntityEditorGeneratedMaterialAssets,

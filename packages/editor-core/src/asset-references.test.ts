@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { createWorld } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import { findAssetUsageNames, findAssetUsages } from "./AssetReferences";
+import { findAssetUsageNames, findAssetUsages } from "./asset-references";
+import { testRegistry } from "./test-registry.test-utils";
 
-describe("AssetReferences", () => {
+describe("asset references", () => {
   it("finds URI references across components, nested material graphs, and sub-assets", () => {
-    const world = createWorld(editorRegistry);
+    const world = createWorld(testRegistry);
     const box = world.createEntity();
     const robot = world.createEntity();
 

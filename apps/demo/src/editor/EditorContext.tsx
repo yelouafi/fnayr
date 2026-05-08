@@ -1,5 +1,5 @@
 import { createContext } from "react";
-import type { EditorStore } from "./EditorStore";
+import type { EditorStore } from "@fnayr/editor-core";
 import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import type { Hierarchy } from "@fnayr/ecs";
 import type { EcsWorld } from "@fnayr/ecs";
@@ -11,7 +11,7 @@ import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EditorSceneController } from "./EditorSceneController";
 import type { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
-import type { EditorCommandStack } from "./EditorCommandStack";
+import type { EditorCommandStack } from "@fnayr/editor-core";
 
 type Registry = typeof editorRegistry;
 
@@ -28,7 +28,7 @@ export type EditorContextValue = {
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
   assetDiagnostics: AssetDiagnosticsStore;
-  commandStack: EditorCommandStack;
+  commandStack: EditorCommandStack<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
 };
 

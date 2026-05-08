@@ -8,7 +8,7 @@ import type { editorRegistry } from "./editorRegistry";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
-import { findAssetUsages } from "./AssetReferences";
+import { findAssetUsages } from "@fnayr/editor-core";
 
 type Registry = typeof editorRegistry;
 

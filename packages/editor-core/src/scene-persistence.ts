@@ -1,17 +1,30 @@
-import type { EcsWorld } from "@fnayr/ecs";
-import type { Hierarchy } from "@fnayr/ecs";
-import type { ComponentData, ComponentType } from "@fnayr/ecs";
-import { worldToJson } from "@fnayr/ecs";
-import { parseWorld, type WorldJson } from "@fnayr/ecs";
-import type { ValidationIssue } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import { migrateLoadedComponents } from "./sceneMigrations";
-
-type Registry = typeof editorRegistry;
+import {
+  parseWorld,
+  worldToJson,
+  type ComponentData,
+  type ComponentRegistry,
+  type ComponentType,
+  type EcsWorld,
+  type Hierarchy,
+  type ValidationIssue,
+  type WorldJson,
+} from "@fnayr/ecs";
 
 export type ReplaceEditorSceneResult = {
   issues: ValidationIssue[];
   entityMap: Map<number, number>;
+};
+
+export type ComponentMap = Record<string, unknown>;
+
+export type ComponentMigrator = (
+  components: ComponentMap,
+  unknownComponents?: ComponentMap
+) => ComponentMap;
+
+export type ReplaceEditorSceneOptions = {
+  allowUnknownComponents?: boolean;
+  migrateComponents?: ComponentMigrator;
 };
 
 function stripRuntimeResources(json: unknown): unknown {
@@ -25,19 +38,22 @@ function stripRuntimeResources(json: unknown): unknown {
   return sceneJson;
 }
 
-export function serializeEditorScene(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>
+export function serializeEditorScene<R extends ComponentRegistry>(
+  registry: R,
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>
 ): WorldJson {
-  const { json } = worldToJson(editorRegistry, world, { hierarchy });
+  const { json } = worldToJson(registry, world, { hierarchy });
   const { resources: _resources, ...sceneJson } = json;
   return sceneJson;
 }
 
-export function replaceEditorScene(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>,
-  json: unknown
+export function replaceEditorScene<R extends ComponentRegistry>(
+  registry: R,
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  json: unknown,
+  options: ReplaceEditorSceneOptions = {}
 ): ReplaceEditorSceneResult {
   const allEntities: number[] = [];
   world.forEachEntity((entity) => allEntities.push(entity));
@@ -47,24 +63,26 @@ export function replaceEditorScene(
     }
   }
 
-  const parsed = parseWorld(editorRegistry, stripRuntimeResources(json), {
-    allowUnknownComponents: true,
+  const parsed = parseWorld(registry, stripRuntimeResources(json), {
+    allowUnknownComponents: options.allowUnknownComponents ?? true,
   });
 
   const entityMap = new Map<number, number>();
   for (const entityData of parsed.world.entities) {
     const newEntity = world.createEntity();
     entityMap.set(entityData.id, newEntity);
-    const components = migrateLoadedComponents(
-      entityData.components,
-      entityData.unknownComponents
-    );
+    const components = options.migrateComponents
+      ? options.migrateComponents(
+          entityData.components,
+          entityData.unknownComponents
+        )
+      : entityData.components;
     for (const [componentName, componentValue] of Object.entries(components)) {
       if (componentValue !== undefined) {
         world.setComponent(
           newEntity,
-          componentName as ComponentType<Registry>,
-          componentValue as ComponentData<Registry, ComponentType<Registry>>
+          componentName as ComponentType<R>,
+          componentValue as ComponentData<R, ComponentType<R>>
         );
       }
     }

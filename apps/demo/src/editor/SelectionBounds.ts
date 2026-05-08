@@ -2,7 +2,7 @@ import * as THREE from "three";
 import type { ComponentRegistry } from "@fnayr/ecs";
 import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import type { EditorStore } from "./EditorStore";
+import type { EditorStore } from "@fnayr/editor-core";
 
 const tempBox = new THREE.Box3();
 const tempLocalBox = new THREE.Box3();

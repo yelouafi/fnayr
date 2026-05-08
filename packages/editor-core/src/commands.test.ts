@@ -1,8 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWorld } from "@fnayr/ecs";
-import { Hierarchy } from "@fnayr/ecs";
-import { editorRegistry } from "./editorRegistry";
-import { EditorStore } from "./EditorStore";
+import { createWorld, Hierarchy } from "@fnayr/ecs";
+import { EditorStore } from "./store";
 import {
   EditorCommandStack,
   createDestroyEntityCommand,
@@ -10,10 +8,11 @@ import {
   createRemoveComponentCommand,
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
-} from "./EditorCommandStack";
+} from "./commands";
+import { testRegistry } from "./test-registry.test-utils";
 
 function createHarness() {
-  const world = createWorld(editorRegistry);
+  const world = createWorld(testRegistry);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
   const commandStack = new EditorCommandStack(store);

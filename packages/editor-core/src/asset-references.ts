@@ -1,18 +1,24 @@
-import type { EcsWorld } from "@fnayr/ecs";
-import type { editorRegistry } from "./editorRegistry";
+import type {
+  ComponentRegistry,
+  ComponentType,
+  EcsWorld,
+} from "@fnayr/ecs";
 
-type Registry = typeof editorRegistry;
-type ComponentType = keyof Registry & string;
+export type EntityNameResolver<R extends ComponentRegistry> = (
+  entity: number,
+  world: EcsWorld<R>
+) => string | undefined;
 
-export type AssetUsageQuery = {
+export type AssetUsageQuery<R extends ComponentRegistry> = {
   uris: readonly string[];
   sub?: string;
+  getEntityName?: EntityNameResolver<R>;
 };
 
-export type AssetUsage = {
+export type AssetUsage<R extends ComponentRegistry = ComponentRegistry> = {
   entity: number;
   entityName: string;
-  componentType: ComponentType;
+  componentType: ComponentType<R>;
   path: string[];
   pathKey: string;
   uri: string;
@@ -42,6 +48,17 @@ function matchesSub(actual: unknown, expected: string | undefined): boolean {
     return true;
   }
   return (typeof actual === "string" ? actual : "") === expected;
+}
+
+function defaultEntityName<R extends ComponentRegistry>(
+  entity: number,
+  world: EcsWorld<R>
+): string {
+  const metaType = "Meta" as ComponentType<R>;
+  const meta = world.hasComponent(entity, metaType)
+    ? (world.getComponent(entity, metaType) as { name?: string } | undefined)
+    : undefined;
+  return meta?.name?.trim() || `Entity ${entity}`;
 }
 
 function collectAssetReferenceMatches(
@@ -80,23 +97,21 @@ function collectAssetReferenceMatches(
   return matches;
 }
 
-export function findAssetUsages(
-  world: EcsWorld<Registry>,
-  query: AssetUsageQuery
-): AssetUsage[] {
+export function findAssetUsages<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  query: AssetUsageQuery<R>
+): AssetUsage<R>[] {
   const uris = new Set(query.uris.filter(Boolean));
   if (uris.size === 0) {
     return [];
   }
 
-  const usages: AssetUsage[] = [];
-  const componentTypes = Object.keys(world.registry) as ComponentType[];
+  const usages: AssetUsage<R>[] = [];
+  const componentTypes = Object.keys(world.registry) as ComponentType<R>[];
 
   world.forEachEntity((entity) => {
-    const meta = world.getComponent(entity, "Meta") as
-      | { name?: string }
-      | undefined;
-    const entityName = meta?.name?.trim() || `Entity ${entity}`;
+    const entityName =
+      query.getEntityName?.(entity, world) ?? defaultEntityName(entity, world);
 
     for (const componentType of componentTypes) {
       if (!world.hasComponent(entity, componentType)) {
@@ -125,9 +140,9 @@ export function findAssetUsages(
   return usages;
 }
 
-export function findAssetUsageNames(
-  world: EcsWorld<Registry>,
-  query: AssetUsageQuery
+export function findAssetUsageNames<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  query: AssetUsageQuery<R>
 ): string[] {
   return Array.from(
     new Set(findAssetUsages(world, query).map((usage) => usage.entityName))

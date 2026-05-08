@@ -13,7 +13,11 @@ import {
   droppedAssetEntityName,
   parseDraggedAssetPayload,
 } from "./viewportDrop";
-import { createEntityCommand } from "./EditorCommandStack";
+import {
+  createEntityCommand,
+  type EntityCommandInput,
+} from "@fnayr/editor-core";
+import type { editorRegistry } from "./editorRegistry";
 import { createMaterialAssetFile } from "./materialAssetFiles";
 import {
   cleanupEditorGeneratedMaterialAsset,
@@ -239,7 +243,7 @@ export function Viewport({ session }: Props) {
     if (!uri) return;
 
     const { world, store, commandStack } = session;
-    const components: Parameters<typeof createEntityCommand>[1]["components"] = {
+    const components: EntityCommandInput<typeof editorRegistry>["components"] = {
       Meta: { name },
       Transform3D: {
         position: dropPosition,

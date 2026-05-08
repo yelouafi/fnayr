@@ -1,17 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createWorld, type EcsWorld } from "@fnayr/ecs";
-import { Hierarchy } from "@fnayr/ecs";
-import {
-  editorRegistry,
-  editorResources,
-} from "./editorRegistry";
+import { createWorld, Hierarchy, type EcsWorld } from "@fnayr/ecs";
 import {
   replaceEditorScene,
   serializeEditorScene,
-} from "./scenePersistence";
+} from "./scene-persistence";
+import { testRegistry, testResources } from "./test-registry.test-utils";
 
 function findEntityByName(
-  world: EcsWorld<typeof editorRegistry>,
+  world: EcsWorld<typeof testRegistry>,
   name: string
 ): number | undefined {
   for (const entity of world.entities()) {
@@ -23,10 +19,10 @@ function findEntityByName(
   return undefined;
 }
 
-describe("scenePersistence", () => {
+describe("scene persistence", () => {
   it("serializes authored entities and hierarchy without runtime resources", () => {
-    const world = createWorld(editorRegistry, {
-      resources: editorResources,
+    const world = createWorld(testRegistry, {
+      resources: testResources,
     });
     const hierarchy = new Hierarchy(world);
     world.setResource("LoadingState", {
@@ -56,7 +52,7 @@ describe("scenePersistence", () => {
     world.setComponent(child, "Meta", { name: "Camera Child" });
     hierarchy.setParent(child, camera);
 
-    const json = serializeEditorScene(world, hierarchy);
+    const json = serializeEditorScene(testRegistry, world, hierarchy);
 
     expect(json.resources).toBeUndefined();
     expect(json.entities).toHaveLength(2);
@@ -85,15 +81,15 @@ describe("scenePersistence", () => {
   });
 
   it("replaces the scene generically and restores component data with fresh ids", () => {
-    const world = createWorld(editorRegistry, {
-      resources: editorResources,
+    const world = createWorld(testRegistry, {
+      resources: testResources,
     });
     const hierarchy = new Hierarchy(world);
 
     const stale = world.createEntity();
     world.setComponent(stale, "Meta", { name: "Old Entity" });
 
-    const result = replaceEditorScene(world, hierarchy, {
+    const result = replaceEditorScene(testRegistry, world, hierarchy, {
       version: 1,
       resources: {
         LoadingState: {
@@ -158,9 +154,11 @@ describe("scenePersistence", () => {
       near: 0.2,
       far: 500,
     });
-    expect(world.getComponent(model!, "ModelRenderer")?.asset).toMatchObject({
-      uri: "asset:models-robot",
-      sub: "mesh/RobotMesh",
+    expect(world.getComponent(model!, "ModelRenderer")).toMatchObject({
+      asset: {
+        uri: "asset:models-robot",
+        sub: "mesh/RobotMesh",
+      },
     });
   });
 });

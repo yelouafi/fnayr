@@ -39,7 +39,7 @@ import {
 } from "./editorAssetSystems";
 import { AssetManager } from "@fnayr/assets";
 import { EDITOR_LAYER } from "./editorConstants";
-import { EditorStore } from "./EditorStore";
+import { EditorStore } from "@fnayr/editor-core";
 import { GizmoManager } from "./GizmoManager";
 import { SelectionBounds } from "./SelectionBounds";
 import { EditorCameraControls } from "./EditorCameraControls";
@@ -49,7 +49,7 @@ import { ThumbnailCache } from "./ThumbnailCache";
 import { AssetManifestStore } from "./AssetManifestStore";
 import { EditorSceneController } from "./EditorSceneController";
 import { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
-import { EditorCommandStack } from "./EditorCommandStack";
+import { EditorCommandStack } from "@fnayr/editor-core";
 import {
   ensureEditorMaterialAssets,
   editorMaterialAssetSpecs,
@@ -98,7 +98,7 @@ export type EditorSession = {
   projectReady: Promise<void>;
   sceneController: EditorSceneController;
   assetDiagnostics: AssetDiagnosticsStore;
-  commandStack: EditorCommandStack;
+  commandStack: EditorCommandStack<Registry>;
   selectionBounds: SelectionBounds<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
   dispose: () => void;

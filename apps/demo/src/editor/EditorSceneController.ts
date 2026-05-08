@@ -1,15 +1,15 @@
 import type { EcsWorld } from "@fnayr/ecs";
 import type { Hierarchy } from "@fnayr/ecs";
-import type { editorRegistry } from "./editorRegistry";
+import { editorRegistry } from "./editorRegistry";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { AssetManifestStore } from "./AssetManifestStore";
-import type { EditorStore } from "./EditorStore";
-import type { EditorCommandStack } from "./EditorCommandStack";
+import type { EditorStore } from "@fnayr/editor-core";
+import type { EditorCommandStack } from "@fnayr/editor-core";
 import {
   replaceEditorScene,
   serializeEditorScene,
   type ReplaceEditorSceneResult,
-} from "./scenePersistence";
+} from "@fnayr/editor-core";
 
 type Registry = typeof editorRegistry;
 
@@ -36,7 +36,7 @@ type EditorSceneControllerOptions = {
   projectFolder: ProjectFolder;
   assetManifestStore: AssetManifestStore;
   projectReady: Promise<void>;
-  commandStack?: EditorCommandStack;
+  commandStack?: EditorCommandStack<Registry>;
   fetchImpl?: FetchLike;
 };
 
@@ -85,7 +85,7 @@ export class EditorSceneController {
   private readonly projectFolder: ProjectFolder;
   private readonly assetManifestStore: AssetManifestStore;
   private readonly projectReady: Promise<void>;
-  private readonly commandStack: EditorCommandStack | undefined;
+  private readonly commandStack: EditorCommandStack<Registry> | undefined;
   private readonly fetchImpl: FetchLike;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
@@ -123,13 +123,13 @@ export class EditorSceneController {
   }
 
   serializeScene() {
-    return serializeEditorScene(this.world, this.hierarchy);
+    return serializeEditorScene(editorRegistry, this.world, this.hierarchy);
   }
 
   loadSceneData(json: unknown): ReplaceEditorSceneResult {
     this.store.selectEntity(null);
     const result = this.store.runWithoutDirty(() =>
-      replaceEditorScene(this.world, this.hierarchy, json)
+      replaceEditorScene(editorRegistry, this.world, this.hierarchy, json)
     );
     if (result.issues.length > 0) {
       console.warn("Loaded scene with validation issues:", result.issues);

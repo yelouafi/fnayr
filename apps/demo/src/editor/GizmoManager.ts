@@ -3,10 +3,10 @@ import { TransformControls } from "three/examples/jsm/controls/TransformControls
 import type { ComponentData } from "@fnayr/ecs";
 import type { EcsWorld } from "@fnayr/ecs";
 import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
-import type { EditorStore } from "./EditorStore";
+import type { EditorStore } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
-import type { EditorCommandStack } from "./EditorCommandStack";
-import { createSetComponentSnapshotCommand } from "./EditorCommandStack";
+import type { EditorCommandStack } from "@fnayr/editor-core";
+import { createSetComponentSnapshotCommand } from "@fnayr/editor-core";
 import { EDITOR_LAYER } from "./editorConstants";
 
 type Registry = typeof editorRegistry;
@@ -88,7 +88,7 @@ export class GizmoManager {
     private world: EcsWorld<Registry>,
     private binding: ThreeBinding<Registry>,
     private store: EditorStore<Registry>,
-    private commandStack: EditorCommandStack,
+    private commandStack: EditorCommandStack<Registry>,
     camera: THREE.Camera,
     domElement: HTMLElement
   ) {

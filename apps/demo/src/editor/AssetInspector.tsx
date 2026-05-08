@@ -28,12 +28,15 @@ import {
   useThumbnailCache,
 } from "./useEditor";
 import { SchemaField } from "./fields/SchemaField";
-import { findAssetUsages, type AssetUsage } from "./AssetReferences";
+import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
 import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
+import type { editorRegistry } from "./editorRegistry";
+
+type EditorAssetUsage = AssetUsage<typeof editorRegistry>;
 
 type TexturePreviewState =
   | { status: "idle"; src: null; width: null; height: null }
@@ -205,7 +208,7 @@ function usageQueryForAsset(
 
 function diagnosticsForUsage(
   diagnostics: readonly AssetDiagnostic[],
-  usage: AssetUsage
+  usage: EditorAssetUsage
 ): AssetDiagnostic[] {
   return diagnostics.filter((diagnostic) => {
     if (
@@ -227,9 +230,9 @@ function AssetUsagePanel({
   diagnostics,
   onOpenUsage,
 }: {
-  usages: AssetUsage[];
+  usages: EditorAssetUsage[];
   diagnostics: readonly AssetDiagnostic[];
-  onOpenUsage: (usage: AssetUsage) => void;
+  onOpenUsage: (usage: EditorAssetUsage) => void;
 }) {
   return (
     <div data-testid="asset-usages" className="border-b border-subtle px-3 py-2">
@@ -345,7 +348,7 @@ export function AssetInspector() {
     () => (usageQuery ? findAssetUsages(world, usageQuery) : []),
     [entityVersion, usageQuery, world]
   );
-  const handleOpenUsage = (usage: AssetUsage) => {
+  const handleOpenUsage = (usage: EditorAssetUsage) => {
     store.focusEntityComponent(usage.entity, usage.componentType);
     closeAssetInspector();
   };

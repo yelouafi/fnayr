@@ -4,7 +4,7 @@ import { Hierarchy } from "@fnayr/ecs";
 import { editorRegistry } from "./editorRegistry";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { AssetManifestStore } from "./AssetManifestStore";
-import { EditorStore } from "./EditorStore";
+import { EditorStore } from "@fnayr/editor-core";
 import { EditorSceneController } from "./EditorSceneController";
 
 type Registry = typeof editorRegistry;

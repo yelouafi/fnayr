@@ -34,7 +34,7 @@ import { upsertImportedFileAsset } from "./importedAssetCatalog";
 import { uniqueMaterialPath } from "./materialAssetFiles";
 import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { findAssetUsageNames } from "./AssetReferences";
+import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,

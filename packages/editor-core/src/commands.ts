@@ -1,11 +1,13 @@
-import type { ComponentData, ComponentType } from "@fnayr/ecs";
-import type { EcsWorld } from "@fnayr/ecs";
-import type { Hierarchy } from "@fnayr/ecs";
-import type { editorRegistry } from "./editorRegistry";
-import type { EditorStore } from "./EditorStore";
+import type {
+  ComponentData,
+  ComponentRegistry,
+  ComponentType,
+  EcsWorld,
+  Hierarchy,
+} from "@fnayr/ecs";
+import type { EditorStore } from "./store";
 
-type Registry = typeof editorRegistry;
-type ComponentKey = ComponentType<Registry>;
+type ComponentKey<R extends ComponentRegistry> = ComponentType<R>;
 
 export type EditorCommand = {
   label: string;
@@ -20,19 +22,22 @@ export type EditorCommandStackState = {
   redoLabel: string | null;
 };
 
-type ComponentSnapshot = {
-  type: ComponentKey;
+type ComponentSnapshot<R extends ComponentRegistry> = {
+  type: ComponentKey<R>;
   data: unknown;
 };
 
-type ComponentValueSnapshot<K extends ComponentKey> =
-  | { exists: true; data: ComponentData<Registry, K> }
+export type ComponentValueSnapshot<
+  R extends ComponentRegistry,
+  K extends ComponentKey<R>,
+> =
+  | { exists: true; data: ComponentData<R, K> }
   | { exists: false };
 
-type EntitySnapshot = {
+type EntitySnapshot<R extends ComponentRegistry> = {
   entity: number;
   parent: number | undefined;
-  components: ComponentSnapshot[];
+  components: ComponentSnapshot<R>[];
 };
 
 function cloneValue<T>(value: T): T {
@@ -49,12 +54,12 @@ function valuesEqual(left: unknown, right: unknown): boolean {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function getEntityComponentSnapshots(
-  world: EcsWorld<Registry>,
+function getEntityComponentSnapshots<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
   entity: number
-): ComponentSnapshot[] {
-  const snapshots: ComponentSnapshot[] = [];
-  for (const type of Object.keys(world.registry) as ComponentKey[]) {
+): ComponentSnapshot<R>[] {
+  const snapshots: ComponentSnapshot<R>[] = [];
+  for (const type of Object.keys(world.registry) as ComponentKey<R>[]) {
     if (!world.hasComponent(entity, type)) {
       continue;
     }
@@ -66,22 +71,22 @@ function getEntityComponentSnapshots(
   return snapshots;
 }
 
-function restoreComponents(
-  world: EcsWorld<Registry>,
+function restoreComponents<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
   entity: number,
-  components: readonly ComponentSnapshot[]
+  components: readonly ComponentSnapshot<R>[]
 ): void {
   for (const snapshot of components) {
     world.setComponent(entity, snapshot.type, cloneValue(snapshot.data) as never);
   }
 }
 
-function snapshotEntityTree(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>,
+function snapshotEntityTree<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
   entity: number,
-  snapshots: EntitySnapshot[] = []
-): EntitySnapshot[] {
+  snapshots: EntitySnapshot<R>[] = []
+): EntitySnapshot<R>[] {
   snapshots.push({
     entity,
     parent: hierarchy.getParent(entity),
@@ -95,10 +100,10 @@ function snapshotEntityTree(
   return snapshots;
 }
 
-function restoreEntityTree(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>,
-  snapshots: readonly EntitySnapshot[]
+function restoreEntityTree<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  snapshots: readonly EntitySnapshot<R>[]
 ): void {
   const restoredEntities = new Map<number, number>();
 
@@ -128,15 +133,15 @@ function restoreEntityTree(
   }
 }
 
-export class EditorCommandStack {
-  private readonly store: EditorStore<Registry>;
+export class EditorCommandStack<R extends ComponentRegistry> {
+  private readonly store: EditorStore<R>;
   private readonly commands: EditorCommand[] = [];
   private readonly listeners = new Set<() => void>();
   private index = 0;
   private cleanIndex = 0;
   private version = 0;
 
-  constructor(store: EditorStore<Registry>) {
+  constructor(store: EditorStore<R>) {
     this.store = store;
   }
 
@@ -242,11 +247,14 @@ export class EditorCommandStack {
   }
 }
 
-export function createSetComponentCommand<K extends ComponentKey>(
-  world: EcsWorld<Registry>,
+export function createSetComponentCommand<
+  R extends ComponentRegistry,
+  K extends ComponentKey<R>,
+>(
+  world: EcsWorld<R>,
   entity: number,
   type: K,
-  data: ComponentData<Registry, K>,
+  data: ComponentData<R, K>,
   label = `Edit ${String(type)}`
 ): EditorCommand | null {
   if (!world.isAlive(entity)) {
@@ -283,12 +291,15 @@ export function createSetComponentCommand<K extends ComponentKey>(
   };
 }
 
-export function createSetComponentSnapshotCommand<K extends ComponentKey>(
-  world: EcsWorld<Registry>,
+export function createSetComponentSnapshotCommand<
+  R extends ComponentRegistry,
+  K extends ComponentKey<R>,
+>(
+  world: EcsWorld<R>,
   entity: number,
   type: K,
-  previous: ComponentValueSnapshot<K>,
-  next: ComponentValueSnapshot<K>,
+  previous: ComponentValueSnapshot<R, K>,
+  next: ComponentValueSnapshot<R, K>,
   label = `Edit ${String(type)}`
 ): EditorCommand | null {
   if (!world.isAlive(entity)) {
@@ -309,7 +320,7 @@ export function createSetComponentSnapshotCommand<K extends ComponentKey>(
     ? ({ exists: true, data: cloneValue(next.data) } as const)
     : ({ exists: false } as const);
 
-  function applySnapshot(snapshot: ComponentValueSnapshot<K>): void {
+  function applySnapshot(snapshot: ComponentValueSnapshot<R, K>): void {
     if (!world.isAlive(entity)) {
       return;
     }
@@ -327,8 +338,11 @@ export function createSetComponentSnapshotCommand<K extends ComponentKey>(
   };
 }
 
-export function createRemoveComponentCommand<K extends ComponentKey>(
-  world: EcsWorld<Registry>,
+export function createRemoveComponentCommand<
+  R extends ComponentRegistry,
+  K extends ComponentKey<R>,
+>(
+  world: EcsWorld<R>,
   entity: number,
   type: K,
   label = `Remove ${String(type)}`
@@ -353,18 +367,20 @@ export function createRemoveComponentCommand<K extends ComponentKey>(
   };
 }
 
-export function createEntityCommand(
-  world: EcsWorld<Registry>,
-  input: {
-    label?: string;
-    components: Partial<{
-      [K in ComponentKey]: ComponentData<Registry, K>;
-    }>;
-  }
+export type EntityCommandInput<R extends ComponentRegistry> = {
+  label?: string;
+  components: Partial<{
+    [K in ComponentKey<R>]: ComponentData<R, K>;
+  }>;
+};
+
+export function createEntityCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  input: EntityCommandInput<R>
 ): EditorCommand & { getEntity: () => number | null } {
   let entity: number | null = null;
   const components = Object.entries(input.components).map(([type, data]) => ({
-    type: type as ComponentKey,
+    type: type as ComponentKey<R>,
     data: cloneValue(data),
   }));
 
@@ -386,9 +402,9 @@ export function createEntityCommand(
   };
 }
 
-export function createDestroyEntityCommand(
-  world: EcsWorld<Registry>,
-  hierarchy: Hierarchy<Registry>,
+export function createDestroyEntityCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
   entity: number,
   label = "Delete Entity"
 ): EditorCommand | null {

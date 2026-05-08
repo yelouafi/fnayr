@@ -35,7 +35,7 @@ import {
 import {
   createRemoveComponentCommand,
   createSetComponentCommand,
-} from "./EditorCommandStack";
+} from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "./editorMaterialAssets";
 
 type ComponentKey = keyof typeof editorRegistry;

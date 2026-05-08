@@ -4,8 +4,8 @@ import { createWorld } from "@fnayr/ecs";
 import { editorRegistry } from "./editorRegistry";
 import { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import { EditorCommandStack } from "./EditorCommandStack";
-import { EditorStore } from "./EditorStore";
+import { EditorCommandStack } from "@fnayr/editor-core";
+import { EditorStore } from "@fnayr/editor-core";
 import { GizmoManager } from "./GizmoManager";
 
 type GizmoInternals = {
