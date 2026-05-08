@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import type { ThreeBinding } from "../engine/rendering/binding";
-import type { ComponentRegistry } from "../engine/ecs/types";
+import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import type { ComponentRegistry } from "@fnayr/ecs";
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();

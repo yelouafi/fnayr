@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { AssetManager } from "../engine/assets";
-import type { AssetLoader } from "../engine/assets";
+import { AssetManager } from "@fnayr/assets";
+import type { AssetLoader } from "@fnayr/assets";
 import { AssetUriResolver } from "./AssetUriResolver";
 import {
   AssetManifestStore,

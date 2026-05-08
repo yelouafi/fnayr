@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { NumberSchema } from "../../engine/schema";
+import type { NumberSchema } from "@fnayr/ecs";
 
 const DRAG_THRESHOLD = 3;
 const DRAG_SPEED = 0.05;

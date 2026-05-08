@@ -4,14 +4,14 @@ import type {
   AssetManifest,
   AssetManifestEntry,
   AssetManifestIssue,
-} from "../engine/assets";
+} from "@fnayr/assets";
 import {
   AssetManager,
   createManifestUriResolver,
   getAssetManifestEntry,
   parseAssetManifest,
   preloadAssetGraph,
-} from "../engine/assets";
+} from "@fnayr/assets";
 import type { AssetUriResolver } from "./AssetUriResolver";
 import type { ProjectFolder } from "./ProjectFolder";
 

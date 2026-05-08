@@ -5,7 +5,7 @@ import {
   slugifyMaterialName,
   uniqueMaterialPath,
 } from "./materialAssetFiles";
-import { AssetManager } from "../engine/assets";
+import { AssetManager } from "@fnayr/assets";
 import { AssetManifestStore } from "./AssetManifestStore";
 import { AssetUriResolver } from "./AssetUriResolver";
 import type { ProjectFolder } from "./ProjectFolder";

@@ -1,4 +1,4 @@
-import type { EnumSchema } from "../../engine/schema";
+import type { EnumSchema } from "@fnayr/ecs";
 
 type Props = {
   value: string;

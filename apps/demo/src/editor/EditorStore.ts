@@ -1,5 +1,5 @@
-import type { EcsWorld } from "../engine/ecs/world";
-import type { ComponentRegistry, ResourceRegistry } from "../engine/ecs/types";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { ComponentRegistry, ResourceRegistry } from "@fnayr/ecs";
 
 /**
  * Push-based store that bridges ECS world changes to React via useSyncExternalStore.

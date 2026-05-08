@@ -4,7 +4,7 @@ import {
   MaterialGraph,
   type MaterialGraphData,
 } from "@fnayr/three-engine";
-import { getDefault } from "../engine/schema";
+import { getDefault } from "@fnayr/ecs";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import {
   type AssetType,

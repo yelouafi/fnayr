@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorld, type EcsWorld } from "../engine/ecs/world";
-import { Hierarchy } from "../engine/ecs/hierarchy";
-import { renderingRegistry } from "../engine/rendering/components";
+import { createWorld, type EcsWorld } from "@fnayr/ecs";
+import { Hierarchy } from "@fnayr/ecs";
+import { editorRegistry } from "./editorRegistry";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import { EditorStore } from "./EditorStore";
 import { EditorSceneController } from "./EditorSceneController";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 function stubLocalStorage(initial: Record<string, string> = {}) {
   const values = new Map(Object.entries(initial));
@@ -57,7 +57,7 @@ function createHarness(options: {
   fetchImpl: typeof fetch;
   loadManifest?: () => Promise<boolean>;
 }) {
-  const world = createWorld(renderingRegistry);
+  const world = createWorld(editorRegistry);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
   const projectFolder = {

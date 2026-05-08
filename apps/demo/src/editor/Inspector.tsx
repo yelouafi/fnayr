@@ -15,13 +15,13 @@ import {
 import { AssetInspector } from "./AssetInspector";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { SchemaField } from "./fields/SchemaField";
-import { getDefault } from "../engine/schema";
-import type { SchemaLike, TaggedUnionSchema } from "../engine/schema";
+import { getDefault } from "@fnayr/ecs";
+import type { SchemaLike, TaggedUnionSchema } from "@fnayr/ecs";
 import type {
   MeshRendererData,
   ModelRendererData,
 } from "@fnayr/three-engine";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { editorRegistry } from "./editorRegistry";
 import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
 import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
@@ -38,7 +38,7 @@ import {
 } from "./EditorCommandStack";
 import { getEditorMaterialGraph } from "./editorMaterialAssets";
 
-type ComponentKey = keyof typeof renderingRegistry;
+type ComponentKey = keyof typeof editorRegistry;
 
 function AssetDiagnosticSummary({
   diagnostics,

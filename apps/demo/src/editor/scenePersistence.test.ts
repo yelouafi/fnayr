@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { createWorld, type EcsWorld } from "../engine/ecs/world";
-import { Hierarchy } from "../engine/ecs/hierarchy";
+import { createWorld, type EcsWorld } from "@fnayr/ecs";
+import { Hierarchy } from "@fnayr/ecs";
 import {
-  renderingRegistry,
-  renderingResources,
-} from "../engine/rendering/components";
+  editorRegistry,
+  editorResources,
+} from "./editorRegistry";
 import {
   replaceEditorScene,
   serializeEditorScene,
 } from "./scenePersistence";
 
 function findEntityByName(
-  world: EcsWorld<typeof renderingRegistry>,
+  world: EcsWorld<typeof editorRegistry>,
   name: string
 ): number | undefined {
   for (const entity of world.entities()) {
@@ -25,8 +25,8 @@ function findEntityByName(
 
 describe("scenePersistence", () => {
   it("serializes authored entities and hierarchy without runtime resources", () => {
-    const world = createWorld(renderingRegistry, {
-      resources: renderingResources,
+    const world = createWorld(editorRegistry, {
+      resources: editorResources,
     });
     const hierarchy = new Hierarchy(world);
     world.setResource("LoadingState", {
@@ -85,8 +85,8 @@ describe("scenePersistence", () => {
   });
 
   it("replaces the scene generically and restores component data with fresh ids", () => {
-    const world = createWorld(renderingRegistry, {
-      resources: renderingResources,
+    const world = createWorld(editorRegistry, {
+      resources: editorResources,
     });
     const hierarchy = new Hierarchy(world);
 

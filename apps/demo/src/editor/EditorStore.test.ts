@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createWorld } from "../engine/ecs/world";
+import { createWorld } from "@fnayr/ecs";
 import {
-  renderingRegistry,
-  renderingResources,
-} from "../engine/rendering/components";
+  editorRegistry,
+  editorResources,
+} from "./editorRegistry";
 import { EditorStore } from "./EditorStore";
 
 function stubLocalStorage() {
@@ -29,7 +29,7 @@ describe("EditorStore scene dirty state", () => {
   });
 
   it("marks the scene dirty for authored component changes and destruction", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const store = new EditorStore(world);
 
     expect(store.isSceneDirty()).toBe(false);
@@ -46,8 +46,8 @@ describe("EditorStore scene dirty state", () => {
   });
 
   it("does not mark dirty for selection or runtime resources", () => {
-    const world = createWorld(renderingRegistry, {
-      resources: renderingResources,
+    const world = createWorld(editorRegistry, {
+      resources: editorResources,
     });
     const store = new EditorStore(world);
     const entity = world.createEntity();
@@ -68,7 +68,7 @@ describe("EditorStore scene dirty state", () => {
   });
 
   it("tracks focused components as selection state without dirtying the scene", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const store = new EditorStore(world);
     const entity = world.createEntity();
     world.setComponent(entity, "Meta", { name: "Box" });
@@ -93,7 +93,7 @@ describe("EditorStore scene dirty state", () => {
   });
 
   it("suppresses load/setup mutations and clears dirty when scene metadata is set", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const store = new EditorStore(world);
 
     store.runWithoutDirty(() => {

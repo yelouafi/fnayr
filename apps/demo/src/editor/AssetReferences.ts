@@ -1,7 +1,7 @@
-import type { EcsWorld } from "../engine/ecs/world";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { editorRegistry } from "./editorRegistry";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 type ComponentType = keyof Registry & string;
 
 export type AssetUsageQuery = {

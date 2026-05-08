@@ -1,15 +1,15 @@
 import * as THREE from "three";
 import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
-import type { ComponentData } from "../engine/ecs/types";
-import type { EcsWorld } from "../engine/ecs/world";
-import type { ThreeBinding } from "../engine/rendering/binding";
+import type { ComponentData } from "@fnayr/ecs";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import type { EditorStore } from "./EditorStore";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { editorRegistry } from "./editorRegistry";
 import type { EditorCommandStack } from "./EditorCommandStack";
 import { createSetComponentSnapshotCommand } from "./EditorCommandStack";
-import { EDITOR_LAYER } from "../engine/rendering/constants";
+import { EDITOR_LAYER } from "./editorConstants";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 type Transform3DData = ComponentData<Registry, "Transform3D">;
 export type TransformMode = "translate" | "rotate" | "scale";
 export type TransformSpace = "world" | "local";

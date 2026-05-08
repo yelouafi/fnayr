@@ -1,9 +1,9 @@
 import { createContext } from "react";
 import type { EditorStore } from "./EditorStore";
-import type { ThreeBinding } from "../engine/rendering/binding";
-import type { Hierarchy } from "../engine/ecs/hierarchy";
-import type { EcsWorld } from "../engine/ecs/world";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import type { Hierarchy } from "@fnayr/ecs";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { editorRegistry } from "./editorRegistry";
 import type { GizmoManager } from "./GizmoManager";
 import type { EditorCameraControls } from "./EditorCameraControls";
 import type { ProjectFolder } from "./ProjectFolder";
@@ -13,7 +13,7 @@ import type { EditorSceneController } from "./EditorSceneController";
 import type { AssetDiagnosticsStore } from "./AssetDiagnosticsStore";
 import type { EditorCommandStack } from "./EditorCommandStack";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 export type EditorContextValue = {
   store: EditorStore<Registry>;

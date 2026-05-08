@@ -1,44 +1,44 @@
 import * as THREE from "three";
-import { createWorld, EcsWorld } from "../engine/ecs/world";
-import { CommandBuffer } from "../engine/ecs/commands";
-import { Hierarchy } from "../engine/ecs/hierarchy";
-import { renderingRegistry, renderingResources } from "../engine/rendering/components";
-import { ThreeBinding } from "../engine/rendering/binding";
 import {
-  createRenderSyncSystem,
-  createTransformSyncSystem,
-  createAssetRequestSystem,
-  createAssetResolveSystem,
-  AssetResolver,
+  CommandBuffer,
+  createWorld,
+  Hierarchy,
+  type EcsWorld,
+} from "@fnayr/ecs";
+import { editorRegistry, editorResources } from "./editorRegistry";
+import {
+  createBackgroundSyncSystem,
+  createCameraSyncSystem,
+  createLightSyncSystem,
   createMaterialAssetDependencySystem,
-  createModelMaterialOverrideDependencySystem,
   createMaterialHandler,
   createModelHandler,
+  createModelMaterialOverrideDependencySystem,
   createModelMaterialOverrideHandler,
   createModelMaterialOverrideTextureHandler,
-  createTextureHandler,
-} from "../engine/rendering/systems";
-import type { SlotEntry } from "../engine/rendering/systems";
-import { createLightSyncSystem, createBackgroundSyncSystem } from "../engine/rendering/lights";
-import { createCameraSyncSystem } from "../engine/rendering/cameras";
-import {
   createRenderSurface,
+  createRenderSyncSystem,
+  createTransformSyncSystem,
+  createTextureHandler,
+  GltfAssetLoader,
+  isMaterialAsset,
+  MaterialAssetLoader,
   normalizeRendererSettings,
+  RenderRuntime as ThreeBinding,
+  TextureAssetLoader,
+  type MaterialResolver,
   type RenderSurface,
   type RenderSurfaceRenderer,
-} from "../engine/rendering/render-surface";
-import {
-  GltfAssetLoader,
-  MaterialAssetLoader,
-  TextureAssetLoader,
-} from "../engine/rendering/loaders";
-import { AssetManager } from "@fnayr/assets";
-import {
-  isMaterialAsset,
-  type MaterialResolver,
   type TextureResolver,
 } from "@fnayr/three-engine";
-import { EDITOR_LAYER } from "../engine/rendering/constants";
+import {
+  AssetResolver,
+  createAssetResolveSystem,
+  createEditorAssetRequestSystem,
+  type SlotEntry,
+} from "./editorAssetSystems";
+import { AssetManager } from "@fnayr/assets";
+import { EDITOR_LAYER } from "./editorConstants";
 import { EditorStore } from "./EditorStore";
 import { GizmoManager } from "./GizmoManager";
 import { SelectionBounds } from "./SelectionBounds";
@@ -56,7 +56,7 @@ import {
   getEditorMaterialGraphs,
 } from "./editorMaterialAssets";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 function createEditorViewportCamera(): THREE.PerspectiveCamera {
   const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 100);
@@ -105,7 +105,7 @@ export type EditorSession = {
 };
 
 export async function createEditorSession(canvas: HTMLCanvasElement): Promise<EditorSession> {
-  const world = createWorld(renderingRegistry, { resources: renderingResources });
+  const world = createWorld(editorRegistry, { resources: editorResources });
   const binding = new ThreeBinding(world);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
@@ -280,7 +280,11 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   controls.attach();
 
   const renderSync = createRenderSyncSystem(binding);
-  const assetRequestSync = createAssetRequestSystem(assetManager, slots, renderingRegistry);
+  const assetRequestSync = createEditorAssetRequestSystem(
+    assetManager,
+    slots,
+    editorRegistry
+  );
   const assetDiagnostics = new AssetDiagnosticsStore({
     slots,
     assetManager,
@@ -307,8 +311,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   assetResolver.register(createMaterialHandler() as any);
   assetResolver.register(createTextureHandler() as any);
   const assetResolveSync = createAssetResolveSystem(assetManager, binding as any, slots, assetResolver as any);
-  const lightSync = createLightSyncSystem(binding.scene, binding);
-  const backgroundSync = createBackgroundSyncSystem(binding.scene);
+  const lightSync = createLightSyncSystem(binding.scene, binding, {
+    helperLayer: EDITOR_LAYER,
+  });
+  const backgroundSync = createBackgroundSyncSystem<Registry>(binding.scene);
   const transformSync = createTransformSyncSystem(binding, {
     shouldSkipTransform: (entity) =>
       gizmo.dragging && entity === gizmo.attachedEntity,

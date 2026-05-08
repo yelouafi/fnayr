@@ -1,10 +1,10 @@
-import type { ComponentData, ComponentType } from "../engine/ecs/types";
-import type { EcsWorld } from "../engine/ecs/world";
-import type { Hierarchy } from "../engine/ecs/hierarchy";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { ComponentData, ComponentType } from "@fnayr/ecs";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { Hierarchy } from "@fnayr/ecs";
+import type { editorRegistry } from "./editorRegistry";
 import type { EditorStore } from "./EditorStore";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 type ComponentKey = ComponentType<Registry>;
 
 export type EditorCommand = {

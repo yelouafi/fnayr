@@ -1,4 +1,4 @@
-import type { NumberSchema } from "../../engine/schema";
+import type { NumberSchema } from "@fnayr/ecs";
 import { DraggableNumber } from "./DraggableNumber";
 
 type Quat = [number, number, number, number];

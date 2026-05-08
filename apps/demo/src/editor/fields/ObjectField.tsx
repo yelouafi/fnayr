@@ -1,4 +1,4 @@
-import type { ObjectSchema, SchemaLike } from "../../engine/schema";
+import type { ObjectSchema, SchemaLike } from "@fnayr/ecs";
 import { SchemaField } from "./SchemaField";
 
 type Props = {

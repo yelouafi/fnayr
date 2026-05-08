@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import type { ComponentRegistry } from "../engine/ecs/types";
-import type { ThreeBinding } from "../engine/rendering/binding";
-import { EDITOR_LAYER } from "../engine/rendering/constants";
+import type { ComponentRegistry } from "@fnayr/ecs";
+import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import { EDITOR_LAYER } from "./editorConstants";
 import type { EditorStore } from "./EditorStore";
 
 const tempBox = new THREE.Box3();

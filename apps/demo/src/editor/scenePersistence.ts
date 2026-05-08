@@ -1,13 +1,13 @@
-import type { EcsWorld } from "../engine/ecs/world";
-import type { Hierarchy } from "../engine/ecs/hierarchy";
-import type { ComponentData, ComponentType } from "../engine/ecs/types";
-import { worldToJson } from "../engine/ecs/bridge";
-import { parseWorld, type WorldJson } from "../engine/world";
-import type { ValidationIssue } from "../engine/validate";
-import { renderingRegistry } from "../engine/rendering/components";
-import { migrateLoadedComponents } from "../engine/rendering/migration";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { Hierarchy } from "@fnayr/ecs";
+import type { ComponentData, ComponentType } from "@fnayr/ecs";
+import { worldToJson } from "@fnayr/ecs";
+import { parseWorld, type WorldJson } from "@fnayr/ecs";
+import type { ValidationIssue } from "@fnayr/ecs";
+import { editorRegistry } from "./editorRegistry";
+import { migrateLoadedComponents } from "./sceneMigrations";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 export type ReplaceEditorSceneResult = {
   issues: ValidationIssue[];
@@ -29,7 +29,7 @@ export function serializeEditorScene(
   world: EcsWorld<Registry>,
   hierarchy: Hierarchy<Registry>
 ): WorldJson {
-  const { json } = worldToJson(renderingRegistry, world, { hierarchy });
+  const { json } = worldToJson(editorRegistry, world, { hierarchy });
   const { resources: _resources, ...sceneJson } = json;
   return sceneJson;
 }
@@ -47,7 +47,7 @@ export function replaceEditorScene(
     }
   }
 
-  const parsed = parseWorld(renderingRegistry, stripRuntimeResources(json), {
+  const parsed = parseWorld(editorRegistry, stripRuntimeResources(json), {
     allowUnknownComponents: true,
   });
 

@@ -3,7 +3,7 @@ import {
   type MaterialGraphData,
   type ModelRendererData,
 } from "@fnayr/three-engine";
-import type { ObjectSchema } from "../engine/schema";
+import type { ObjectSchema } from "@fnayr/ecs";
 import type { AssetDiagnostic } from "./AssetDiagnosticsStore";
 import {
   AssetStatusBadge,

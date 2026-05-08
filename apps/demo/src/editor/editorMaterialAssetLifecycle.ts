@@ -1,16 +1,16 @@
-import type { EcsWorld } from "../engine/ecs/world";
-import type { Hierarchy } from "../engine/ecs/hierarchy";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { Hierarchy } from "@fnayr/ecs";
 import type {
   AssetManifestEntry,
   AssetManifest,
-} from "../engine/assets";
-import type { renderingRegistry } from "../engine/rendering/components";
+} from "@fnayr/assets";
+import type { editorRegistry } from "./editorRegistry";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { ThumbnailCache } from "./ThumbnailCache";
 import { findAssetUsages } from "./AssetReferences";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 export type EditorGeneratedMaterialOwner =
   | "default-scene"

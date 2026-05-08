@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { createWorld } from "../engine/ecs/world";
-import { renderingRegistry } from "../engine/rendering/components";
-import { ThreeBinding } from "../engine/rendering/binding";
-import { EDITOR_LAYER } from "../engine/rendering/constants";
+import { createWorld } from "@fnayr/ecs";
+import { editorRegistry } from "./editorRegistry";
+import { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
+import { EDITOR_LAYER } from "./editorConstants";
 import { pickEntity } from "./viewportRaycast";
 
 function createCamera(): THREE.PerspectiveCamera {
@@ -35,7 +35,7 @@ function centerClick(): PointerEvent {
 }
 
 function addBox(
-  binding: ThreeBinding<typeof renderingRegistry>,
+  binding: ThreeBinding<typeof editorRegistry>,
   entity: number,
   position: [number, number, number]
 ): THREE.Mesh {
@@ -53,7 +53,7 @@ function addBox(
 
 describe("viewportRaycast", () => {
   it("picks the first rendered ECS entity under the pointer", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const binding = new ThreeBinding(world);
     const camera = createCamera();
     const entity = world.createEntity();
@@ -65,7 +65,7 @@ describe("viewportRaycast", () => {
   });
 
   it("maps GLB child mesh hits back to the owning model entity", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const binding = new ThreeBinding(world);
     const camera = createCamera();
     const entity = world.createEntity();
@@ -87,7 +87,7 @@ describe("viewportRaycast", () => {
   });
 
   it("skips editor-only hits and continues to scene objects behind them", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const binding = new ThreeBinding(world);
     const camera = createCamera();
     const selectedEntity = world.createEntity();
@@ -102,7 +102,7 @@ describe("viewportRaycast", () => {
   });
 
   it("ignores editor-layer objects and returns null for empty clicks", () => {
-    const world = createWorld(renderingRegistry);
+    const world = createWorld(editorRegistry);
     const binding = new ThreeBinding(world);
     const camera = createCamera();
     const editorEntity = world.createEntity();

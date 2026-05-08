@@ -1,6 +1,6 @@
-import type { EcsWorld } from "../engine/ecs/world";
-import type { Hierarchy } from "../engine/ecs/hierarchy";
-import type { renderingRegistry } from "../engine/rendering/components";
+import type { EcsWorld } from "@fnayr/ecs";
+import type { Hierarchy } from "@fnayr/ecs";
+import type { editorRegistry } from "./editorRegistry";
 import type { ProjectFolder } from "./ProjectFolder";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import type { EditorStore } from "./EditorStore";
@@ -11,7 +11,7 @@ import {
   type ReplaceEditorSceneResult,
 } from "./scenePersistence";
 
-type Registry = typeof renderingRegistry;
+type Registry = typeof editorRegistry;
 
 export type EditorSceneControllerPhase = "idle" | "loading" | "saving";
 

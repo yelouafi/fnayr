@@ -1,4 +1,4 @@
-import type { TupleSchema, NumberSchema } from "../../engine/schema";
+import type { TupleSchema, NumberSchema } from "@fnayr/ecs";
 
 type Props = {
   value: number[];

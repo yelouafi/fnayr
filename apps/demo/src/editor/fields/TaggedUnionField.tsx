@@ -2,8 +2,8 @@ import type {
   ObjectSchema,
   TaggedUnionSchema,
   SchemaLike,
-} from "../../engine/schema";
-import { getDefault } from "../../engine/schema";
+} from "@fnayr/ecs";
+import { getDefault } from "@fnayr/ecs";
 import { SchemaField } from "./SchemaField";
 
 type Props = {

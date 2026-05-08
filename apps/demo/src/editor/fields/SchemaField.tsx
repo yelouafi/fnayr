@@ -7,8 +7,8 @@ import type {
   TaggedUnionSchema,
   OptionalSchema,
   LiteralSchema,
-} from "../../engine/schema";
-import { getDefault } from "../../engine/schema";
+} from "@fnayr/ecs";
+import { getDefault } from "@fnayr/ecs";
 import { NumberField } from "./NumberField";
 import { StringField } from "./StringField";
 import { BooleanField } from "./BooleanField";

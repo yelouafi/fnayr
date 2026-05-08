@@ -3,7 +3,7 @@ import {
   type MaterialGraphData,
   type MeshRendererData,
 } from "@fnayr/three-engine";
-import type { SchemaLike } from "../engine/schema";
+import type { SchemaLike } from "@fnayr/ecs";
 import {
   defaultMaterialGraph,
   MaterialSlotEditor,

@@ -1,4 +1,4 @@
-import type { AssetManifestEntry } from "../engine/assets";
+import type { AssetManifestEntry } from "@fnayr/assets";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import { inferAssetType } from "./assetTypeDetection";
 import { indexGltfFile } from "./gltfManifestIndex";

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
-import { createWorld } from "../engine/ecs/world";
-import { Hierarchy } from "../engine/ecs/hierarchy";
-import { renderingRegistry } from "../engine/rendering/components";
+import { createWorld } from "@fnayr/ecs";
+import { Hierarchy } from "@fnayr/ecs";
+import { editorRegistry } from "./editorRegistry";
 import { EditorStore } from "./EditorStore";
 import {
   EditorCommandStack,
@@ -13,7 +13,7 @@ import {
 } from "./EditorCommandStack";
 
 function createHarness() {
-  const world = createWorld(renderingRegistry);
+  const world = createWorld(editorRegistry);
   const hierarchy = new Hierarchy(world);
   const store = new EditorStore(world);
   const commandStack = new EditorCommandStack(store);
