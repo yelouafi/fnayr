@@ -128,6 +128,163 @@ test("resizes the assets panel", async ({ page }) => {
     .toBeGreaterThan(200);
 });
 
+test("extracts embedded mesh materials into material assets", async ({
+  page,
+  request,
+}) => {
+  await waitForEditor(page);
+
+  await page.getByRole("button", { name: "Box", exact: true }).click();
+  await page.getByTestId("component-header-MeshRenderer").click();
+  await expect(page.getByTestId("mesh-renderer-material-summary")).toHaveText(
+    "Embedded standard"
+  );
+
+  const extractButton = page.getByTestId("mesh-renderer-material-slot-extract");
+  await expect(extractButton).toBeVisible();
+  await extractButton.click();
+
+  await expect(page.getByTestId("material-asset-editor")).toBeVisible();
+  await expect(page.getByTestId("material-asset-fields")).toBeVisible();
+
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "MeshRenderer")?.material;
+      })
+    )
+    .toMatchObject({
+      kind: "material",
+      type: "material",
+    });
+
+  const materialRef = await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    const entity = editor.store.getSelectedEntity();
+    return editor.world.getComponent(entity, "MeshRenderer")?.material;
+  });
+  expect(materialRef.uri).toMatch(/^asset:materials-/);
+
+  await expect
+    .poll(
+      async () => {
+        const res = await request.get("/api/assets/file/assets/asset-manifest.json");
+        if (!res.ok()) {
+          return null;
+        }
+        const manifest = await res.json();
+        return (
+          manifest.assets.find(
+            (entry: { id?: string }) => `asset:${entry.id}` === materialRef.uri
+          ) ?? null
+        );
+      },
+      { timeout: 5_000 }
+    )
+    .toMatchObject({
+      type: "material",
+      label: "Material",
+    });
+
+  const manifestRes = await request.get("/api/assets/file/assets/asset-manifest.json");
+  const manifest = await manifestRes.json();
+  const manifestEntry = manifest.assets.find(
+    (entry: { id?: string }) => `asset:${entry.id}` === materialRef.uri
+  );
+  expect(manifestEntry).toBeDefined();
+  const materialRes = await request.get(`/api/assets/file/${manifestEntry.uri}`);
+  expect(materialRes.ok()).toBe(true);
+  await expect(materialRes.json()).resolves.toMatchObject({
+    material: {
+      kind: "standard",
+      color: [0.9, 0.15, 0.15, 1],
+      roughness: 0.5,
+      metalness: 0,
+    },
+  });
+
+  await page.getByTitle("Close material").click();
+  await page.getByTestId("toolbar-undo").click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "MeshRenderer")?.material;
+      })
+    )
+    .toMatchObject({
+      kind: "standard",
+      color: [0.9, 0.15, 0.15, 1],
+    });
+
+  await page.getByTestId("toolbar-redo").click();
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "MeshRenderer")?.material;
+      })
+    )
+    .toMatchObject(materialRef);
+
+  const sceneName = `Extracted Material ${Date.now()}`;
+  page.once("dialog", async (dialog) => {
+    expect(dialog.type()).toBe("prompt");
+    await dialog.accept(sceneName);
+  });
+  await page.getByTitle("Save As...").click();
+  await expect(page.getByTestId("scene-label")).toHaveText(sceneName);
+
+  await page.evaluate(() => {
+    const editor = (window as any).__editor;
+    const entity = editor.store.getSelectedEntity();
+    const renderer = editor.world.getComponent(entity, "MeshRenderer");
+    editor.world.setComponent(entity, "MeshRenderer", {
+      ...renderer,
+      material: {
+        kind: "standard",
+        color: [0.1, 0.1, 0.1, 1],
+        roughness: 1,
+        metalness: 0,
+      },
+    });
+  });
+  await expect(page.getByTestId("scene-label")).toHaveText(`${sceneName} *`);
+
+  page.once("dialog", async (dialog) => {
+    const line = dialog
+      .message()
+      .split("\n")
+      .find((entry) => entry.includes(sceneName));
+    const index = line?.match(/^(\d+)\./)?.[1];
+    expect(index).toBeDefined();
+    await dialog.accept(index);
+  });
+  await page.getByTitle("Open Scene...").click();
+  await expect(page.getByTestId("scene-label")).toHaveText(sceneName);
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        let boxMaterial = null;
+        editor.world.forEachEntity((entity: number) => {
+          const meta = editor.world.getComponent(entity, "Meta");
+          if (meta?.name === "Box") {
+            boxMaterial =
+              editor.world.getComponent(entity, "MeshRenderer")?.material ??
+              null;
+          }
+        });
+        return boxMaterial;
+      })
+    )
+    .toMatchObject(materialRef);
+});
+
 test("imports assets through the editor catalog and authors stable asset refs", async ({
   page,
   request,

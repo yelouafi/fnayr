@@ -31,6 +31,7 @@ import type { ThumbnailCache } from "./ThumbnailCache";
 import type { AssetManifestStore } from "./AssetManifestStore";
 import { inferAssetType, type AssetType } from "./assetTypeDetection";
 import { upsertImportedFileAsset } from "./importedAssetCatalog";
+import { uniqueMaterialPath } from "./materialAssetFiles";
 import type { GltfSubAsset, GltfSubAssetKind } from "./gltfManifestIndex";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { findAssetUsageNames } from "./AssetReferences";
@@ -130,15 +131,6 @@ function testIdPart(value: string): string {
   return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
 }
 
-function slugifyMaterialName(value: string): string {
-  const slug = value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || "material";
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -155,17 +147,6 @@ function isAssetType(value: unknown): value is AssetType {
 
 function isGltfSubAssetKind(value: unknown): value is GltfSubAssetKind {
   return gltfSubAssetKindOrder.includes(value as GltfSubAssetKind);
-}
-
-function collectFilePaths(nodes: TreeNode[], paths = new Set<string>()): Set<string> {
-  for (const node of nodes) {
-    if (node.kind === "file") {
-      paths.add(node.path);
-    } else {
-      collectFilePaths(node.children, paths);
-    }
-  }
-  return paths;
 }
 
 function countFiles(nodes: TreeNode[]): number {
@@ -328,18 +309,6 @@ function buildFolderOptions(
 function folderPathForFile(path: string): string {
   const index = path.lastIndexOf("/");
   return index === -1 ? "" : path.slice(0, index);
-}
-
-function uniqueMaterialPath(name: string, tree: TreeNode[]): string {
-  const existing = collectFilePaths(tree);
-  const base = slugifyMaterialName(name);
-  let path = `materials/${base}.material.json`;
-  let suffix = 2;
-  while (existing.has(path)) {
-    path = `materials/${base}-${suffix}.material.json`;
-    suffix++;
-  }
-  return path;
 }
 
 function getGltfSubAssets(

@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, FilePlus2, X } from "lucide-react";
 import {
   MaterialGraph,
+  stringifyMaterialAsset,
   type MaterialGraphData,
 } from "@fnayr/three-engine";
 import { getDefault } from "../engine/schema";
@@ -12,7 +13,11 @@ import {
   isTypeCompatible,
 } from "./assetTypeDetection";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { useAssetManifestStore } from "./useEditor";
+import {
+  materialAssetFromStandardMaterial,
+  uniqueMaterialPath,
+} from "./materialAssetFiles";
+import { useAssetManifestStore, useEditor, useProjectFolder } from "./useEditor";
 
 type AssetDragPayload = {
   path?: string;
@@ -137,10 +142,14 @@ export function MaterialSlotEditor({
   removeTestId = `${testId}-remove`,
 }: MaterialSlotEditorProps) {
   const assetManifestStore = useAssetManifestStore();
+  const projectFolder = useProjectFolder();
+  const { reloadAsset } = useEditor();
   const { openMaterialAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
+  const [extracting, setExtracting] = useState(false);
   const hasValue = value !== undefined && value !== null;
+  const embeddedMaterial = value?.kind === "standard" ? value : undefined;
   const materialAssetUri =
     value?.kind === "material" && typeof value.uri === "string"
       ? value.uri
@@ -153,6 +162,10 @@ export function MaterialSlotEditor({
     : emptyLabel;
   const canClear = canDisable ? hasValue : value?.kind === "material";
   const dropLabel = hasValue ? "Replace material asset" : "Assign material asset";
+  const extractName =
+    label.trim().toLowerCase() === "material"
+      ? "Material"
+      : `${label.trim() || "Material"} Material`;
 
   function clearSlot(): void {
     onChange(undefined);
@@ -208,6 +221,48 @@ export function MaterialSlotEditor({
     await openMaterialAsset(materialAssetPath);
   }
 
+  async function extractEmbeddedMaterial(): Promise<void> {
+    if (!embeddedMaterial || extracting) {
+      return;
+    }
+    if (!projectFolder.isOpen) {
+      setTypeWarning("Open a project folder first");
+      return;
+    }
+
+    setExtracting(true);
+    try {
+      const tree = await projectFolder.listTree();
+      const path = uniqueMaterialPath(extractName, tree);
+      const asset = materialAssetFromStandardMaterial(embeddedMaterial);
+      await projectFolder.writeTextFile(
+        path,
+        stringifyMaterialAsset(asset),
+        "application/json"
+      );
+      const entry = assetManifestStore.upsertImportedAsset({
+        uri: path,
+        type: "material",
+        label: extractName,
+      });
+      await assetManifestStore.save();
+      const stableUri = assetManifestStore.stableUriForEntry(entry);
+      reloadAsset("material", [path, stableUri]);
+      setTypeWarning(null);
+      onChange({
+        kind: "material",
+        type: "material",
+        uri: stableUri,
+      });
+      await openMaterialAsset(path);
+    } catch (error) {
+      console.warn("Failed to extract material asset:", error);
+      setTypeWarning("Failed to extract material asset");
+    } finally {
+      setExtracting(false);
+    }
+  }
+
   const labelContent = (
     <span className="min-w-0 flex-1">
       <span className="block truncate text-body text-secondary">{label}</span>
@@ -250,6 +305,19 @@ export function MaterialSlotEditor({
             className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle text-muted hover:bg-surface-hover hover:text-primary"
           >
             <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        )}
+        {embeddedMaterial && (
+          <button
+            type="button"
+            data-testid={`${testId}-extract`}
+            aria-label={`Extract ${label} material asset`}
+            title="Extract material asset"
+            onClick={extractEmbeddedMaterial}
+            disabled={extracting}
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle text-muted hover:bg-surface-hover hover:text-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-muted"
+          >
+            <FilePlus2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         )}
         {canClear && (
