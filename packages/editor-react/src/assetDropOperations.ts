@@ -13,6 +13,7 @@ import {
   droppedAssetEntityName,
   editorGeneratedMaterialMeta,
   inferAssetType,
+  isTypeCompatible,
   type AssetManifestStore,
   type DraggedAssetPayload,
   type EditorGeneratedMaterialAssetSnapshot,
@@ -81,6 +82,12 @@ export type AssetDropOperation =
 
 export type AssetDropCommand = EditorCommand & {
   getEntity: () => number | null;
+};
+
+export type AssetDropPreview = {
+  kind: AssetDropOperation["kind"];
+  effect: "assign" | "create";
+  label: string;
 };
 
 export type PreparedTextureDropMaterial = {
@@ -184,6 +191,43 @@ function modelAssetRefFromInput(
     sub: input.sub ?? "",
     options: {},
   };
+}
+
+export function previewAssetDropOperation(
+  operation: Pick<CreateModelEntityDropOperation, "kind" | "parent"> |
+    AssignModelAssetDropOperation |
+    AssignMaterialDropOperation |
+    AssignTextureMaterialDropOperation
+): AssetDropPreview {
+  switch (operation.kind) {
+    case "assign-model-asset":
+      return {
+        kind: operation.kind,
+        effect: "assign",
+        label: "Assign model",
+      };
+    case "assign-material":
+      return {
+        kind: operation.kind,
+        effect: "assign",
+        label: "Assign material",
+      };
+    case "assign-texture-material":
+      return {
+        kind: operation.kind,
+        effect: "assign",
+        label: "Assign texture",
+      };
+    case "create-model-entity":
+      return {
+        kind: operation.kind,
+        effect: "create",
+        label:
+          operation.parent === undefined
+            ? "Create model"
+            : "Create child model",
+      };
+  }
 }
 
 export function createStandardMaterialForTextureDrop(
@@ -315,6 +359,60 @@ export function resolveAssetDropOperation<R extends ComponentRegistry>(
     model,
     transform: target.transform,
   };
+}
+
+export function resolveAssetDropPreview<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  payload: Pick<DraggedAssetPayload, "path" | "uri" | "type">,
+  target: AssetDropTarget
+): AssetDropPreview | null {
+  const type = draggedAssetType(payload);
+  const canBeModel = isTypeCompatible("glb", type);
+
+  if (target.kind === "entity" && world.isAlive(target.entity)) {
+    if (canBeModel && hasComponent(world, target.entity, modelRendererType)) {
+      return previewAssetDropOperation({
+        kind: "assign-model-asset",
+        entity: target.entity,
+        model: { uri: "" },
+      });
+    }
+
+    if (type === "material" && hasComponent(world, target.entity, meshRendererType)) {
+      return previewAssetDropOperation({
+        kind: "assign-material",
+        entity: target.entity,
+        material: { kind: "material", type: "material", uri: "" },
+      });
+    }
+
+    if (type === "texture" && hasComponent(world, target.entity, meshRendererType)) {
+      return previewAssetDropOperation({
+        kind: "assign-texture-material",
+        entity: target.entity,
+        texture: { kind: "asset", type: "texture", uri: "" },
+        name: "",
+      });
+    }
+
+    if (canBeModel) {
+      return previewAssetDropOperation({
+        kind: "create-model-entity",
+        parent: target.fallbackParent,
+      });
+    }
+
+    return null;
+  }
+
+  if (!canBeModel) {
+    return null;
+  }
+
+  return previewAssetDropOperation({
+    kind: "create-model-entity",
+    parent: undefined,
+  });
 }
 
 export function createAssetDropCommand<R extends ComponentRegistry>(

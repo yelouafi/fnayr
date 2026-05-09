@@ -7,6 +7,7 @@ import {
 } from "@fnayr/editor-three";
 import {
   FNAYR_ASSET_MIME,
+  assetTypeFromDragTypes,
   droppedAssetEntityName,
   inferAssetType,
   parseDraggedAssetPayload,
@@ -27,7 +28,9 @@ import {
 import {
   createAssetDropCommand,
   createTextureDropMaterialGraph,
+  resolveAssetDropPreview,
   resolveAssetDropOperation,
+  type AssetDropPreview,
   useAssetInspector,
 } from "@fnayr/editor-react";
 
@@ -35,13 +38,22 @@ type Props = {
   session: EditorSession;
 };
 
+type ViewportDropPreview =
+  | AssetDropPreview
+  | {
+      kind: "create-texture-plane" | "drop-file";
+      effect: "create";
+      label: string;
+    };
+
 export function Viewport({ session }: Props) {
   const { closeAssetInspector } = useAssetInspector();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(
     session.renderer.domElement
   );
-  const [dragOver, setDragOver] = useState(false);
+  const [dropPreview, setDropPreview] =
+    useState<ViewportDropPreview | null>(null);
 
   const resize = useCallback(() => {
     const container = containerRef.current;
@@ -153,22 +165,79 @@ export function Viewport({ session }: Props) {
     };
   }, [closeAssetInspector, session, resize]);
 
-  const handleViewportDragOver = (e: React.DragEvent) => {
-    if (
-      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
-      e.dataTransfer.types.includes("Files")
-    ) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      setDragOver(true);
+  function assetDropPayloadFromEvent(
+    e: React.DragEvent
+  ): { path?: string; uri?: string; type?: string | null } | null {
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
+    const payload = assetData ? parseDraggedAssetPayload(assetData) : null;
+    if (payload) {
+      return payload;
     }
+
+    const type = assetTypeFromDragTypes(e.dataTransfer.types);
+    return type ? { type } : null;
+  }
+
+  function getViewportDropPreview(e: React.DragEvent): ViewportDropPreview | null {
+    const payload = assetDropPayloadFromEvent(e);
+    if (!payload) {
+      return e.dataTransfer.types.includes("Files")
+        ? { kind: "drop-file", effect: "create", label: "Drop file" }
+        : null;
+    }
+
+    const pickedEntity = pickEntity(
+      { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
+      canvasRef.current,
+      session.camera,
+      session.binding
+    );
+    const operationPreview = resolveAssetDropPreview(
+      session.world,
+      payload,
+      pickedEntity !== null
+        ? { kind: "entity", entity: pickedEntity }
+        : { kind: "root" }
+    );
+    if (operationPreview) {
+      return operationPreview;
+    }
+
+    const type = payload.type ?? inferAssetType(payload.path ?? payload.uri ?? "");
+    if (type === "texture") {
+      return {
+        kind: "create-texture-plane",
+        effect: "create",
+        label: "Create texture plane",
+      };
+    }
+
+    return null;
+  }
+
+  const handleViewportDragOver = (e: React.DragEvent) => {
+    const preview = getViewportDropPreview(e);
+    if (!preview) {
+      setDropPreview(null);
+      return;
+    }
+
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDropPreview((current) =>
+      current?.kind === preview.kind &&
+      current.effect === preview.effect &&
+      current.label === preview.label
+        ? current
+        : preview
+    );
   };
 
-  const handleViewportDragLeave = () => setDragOver(false);
+  const handleViewportDragLeave = () => setDropPreview(null);
 
   const handleViewportDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    setDragOver(false);
+    setDropPreview(null);
     const dropPosition = viewportPointOnGroundPlane({
       camera: session.camera,
       bounds: canvasRef.current.getBoundingClientRect(),
@@ -413,10 +482,18 @@ export function Viewport({ session }: Props) {
       onDragLeave={handleViewportDragLeave}
       onDrop={handleViewportDrop}
     >
-      {dragOver && (
-        <div className="absolute inset-2 border-2 border-accent/50 border-dashed rounded-lg pointer-events-none z-10 flex items-center justify-center">
+      {dropPreview && (
+        <div
+          className={`absolute inset-2 border-2 border-dashed rounded-lg pointer-events-none z-10 flex items-center justify-center ${
+            dropPreview.effect === "assign"
+              ? "border-accent/70 bg-accent/5"
+              : "border-accent/45"
+          }`}
+        >
           <div className="bg-panel/90 backdrop-blur-sm px-4 py-2 rounded-md border border-accent/30">
-            <span className="text-accent text-xs font-medium">Drop asset here</span>
+            <span className="text-accent text-xs font-medium">
+              {dropPreview.label}
+            </span>
           </div>
         </div>
       )}

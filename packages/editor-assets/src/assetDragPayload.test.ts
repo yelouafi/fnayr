@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  assetTypeDragMime,
+  assetTypeFromDragTypes,
   droppedAssetEntityName,
   parseDraggedAssetPayload,
 } from "./assetDragPayload";
@@ -54,5 +56,32 @@ describe("droppedAssetEntityName", () => {
 
   it("uses the fallback for empty payloads", () => {
     expect(droppedAssetEntityName({})).toBe("Imported Asset");
+  });
+});
+
+describe("asset type drag MIME helpers", () => {
+  it("encodes known asset types for dragover-safe inspection", () => {
+    expect(assetTypeDragMime("glb")).toBe(
+      "application/x-fnayr-asset-type-glb"
+    );
+    expect(assetTypeDragMime("videoClip")).toBe(
+      "application/x-fnayr-asset-type-videoclip"
+    );
+    expect(assetTypeDragMime("unknown")).toBeNull();
+  });
+
+  it("decodes asset type MIME entries from drag types", () => {
+    expect(
+      assetTypeFromDragTypes([
+        "text/plain",
+        "application/x-fnayr-asset-type-material",
+      ])
+    ).toBe("material");
+    expect(
+      assetTypeFromDragTypes([
+        "application/x-fnayr-asset-type-videoclip",
+      ])
+    ).toBe("videoClip");
+    expect(assetTypeFromDragTypes(["text/plain"])).toBeNull();
   });
 });

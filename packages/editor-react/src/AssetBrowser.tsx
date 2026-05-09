@@ -32,7 +32,7 @@ import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
-import { FNAYR_ASSET_MIME } from "@fnayr/editor-assets";
+import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
 import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
@@ -371,15 +371,20 @@ function FileEntry({
 
   const setFileDragPayload = (e: React.DragEvent, subAsset?: GltfSubAsset) => {
     const inferredType = inferAssetType(node.name);
+    const type = catalogEntry?.type ?? inferredType;
     const data = JSON.stringify({
       id: catalogEntry?.id,
       path: node.path,
       uri: stableUri,
-      type: catalogEntry?.type ?? inferredType,
+      type,
       sub: subAsset?.id,
       label: subAsset?.label,
     });
     e.dataTransfer.setData(FNAYR_ASSET_MIME, data);
+    const typeMime = assetTypeDragMime(type);
+    if (typeMime) {
+      e.dataTransfer.setData(typeMime, "1");
+    }
     e.dataTransfer.effectAllowed = "copy";
   };
 
@@ -483,6 +488,10 @@ function GltfSubAssetEntry({
       label: item.subAsset.label,
     });
     e.dataTransfer.setData(FNAYR_ASSET_MIME, data);
+    const typeMime = assetTypeDragMime("glb");
+    if (typeMime) {
+      e.dataTransfer.setData(typeMime, "1");
+    }
     e.dataTransfer.effectAllowed = "copy";
   };
 

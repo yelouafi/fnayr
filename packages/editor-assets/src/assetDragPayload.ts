@@ -1,4 +1,49 @@
+import type { AssetType } from "./assetTypeDetection";
+
 export const FNAYR_ASSET_MIME = "application/x-fnayr-asset";
+export const FNAYR_ASSET_TYPE_MIME_PREFIX =
+  "application/x-fnayr-asset-type-";
+
+const assetTypeValues = [
+  "texture",
+  "glb",
+  "material",
+  "videoClip",
+  "audioClip",
+] as const satisfies readonly AssetType[];
+
+function normalizeAssetType(value: string | null | undefined): AssetType | null {
+  if (!value) {
+    return null;
+  }
+  const normalized = value.toLowerCase();
+  return (
+    assetTypeValues.find((assetType) => assetType.toLowerCase() === normalized) ??
+    null
+  );
+}
+
+export function assetTypeDragMime(
+  type: AssetType | string | null | undefined
+): string | null {
+  const assetType = normalizeAssetType(type);
+  return assetType ? `${FNAYR_ASSET_TYPE_MIME_PREFIX}${assetType.toLowerCase()}` : null;
+}
+
+export function assetTypeFromDragTypes(types: Iterable<string>): AssetType | null {
+  for (const type of types) {
+    if (!type.startsWith(FNAYR_ASSET_TYPE_MIME_PREFIX)) {
+      continue;
+    }
+    const assetType = normalizeAssetType(
+      type.slice(FNAYR_ASSET_TYPE_MIME_PREFIX.length)
+    );
+    if (assetType) {
+      return assetType;
+    }
+  }
+  return null;
+}
 
 export type DraggedAssetPayload = {
   path?: string;

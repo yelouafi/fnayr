@@ -48,6 +48,7 @@ import {
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
+  assetTypeFromDragTypes,
   cleanupEditorGeneratedMaterialAsset,
   captureEntityEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAsset,
@@ -69,9 +70,11 @@ import {
 import {
   createAssetDropCommand,
   createTextureDropMaterialGraph,
+  resolveAssetDropPreview,
   resolveAssetDropOperation,
   type AssetDropCommand,
   type AssetDropOperation,
+  type AssetDropPreview,
   type AssetDropTarget,
 } from "./assetDropOperations";
 
@@ -81,6 +84,7 @@ type EntityDropPosition = EntityReorderPlacement | "inside";
 type EntityDropTarget = {
   entity: number;
   position: EntityDropPosition;
+  assetPreview?: AssetDropPreview;
 };
 type AddMenuTarget =
   | { kind: "root" }
@@ -290,6 +294,8 @@ export function SceneHierarchy() {
   const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
   const [dropTarget, setDropTarget] = useState<EntityDropTarget | null>(null);
   const [rootDropActive, setRootDropActive] = useState(false);
+  const [rootAssetDropPreview, setRootAssetDropPreview] =
+    useState<AssetDropPreview | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   useEntities();
 
@@ -561,6 +567,27 @@ export function SceneHierarchy() {
     return e.dataTransfer.types.includes(FNAYR_ASSET_MIME);
   }
 
+  function assetDropPayloadFromEvent(
+    e: React.DragEvent
+  ): { path?: string; uri?: string; type?: string | null } | null {
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
+    const payload = assetData ? parseDraggedAssetPayload(assetData) : null;
+    if (payload) {
+      return payload;
+    }
+
+    const type = assetTypeFromDragTypes(e.dataTransfer.types);
+    return type ? { type } : null;
+  }
+
+  function assetDropPreviewFromEvent(
+    e: React.DragEvent,
+    target: AssetDropTarget
+  ): AssetDropPreview | null {
+    const payload = assetDropPayloadFromEvent(e);
+    return payload ? resolveAssetDropPreview(world, payload, target) : null;
+  }
+
   async function prepareAssetDropMaterial(
     operation: AssetDropOperation
   ): Promise<{
@@ -693,6 +720,7 @@ export function SceneHierarchy() {
     setDraggedEntity(null);
     setDropTarget(null);
     setRootDropActive(false);
+    setRootAssetDropPreview(null);
   }
 
   function getEntityDropPosition(e: React.DragEvent): EntityDropPosition {
@@ -709,10 +737,18 @@ export function SceneHierarchy() {
 
   function handleRootDragOver(e: React.DragEvent) {
     if (hasAssetDrag(e)) {
+      const preview = assetDropPreviewFromEvent(e, { kind: "root" });
+      if (!preview) {
+        setDropTarget(null);
+        setRootDropActive(false);
+        setRootAssetDropPreview(null);
+        return;
+      }
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
       setDropTarget(null);
       setRootDropActive(true);
+      setRootAssetDropPreview(preview);
       return;
     }
 
@@ -729,6 +765,7 @@ export function SceneHierarchy() {
     e.dataTransfer.dropEffect = "move";
     setDropTarget(null);
     setRootDropActive(true);
+    setRootAssetDropPreview(null);
   }
 
   function handleRootDrop(e: React.DragEvent) {
@@ -761,6 +798,7 @@ export function SceneHierarchy() {
       return;
     }
     setRootDropActive(false);
+    setRootAssetDropPreview(null);
   }
 
   function startRename(entity: number, currentName: string) {
@@ -818,6 +856,8 @@ export function SceneHierarchy() {
     const isRenaming = renamingEntity === entity;
     const activeDropPosition =
       dropTarget?.entity === entity ? dropTarget.position : null;
+    const activeAssetDropPreview =
+      dropTarget?.entity === entity ? dropTarget.assetPreview : undefined;
     const isInsideDropTarget = activeDropPosition === "inside";
     const isLineDropTarget =
       activeDropPosition === "before" || activeDropPosition === "after";
@@ -830,7 +870,9 @@ export function SceneHierarchy() {
             group relative w-full text-left flex items-center gap-1.5 hover:bg-surface/60
             ${
               isInsideDropTarget
-                ? "bg-accent/10 text-primary ring-1 ring-inset ring-accent/50"
+                ? activeAssetDropPreview?.effect === "assign"
+                  ? "bg-accent/15 text-primary ring-1 ring-inset ring-accent/70"
+                  : "bg-accent/10 text-primary ring-1 ring-inset ring-accent/50"
                 : isLineDropTarget
                   ? "text-primary"
                 : isSelected
@@ -849,11 +891,21 @@ export function SceneHierarchy() {
           onDragEnd={clearDragState}
           onDragOver={(e) => {
             if (hasAssetDrag(e)) {
+              const preview = assetDropPreviewFromEvent(e, {
+                kind: "entity",
+                entity,
+                fallbackParent: entity,
+              });
+              if (!preview) {
+                setDropTarget(null);
+                return;
+              }
               e.stopPropagation();
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
-              setDropTarget({ entity, position: "inside" });
+              setDropTarget({ entity, position: "inside", assetPreview: preview });
               setRootDropActive(false);
+              setRootAssetDropPreview(null);
               return;
             }
 
@@ -882,6 +934,7 @@ export function SceneHierarchy() {
             e.dataTransfer.dropEffect = "move";
             setDropTarget({ entity, position });
             setRootDropActive(false);
+            setRootAssetDropPreview(null);
           }}
           onDragLeave={(e) => {
             const related = e.relatedTarget as Node | null;
@@ -979,12 +1032,25 @@ export function SceneHierarchy() {
               </span>
             </button>
           )}
+          {activeAssetDropPreview && (
+            <span
+              className={`pointer-events-none shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-3 ${
+                activeAssetDropPreview.effect === "assign"
+                  ? "border-accent/50 bg-accent/15 text-accent"
+                  : "border-subtle bg-surface text-muted"
+              }`}
+            >
+              {activeAssetDropPreview.label}
+            </span>
+          )}
           <div
             ref={isChildAddMenuOpen(entity) ? addMenuRef : undefined}
             className={`relative shrink-0 ${
               isChildAddMenuOpen(entity)
                 ? "opacity-100"
-                : "opacity-0 group-hover:opacity-100"
+                : activeAssetDropPreview
+                  ? "hidden"
+                  : "opacity-0 group-hover:opacity-100"
             }`}
           >
             <button
@@ -1012,7 +1078,9 @@ export function SceneHierarchy() {
               e.stopPropagation();
               handleDuplicateEntities(actionEntities(entity));
             }}
-            className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+            className={`text-muted hover:text-primary cursor-pointer shrink-0 ${
+              activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+            }`}
             title={
               selectedEntitySet.has(entity) && selectedEntities.length > 1
                 ? "Duplicate selected entity trees"
@@ -1027,7 +1095,9 @@ export function SceneHierarchy() {
                 e.stopPropagation();
                 handleReparentEntities(actionEntities(entity), undefined);
               }}
-              className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+              className={`text-muted hover:text-primary cursor-pointer shrink-0 ${
+                activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+              }`}
               title={
                 selectedEntitySet.has(entity) && selectedEntities.length > 1
                   ? "Move selected entities to root"
@@ -1042,7 +1112,9 @@ export function SceneHierarchy() {
               e.stopPropagation();
               void handleDeleteEntities(actionEntities(entity));
             }}
-            className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+            className={`text-muted hover:text-danger cursor-pointer shrink-0 ${
+              activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+            }`}
             title={
               selectedEntitySet.has(entity) && selectedEntities.length > 1
                 ? "Delete selected entities"
@@ -1082,7 +1154,7 @@ export function SceneHierarchy() {
       </div>
       {roots.length === 0 ? (
         <div
-          className={`px-3 py-4 text-muted text-label text-center ${
+          className={`relative px-3 py-4 text-muted text-label text-center ${
             rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
           }`}
           onDragOver={handleRootDragOver}
@@ -1090,16 +1162,26 @@ export function SceneHierarchy() {
           onDrop={handleRootDrop}
         >
           No entities in scene
+          {rootAssetDropPreview && (
+            <span className="mt-2 block text-accent">
+              {rootAssetDropPreview.label}
+            </span>
+          )}
         </div>
       ) : (
         <div
-          className={`py-0.5 min-h-4 ${
+          className={`relative py-0.5 min-h-4 ${
             rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
           }`}
           onDragOver={handleRootDragOver}
           onDragLeave={handleDragLeaveRoot}
           onDrop={handleRootDrop}
         >
+          {rootAssetDropPreview && (
+            <div className="pointer-events-none absolute right-2 top-1 z-10 rounded border border-accent/40 bg-panel/95 px-1.5 py-0.5 text-[10px] leading-3 text-accent shadow-sm">
+              {rootAssetDropPreview.label}
+            </div>
+          )}
           {roots.map((entity) => renderEntity(entity, 0))}
         </div>
       )}

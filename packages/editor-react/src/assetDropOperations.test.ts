@@ -11,6 +11,7 @@ import {
 import {
   createAssetDropCommand,
   createStandardMaterialForTextureDrop,
+  resolveAssetDropPreview,
   resolveAssetDropOperation,
 } from "./assetDropOperations";
 
@@ -62,6 +63,56 @@ function modelRenderer(uri: string): ModelRendererData {
 }
 
 describe("asset drop operations", () => {
+  it("previews drop intent from asset type alone", () => {
+    const { world } = createHarness();
+    const modelEntity = world.createEntity();
+    const meshEntity = world.createEntity();
+    const plainEntity = world.createEntity();
+    world.setComponent(modelEntity, "ModelRenderer", modelRenderer("asset:old"));
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+
+    expect(
+      resolveAssetDropPreview(world, { type: "glb" }, {
+        kind: "entity",
+        entity: modelEntity,
+      })
+    ).toEqual({
+      kind: "assign-model-asset",
+      effect: "assign",
+      label: "Assign model",
+    });
+    expect(
+      resolveAssetDropPreview(world, { type: "glb" }, {
+        kind: "entity",
+        entity: plainEntity,
+        fallbackParent: plainEntity,
+      })
+    ).toEqual({
+      kind: "create-model-entity",
+      effect: "create",
+      label: "Create child model",
+    });
+    expect(
+      resolveAssetDropPreview(world, { type: "texture" }, {
+        kind: "entity",
+        entity: meshEntity,
+      })
+    ).toEqual({
+      kind: "assign-texture-material",
+      effect: "assign",
+      label: "Assign texture",
+    });
+    expect(
+      resolveAssetDropPreview(world, { type: "material" }, {
+        kind: "entity",
+        entity: plainEntity,
+      })
+    ).toBeNull();
+    expect(
+      resolveAssetDropPreview(world, { type: "material" }, { kind: "root" })
+    ).toBeNull();
+  });
+
   it("resolves compatible entity drops as assignments", () => {
     const { world } = createHarness();
     const modelEntity = world.createEntity();
