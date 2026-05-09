@@ -49,15 +49,15 @@ describe("SceneHierarchy helpers", () => {
       type: "material",
       uri: "asset:materials-default",
     };
-    const cube = SCENE_ENTITY_PRESETS.find((preset) => preset.label === "Cube");
+    const mesh = SCENE_ENTITY_PRESETS.find((preset) => preset.label === "Mesh");
     const model = SCENE_ENTITY_PRESETS.find(
       (preset) => preset.label === "Model"
     );
 
-    expect(cube).toBeDefined();
+    expect(mesh).toBeDefined();
     expect(model).toBeDefined();
-    expect(createSceneEntityComponents(cube!, material)).toMatchObject({
-      Meta: { name: "Cube" },
+    expect(createSceneEntityComponents(mesh!, material)).toMatchObject({
+      Meta: { name: "Mesh" },
       Transform3D: {
         position: [0, 0, 0],
         rotation: [0, 0, 0, 1],

@@ -6,6 +6,7 @@ export * from "./componentAuthoringPolicy";
 export * from "./EditorReactContext";
 export * from "./EditorToolbar";
 export * from "./EntityInspector";
+export * from "./entityTemplates";
 export * from "./MaterialSlotEditor";
 export * from "./MeshRendererInspector";
 export * from "./ModelRendererInspector";

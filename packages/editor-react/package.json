@@ -12,6 +12,7 @@
     "./EditorReactContext": "./src/EditorReactContext.tsx",
     "./EditorToolbar": "./src/EditorToolbar.tsx",
     "./EntityInspector": "./src/EntityInspector.tsx",
+    "./entityTemplates": "./src/entityTemplates.ts",
     "./MaterialSlotEditor": "./src/MaterialSlotEditor.tsx",
     "./MeshRendererInspector": "./src/MeshRendererInspector.tsx",
     "./ModelRendererInspector": "./src/ModelRendererInspector.tsx",

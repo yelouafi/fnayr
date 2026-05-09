@@ -10,12 +10,16 @@ import {
   Plus,
   Trash2,
   Box,
-  Circle,
-  Square,
+  Camera,
   Layers,
   Package,
   Copy,
   Unlink,
+  Sun,
+  Lightbulb,
+  Lamp,
+  Flashlight,
+  Image,
 } from "lucide-react";
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type { MaterialGraphData } from "@fnayr/three-engine";
@@ -32,11 +36,9 @@ import {
   useThumbnailCache,
 } from "./EditorReactContext";
 import {
-  createChildEntityCommand,
   createCompositeCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
-  createEntityCommand,
   createReparentEntityCommand,
   createReorderEntityCommand,
   createSetComponentCommand,
@@ -45,90 +47,73 @@ import {
 import { useAssetInspector } from "./AssetInspectorContext";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 import {
+  EMPTY_ENTITY_TEMPLATE,
+  ENTITY_TEMPLATES,
+  createEntityTemplateCommand,
+  createEntityTemplateComponents,
+  type EntityTemplateId,
+  type EntityTemplateSpec,
+} from "./entityTemplates";
+import {
   captureEntityEditorGeneratedMaterialAssets,
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
 } from "@fnayr/editor-assets";
 
-export type SceneEntityPreset = {
-  label: string;
-  name: string;
-  icon: ReactNode;
-  components: (material: MaterialGraphData) => Record<string, unknown>;
-};
+export type SceneEntityPreset = EntityTemplateSpec;
 
 type EntityDropPosition = EntityReorderPlacement | "inside";
 type EntityDropTarget = {
   entity: number;
   position: EntityDropPosition;
 };
+type AddMenuTarget =
+  | { kind: "root" }
+  | { kind: "child"; parent: number }
+  | null;
 
 const iconProps = { size: 12, strokeWidth: 2 };
 
-export const EMPTY_SCENE_ENTITY_PRESET: SceneEntityPreset = {
-  label: "Empty",
-  name: "Entity",
-  icon: <Layers {...iconProps} />,
-  components: () => ({}),
+const ENTITY_TEMPLATE_ICONS: Record<EntityTemplateId, ReactNode> = {
+  empty: <Layers {...iconProps} />,
+  mesh: <Box {...iconProps} />,
+  model: <Package {...iconProps} />,
+  camera: <Camera {...iconProps} />,
+  "directional-light": <Sun {...iconProps} />,
+  "ambient-light": <Lightbulb {...iconProps} />,
+  "point-light": <Lamp {...iconProps} />,
+  "spot-light": <Flashlight {...iconProps} />,
+  background: <Image {...iconProps} />,
 };
 
-export const SCENE_ENTITY_PRESETS: SceneEntityPreset[] = [
-  EMPTY_SCENE_ENTITY_PRESET,
-  {
-    label: "Cube",
-    name: "Cube",
-    icon: <Box {...iconProps} />,
-    components: (material) => ({
-      MeshRenderer: {
-        geometry: { kind: "box", width: 1, height: 1, depth: 1 },
-        material,
-        castShadow: false,
-        receiveShadow: false,
-      },
-    }),
-  },
-  {
-    label: "Sphere",
-    name: "Sphere",
-    icon: <Circle {...iconProps} />,
-    components: (material) => ({
-      MeshRenderer: {
-        geometry: {
-          kind: "sphere",
-          radius: 0.5,
-          widthSegments: 32,
-          heightSegments: 16,
-        },
-        material,
-        castShadow: false,
-        receiveShadow: false,
-      },
-    }),
-  },
-  {
-    label: "Plane",
-    name: "Plane",
-    icon: <Square {...iconProps} />,
-    components: (material) => ({
-      MeshRenderer: {
-        geometry: { kind: "plane", width: 1, height: 1 },
-        material,
-        castShadow: false,
-        receiveShadow: false,
-      },
-    }),
-  },
-  {
-    label: "Model",
-    name: "Model",
-    icon: <Package {...iconProps} />,
-    components: () => ({
-      ModelRenderer: {
-        asset: { kind: "asset", type: "glb", uri: "" },
-      },
-    }),
-  },
-];
+export const EMPTY_SCENE_ENTITY_PRESET: SceneEntityPreset =
+  EMPTY_ENTITY_TEMPLATE;
+export const SCENE_ENTITY_PRESETS: SceneEntityPreset[] = ENTITY_TEMPLATES;
+
+function AddEntityTemplateMenu({
+  onCreate,
+}: {
+  onCreate: (template: EntityTemplateSpec) => void;
+}) {
+  return (
+    <div className="absolute right-0 top-full mt-1.5 max-h-80 min-w-[170px] overflow-auto rounded-md border border-border bg-panel py-1 shadow-xl shadow-black/40 z-20">
+      {ENTITY_TEMPLATES.map((template) => (
+        <button
+          key={template.id}
+          data-testid={`create-entity-${template.id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onCreate(template);
+          }}
+          className="flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-left text-body text-secondary hover:bg-surface hover:text-primary"
+        >
+          <span className="text-muted">{ENTITY_TEMPLATE_ICONS[template.id]}</span>
+          {template.label}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 export function getRootEntities(
   world: EcsWorld<any>,
@@ -257,15 +242,7 @@ export function createSceneEntityComponents(
   preset: SceneEntityPreset,
   material: MaterialGraphData
 ): Record<string, unknown> {
-  return {
-    Meta: { name: preset.name },
-    Transform3D: {
-      position: [0, 0, 0],
-      rotation: [0, 0, 0, 1],
-      scale: [1, 1, 1],
-    },
-    ...preset.components(material),
-  };
+  return createEntityTemplateComponents(preset, { material });
 }
 
 export function SceneHierarchy() {
@@ -300,31 +277,36 @@ export function SceneHierarchy() {
 
   const roots = getRootEntities(world, hierarchy);
 
-  const [showAddMenu, setShowAddMenu] = useState(false);
+  const [addMenuTarget, setAddMenuTarget] = useState<AddMenuTarget>(null);
   const addMenuRef = useRef<HTMLDivElement>(null);
 
   // Close menu on outside click
   useEffect(() => {
-    if (!showAddMenu) return;
+    if (!addMenuTarget) return;
     function onPointerDown(e: PointerEvent) {
       if (addMenuRef.current && !addMenuRef.current.contains(e.target as Node)) {
-        setShowAddMenu(false);
+        setAddMenuTarget(null);
       }
     }
     document.addEventListener("pointerdown", onPointerDown, true);
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
-  }, [showAddMenu]);
+  }, [addMenuTarget]);
 
-  const handleCreateEntity = useCallback((preset: SceneEntityPreset) => {
+  const handleCreateEntity = useCallback((preset: SceneEntityPreset, parent?: number) => {
     const material = getEditorMaterialGraph(
       assetManifestStore,
       "default",
       projectFolder.isOpen
     );
-    const command = createEntityCommand(world, {
-      label: `Create ${preset.label}`,
-      components: createSceneEntityComponents(preset, material),
+    const command = createEntityTemplateCommand(world, hierarchy, preset, {
+      material,
+      registry: world.registry,
+    }, {
+      parent,
     });
+    if (!command) {
+      return;
+    }
     commandStack.execute({
       label: command.label,
       execute: () => {
@@ -337,24 +319,16 @@ export function SceneHierarchy() {
       undo: command.undo,
     });
     closeAssetInspector();
-    setShowAddMenu(false);
+    setAddMenuTarget(null);
   }, [
     assetManifestStore,
     closeAssetInspector,
     commandStack,
+    hierarchy,
     projectFolder.isOpen,
     store,
     world,
   ]);
-
-  function childEntityComponents(): Record<string, unknown> {
-    const material = getEditorMaterialGraph(
-      assetManifestStore,
-      "default",
-      projectFolder.isOpen
-    );
-    return createSceneEntityComponents(EMPTY_SCENE_ENTITY_PRESET, material);
-  }
 
   function actionEntities(entity: number): number[] {
     const entities =
@@ -485,29 +459,6 @@ export function SceneHierarchy() {
           commands[index]!.undo();
         }
       },
-    });
-    closeAssetInspector();
-  }
-
-  function handleCreateChildEntity(parent: number) {
-    const command = createChildEntityCommand(world, hierarchy, parent, {
-      label: "Create Child Entity",
-      components: childEntityComponents(),
-    });
-    if (!command) {
-      return;
-    }
-
-    commandStack.execute({
-      label: command.label,
-      execute: () => {
-        command.execute();
-        const child = command.getEntity();
-        if (child !== null) {
-          store.selectEntity(child);
-        }
-      },
-      undo: command.undo,
     });
     closeAssetInspector();
   }
@@ -686,6 +637,14 @@ export function SceneHierarchy() {
     closeAssetInspector();
   }
 
+  function isRootAddMenuOpen(): boolean {
+    return addMenuTarget?.kind === "root";
+  }
+
+  function isChildAddMenuOpen(parent: number): boolean {
+    return addMenuTarget?.kind === "child" && addMenuTarget.parent === parent;
+  }
+
   function renderEntity(entity: number, depth: number) {
     const children = hierarchy.getChildren(entity);
     const isSelected = selectedEntitySet.has(entity);
@@ -833,16 +792,34 @@ export function SceneHierarchy() {
               </span>
             </button>
           )}
-          <button
-            onClick={(e) => {
-              e.stopPropagation();
-              handleCreateChildEntity(entity);
-            }}
-            className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
-            title="Create child entity"
+          <div
+            ref={isChildAddMenuOpen(entity) ? addMenuRef : undefined}
+            className={`relative shrink-0 ${
+              isChildAddMenuOpen(entity)
+                ? "opacity-100"
+                : "opacity-0 group-hover:opacity-100"
+            }`}
           >
-            <Plus size={11} strokeWidth={1.75} />
-          </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                setAddMenuTarget((current) =>
+                  current?.kind === "child" && current.parent === entity
+                    ? null
+                    : { kind: "child", parent: entity }
+                );
+              }}
+              className="text-muted hover:text-primary cursor-pointer"
+              title="Create child entity"
+            >
+              <Plus size={11} strokeWidth={1.75} />
+            </button>
+            {isChildAddMenuOpen(entity) && (
+              <AddEntityTemplateMenu
+                onCreate={(template) => handleCreateEntity(template, entity)}
+              />
+            )}
+          </div>
           <button
             onClick={(e) => {
               e.stopPropagation();
@@ -898,29 +875,21 @@ export function SceneHierarchy() {
       {/* Panel header */}
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center justify-between">
         <span>Scene</span>
-        <div className="relative" ref={addMenuRef}>
+        <div className="relative" ref={isRootAddMenuOpen() ? addMenuRef : undefined}>
           <button
             data-testid="add-entity"
-            onClick={() => setShowAddMenu(!showAddMenu)}
+            onClick={() =>
+              setAddMenuTarget((current) =>
+                current?.kind === "root" ? null : { kind: "root" }
+              )
+            }
             className="text-muted hover:text-accent cursor-pointer p-0.5 rounded hover:bg-surface"
             title="Add entity"
           >
             <Plus size={13} strokeWidth={2} />
           </button>
-          {showAddMenu && (
-            <div className="absolute right-0 top-full mt-1.5 bg-panel border border-border rounded-md shadow-xl shadow-black/40 z-10 min-w-[130px] py-1 overflow-hidden">
-              {SCENE_ENTITY_PRESETS.map((preset) => (
-                <button
-                  key={preset.label}
-                  data-testid={`create-entity-${preset.label.toLowerCase()}`}
-                  onClick={() => handleCreateEntity(preset)}
-                  className="flex items-center gap-2 w-full text-left px-3 py-1.5 text-body text-secondary hover:text-primary hover:bg-surface cursor-pointer"
-                >
-                  <span className="text-muted">{preset.icon}</span>
-                  {preset.label}
-                </button>
-              ))}
-            </div>
+          {isRootAddMenuOpen() && (
+            <AddEntityTemplateMenu onCreate={(template) => handleCreateEntity(template)} />
           )}
         </div>
       </div>
