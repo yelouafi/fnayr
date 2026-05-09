@@ -3,7 +3,9 @@ import { createWorld, Hierarchy, s } from "@fnayr/ecs";
 import type { MaterialGraphData } from "@fnayr/three-engine";
 import {
   SCENE_ENTITY_PRESETS,
+  canReparentEntity,
   createSceneEntityComponents,
+  getDuplicateEntityName,
   getEntityDisplayName,
   getRootEntities,
 } from "./SceneHierarchy";
@@ -68,5 +70,25 @@ describe("SceneHierarchy helpers", () => {
         asset: { kind: "asset", type: "glb", uri: "" },
       },
     });
+  });
+
+  it("validates reparent targets and duplicate display names", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const grandchild = world.createEntity();
+    const other = world.createEntity();
+    hierarchy.setParent(child, parent);
+    hierarchy.setParent(grandchild, child);
+
+    expect(canReparentEntity(world, hierarchy, child, other)).toBe(true);
+    expect(canReparentEntity(world, hierarchy, child, parent)).toBe(false);
+    expect(canReparentEntity(world, hierarchy, child, child)).toBe(false);
+    expect(canReparentEntity(world, hierarchy, parent, grandchild)).toBe(false);
+    expect(canReparentEntity(world, hierarchy, child, undefined)).toBe(true);
+    expect(canReparentEntity(world, hierarchy, parent, undefined)).toBe(false);
+    expect(getDuplicateEntityName("Player")).toBe("Player Copy");
+    expect(getDuplicateEntityName("")).toBe("Entity Copy");
   });
 });

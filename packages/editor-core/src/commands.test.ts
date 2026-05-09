@@ -4,7 +4,9 @@ import { EditorStore } from "./store";
 import {
   EditorCommandStack,
   createDestroyEntityCommand,
+  createDuplicateEntityTreeCommand,
   createEntityCommand,
+  createReparentEntityCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
@@ -196,5 +198,124 @@ describe("EditorCommandStack", () => {
     expect(restoredParent).toBeDefined();
     expect(restoredChild).toBeDefined();
     expect(hierarchy.getParent(restoredChild!)).toBe(restoredParent);
+  });
+
+  it("undoes and redoes entity reparenting", () => {
+    const { world, hierarchy, store, commandStack } = createHarness();
+    const oldParent = world.createEntity();
+    const newParent = world.createEntity();
+    const child = world.createEntity();
+    hierarchy.setParent(child, oldParent);
+    commandStack.markClean();
+
+    const entityListener = vi.fn();
+    const unsubscribe = store.subscribeEntities(entityListener);
+
+    commandStack.execute(
+      createReparentEntityCommand(world, hierarchy, child, newParent)
+    );
+    expect(hierarchy.getParent(child)).toBe(newParent);
+    expect(store.isSceneDirty()).toBe(true);
+    expect(entityListener).toHaveBeenCalled();
+
+    commandStack.undo();
+    expect(hierarchy.getParent(child)).toBe(oldParent);
+    expect(store.isSceneDirty()).toBe(false);
+
+    commandStack.redo();
+    expect(hierarchy.getParent(child)).toBe(newParent);
+
+    commandStack.execute(
+      createReparentEntityCommand(
+        world,
+        hierarchy,
+        child,
+        undefined,
+        "Move Child to Root"
+      )
+    );
+    expect(hierarchy.getParent(child)).toBeUndefined();
+
+    commandStack.undo();
+    expect(hierarchy.getParent(child)).toBe(newParent);
+
+    expect(
+      createReparentEntityCommand(world, hierarchy, newParent, child)
+    ).toBeNull();
+
+    unsubscribe();
+  });
+
+  it("duplicates entity trees with cloned components and hierarchy", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const targetParent = world.createEntity();
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const grandchild = world.createEntity();
+    world.setComponent(targetParent, "Meta", { name: "Target" });
+    world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(parent, "Transform3D", {
+      position: [1, 2, 3],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(child, "Meta", { name: "Child" });
+    world.setComponent(grandchild, "Meta", { name: "Grandchild" });
+    hierarchy.setParent(child, parent);
+    hierarchy.setParent(grandchild, child);
+    commandStack.markClean();
+
+    const command = createDuplicateEntityTreeCommand(world, hierarchy, parent, {
+      parent: targetParent,
+      label: "Duplicate Parent",
+      mapComponent: ({ depth, type, data }) =>
+        depth === 0 &&
+        type === "Meta" &&
+        typeof data === "object" &&
+        data !== null
+          ? { ...(data as Record<string, unknown>), name: "Parent Copy" }
+          : data,
+    });
+    expect(command).not.toBeNull();
+
+    commandStack.execute(command);
+    const duplicateParent = command!.getRootEntity();
+    const entityMap = command!.getEntityMap();
+    const duplicateChild = entityMap.get(child);
+    const duplicateGrandchild = entityMap.get(grandchild);
+
+    expect(duplicateParent).not.toBeNull();
+    expect(duplicateParent).not.toBe(parent);
+    expect(duplicateChild).toBeDefined();
+    expect(duplicateGrandchild).toBeDefined();
+    expect(hierarchy.getParent(duplicateParent!)).toBe(targetParent);
+    expect(hierarchy.getParent(duplicateChild!)).toBe(duplicateParent);
+    expect(hierarchy.getParent(duplicateGrandchild!)).toBe(duplicateChild);
+    expect(world.getComponent(duplicateParent!, "Meta")).toEqual({
+      name: "Parent Copy",
+    });
+    expect(world.getComponent(duplicateChild!, "Meta")).toEqual({
+      name: "Child",
+    });
+    expect(world.getComponent(duplicateParent!, "Transform3D")).toEqual(
+      world.getComponent(parent, "Transform3D")
+    );
+
+    const duplicateTransform = world.getMut(duplicateParent!, "Transform3D");
+    (duplicateTransform!.position as unknown as number[])[0] = 9;
+    expect(world.getComponent(parent, "Transform3D")?.position[0]).toBe(1);
+
+    commandStack.undo();
+    expect(world.isAlive(duplicateParent!)).toBe(false);
+    expect(world.isAlive(duplicateChild!)).toBe(false);
+    expect(world.isAlive(duplicateGrandchild!)).toBe(false);
+
+    commandStack.redo();
+    const redoneParent = command!.getRootEntity();
+    expect(redoneParent).not.toBeNull();
+    expect(world.isAlive(redoneParent!)).toBe(true);
+    expect(world.getComponent(redoneParent!, "Meta")).toEqual({
+      name: "Parent Copy",
+    });
   });
 });

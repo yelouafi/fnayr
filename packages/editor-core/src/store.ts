@@ -107,6 +107,11 @@ export class EditorStore<
     };
   };
 
+  notifyEntitiesChanged(): void {
+    this.entityVersion++;
+    this.notifyEntities();
+  }
+
   getSceneId(): string | null {
     return this.sceneId;
   }

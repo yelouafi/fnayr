@@ -37,7 +37,26 @@ export type ComponentValueSnapshot<
 type EntitySnapshot<R extends ComponentRegistry> = {
   entity: number;
   parent: number | undefined;
+  depth: number;
   components: ComponentSnapshot<R>[];
+};
+
+export type DuplicateEntityTreeComponentMapperInput<
+  R extends ComponentRegistry,
+> = {
+  sourceRoot: number;
+  sourceEntity: number;
+  depth: number;
+  type: ComponentKey<R>;
+  data: unknown;
+};
+
+export type DuplicateEntityTreeCommandOptions<R extends ComponentRegistry> = {
+  label?: string;
+  parent?: number;
+  mapComponent?: (
+    input: DuplicateEntityTreeComponentMapperInput<R>
+  ) => unknown;
 };
 
 function cloneValue<T>(value: T): T {
@@ -85,16 +104,18 @@ function snapshotEntityTree<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   entity: number,
-  snapshots: EntitySnapshot<R>[] = []
+  snapshots: EntitySnapshot<R>[] = [],
+  depth = 0
 ): EntitySnapshot<R>[] {
   snapshots.push({
     entity,
     parent: hierarchy.getParent(entity),
+    depth,
     components: getEntityComponentSnapshots(world, entity),
   });
 
   for (const child of hierarchy.getChildren(entity)) {
-    snapshotEntityTree(world, hierarchy, child, snapshots);
+    snapshotEntityTree(world, hierarchy, child, snapshots, depth + 1);
   }
 
   return snapshots;
@@ -175,6 +196,7 @@ export class EditorCommandStack<R extends ComponentRegistry> {
     this.commands.push(command);
     this.index = this.commands.length;
     this.syncDirtyState();
+    this.store.notifyEntitiesChanged();
     this.notify();
     return true;
   }
@@ -196,6 +218,7 @@ export class EditorCommandStack<R extends ComponentRegistry> {
     command.undo();
     this.index--;
     this.syncDirtyState();
+    this.store.notifyEntitiesChanged();
     this.notify();
     return true;
   }
@@ -209,6 +232,7 @@ export class EditorCommandStack<R extends ComponentRegistry> {
     command.execute();
     this.index++;
     this.syncDirtyState();
+    this.store.notifyEntitiesChanged();
     this.notify();
     return true;
   }
@@ -422,6 +446,146 @@ export function createDestroyEntityCommand<R extends ComponentRegistry>(
     },
     undo: () => {
       restoreEntityTree(world, hierarchy, snapshots);
+    },
+  };
+}
+
+function canSetParent<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  child: number,
+  parent: number | undefined
+): boolean {
+  if (!world.isAlive(child)) {
+    return false;
+  }
+  if (parent === undefined) {
+    return true;
+  }
+  return (
+    world.isAlive(parent) &&
+    child !== parent &&
+    !hierarchy.isDescendantOf(parent, child)
+  );
+}
+
+function applyParent<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  child: number,
+  parent: number | undefined
+): void {
+  if (!canSetParent(world, hierarchy, child, parent)) {
+    return;
+  }
+  if (parent === undefined) {
+    hierarchy.removeParent(child);
+  } else {
+    hierarchy.setParent(child, parent);
+  }
+}
+
+export function createReparentEntityCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  parent: number | undefined,
+  label = parent === undefined ? "Move Entity to Root" : "Reparent Entity"
+): EditorCommand | null {
+  if (!canSetParent(world, hierarchy, entity, parent)) {
+    return null;
+  }
+
+  const previousParent = hierarchy.getParent(entity);
+  if (previousParent === parent) {
+    return null;
+  }
+
+  return {
+    label,
+    execute: () => applyParent(world, hierarchy, entity, parent),
+    undo: () => applyParent(world, hierarchy, entity, previousParent),
+  };
+}
+
+export function createDuplicateEntityTreeCommand<
+  R extends ComponentRegistry,
+>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  options: DuplicateEntityTreeCommandOptions<R> = {}
+): (EditorCommand & {
+  getRootEntity: () => number | null;
+  getEntityMap: () => ReadonlyMap<number, number>;
+}) | null {
+  if (!world.isAlive(entity)) {
+    return null;
+  }
+  if (options.parent !== undefined && !world.isAlive(options.parent)) {
+    return null;
+  }
+
+  const snapshots = snapshotEntityTree(world, hierarchy, entity);
+  const entityMap = new Map<number, number>();
+  let rootEntity: number | null = null;
+
+  function createDuplicateTree(): void {
+    entityMap.clear();
+    rootEntity = null;
+
+    for (const snapshot of snapshots) {
+      const duplicate = world.createEntity();
+      entityMap.set(snapshot.entity, duplicate);
+      if (snapshot.entity === entity) {
+        rootEntity = duplicate;
+      }
+
+      for (const component of snapshot.components) {
+        const data =
+          options.mapComponent?.({
+            sourceRoot: entity,
+            sourceEntity: snapshot.entity,
+            depth: snapshot.depth,
+            type: component.type,
+            data: cloneValue(component.data),
+          }) ?? component.data;
+        world.setComponent(
+          duplicate,
+          component.type,
+          cloneValue(data) as never
+        );
+      }
+    }
+
+    for (const snapshot of snapshots) {
+      const duplicate = entityMap.get(snapshot.entity);
+      if (duplicate === undefined) {
+        continue;
+      }
+      const duplicatedParent =
+        snapshot.entity === entity
+          ? options.parent
+          : snapshot.parent === undefined
+            ? undefined
+            : entityMap.get(snapshot.parent);
+      if (duplicatedParent !== undefined) {
+        applyParent(world, hierarchy, duplicate, duplicatedParent);
+      }
+    }
+  }
+
+  return {
+    label: options.label ?? "Duplicate Entity",
+    getRootEntity: () => rootEntity,
+    getEntityMap: () => new Map(entityMap),
+    execute: createDuplicateTree,
+    undo: () => {
+      if (rootEntity !== null && world.isAlive(rootEntity)) {
+        world.destroyEntity(rootEntity);
+      }
+      rootEntity = null;
+      entityMap.clear();
     },
   };
 }

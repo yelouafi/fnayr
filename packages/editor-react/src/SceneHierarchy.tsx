@@ -5,7 +5,17 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { Plus, Trash2, Box, Circle, Square, Layers, Package } from "lucide-react";
+import {
+  Plus,
+  Trash2,
+  Box,
+  Circle,
+  Square,
+  Layers,
+  Package,
+  Copy,
+  Unlink,
+} from "lucide-react";
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type { MaterialGraphData } from "@fnayr/three-engine";
 import {
@@ -21,7 +31,9 @@ import {
 } from "./EditorReactContext";
 import {
   createDestroyEntityCommand,
+  createDuplicateEntityTreeCommand,
   createEntityCommand,
+  createReparentEntityCommand,
   createSetComponentCommand,
 } from "@fnayr/editor-core";
 import { useAssetInspector } from "./AssetInspectorContext";
@@ -123,6 +135,31 @@ export function getEntityDisplayName(
   return meta?.name || "Entity";
 }
 
+export function getDuplicateEntityName(name: string): string {
+  const base = name.trim() || "Entity";
+  return `${base} Copy`;
+}
+
+export function canReparentEntity(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number,
+  parent: number | undefined
+): boolean {
+  if (!world.isAlive(entity)) {
+    return false;
+  }
+  if (parent === undefined) {
+    return hierarchy.getParent(entity) !== undefined;
+  }
+  return (
+    world.isAlive(parent) &&
+    entity !== parent &&
+    hierarchy.getParent(entity) !== parent &&
+    !hierarchy.isDescendantOf(parent, entity)
+  );
+}
+
 export function createSceneEntityComponents(
   preset: SceneEntityPreset,
   material: MaterialGraphData
@@ -150,6 +187,9 @@ export function SceneHierarchy() {
   const selectedEntity = useSelectedEntity();
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
+  const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
+  const [dropTargetEntity, setDropTargetEntity] = useState<number | null>(null);
+  const [rootDropActive, setRootDropActive] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   useEntities();
 
@@ -245,6 +285,110 @@ export function SceneHierarchy() {
     });
   }
 
+  function handleDuplicateEntity(entity: number) {
+    const label = getEntityDisplayName(world, entity);
+    const command = createDuplicateEntityTreeCommand(world, hierarchy, entity, {
+      label: `Duplicate ${label}`,
+      mapComponent: ({ depth, type, data }) => {
+        if (
+          depth === 0 &&
+          type === "Meta" &&
+          typeof data === "object" &&
+          data !== null
+        ) {
+          const meta = data as { name?: unknown };
+          return {
+            ...meta,
+            name: getDuplicateEntityName(
+              typeof meta.name === "string" ? meta.name : label
+            ),
+          };
+        }
+        return data;
+      },
+    });
+    if (!command) {
+      return;
+    }
+
+    commandStack.execute({
+      label: command.label,
+      execute: () => {
+        command.execute();
+        const duplicate = command.getRootEntity();
+        if (duplicate !== null) {
+          store.selectEntity(duplicate);
+        }
+      },
+      undo: command.undo,
+    });
+    closeAssetInspector();
+  }
+
+  function handleReparentEntity(entity: number, parent: number | undefined) {
+    const command = createReparentEntityCommand(
+      world,
+      hierarchy,
+      entity,
+      parent
+    );
+    if (!command) {
+      return;
+    }
+    if (commandStack.execute(command)) {
+      store.selectEntity(entity);
+      closeAssetInspector();
+    }
+  }
+
+  function draggedEntityFromEvent(e: React.DragEvent): number | null {
+    if (draggedEntity !== null) {
+      return draggedEntity;
+    }
+    const raw = e.dataTransfer.getData("application/x-fnayr-entity");
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) ? parsed : null;
+  }
+
+  function clearDragState() {
+    setDraggedEntity(null);
+    setDropTargetEntity(null);
+    setRootDropActive(false);
+  }
+
+  function handleRootDragOver(e: React.DragEvent) {
+    const entity = draggedEntityFromEvent(e);
+    if (
+      entity === null ||
+      !canReparentEntity(world, hierarchy, entity, undefined)
+    ) {
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    setRootDropActive(true);
+  }
+
+  function handleRootDrop(e: React.DragEvent) {
+    const entity = draggedEntityFromEvent(e);
+    if (
+      entity !== null &&
+      canReparentEntity(world, hierarchy, entity, undefined)
+    ) {
+      e.preventDefault();
+      handleReparentEntity(entity, undefined);
+    }
+    clearDragState();
+  }
+
+  function handleDragLeaveRoot(e: React.DragEvent) {
+    const related = e.relatedTarget as Node | null;
+    if (related && e.currentTarget.contains(related)) {
+      return;
+    }
+    setRootDropActive(false);
+  }
+
   function startRename(entity: number, currentName: string) {
     setRenamingEntity(entity);
     setRenameValue(currentName);
@@ -274,15 +418,64 @@ export function SceneHierarchy() {
     const isSelected = entity === selectedEntity;
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
+    const isDropTarget = dropTargetEntity === entity;
+    const hasParent = hierarchy.getParent(entity) !== undefined;
 
     return (
       <div key={entity}>
         <div
           className={`
-            group w-full text-left flex items-center gap-1.5 hover:bg-surface/60
-            ${isSelected ? "bg-selected text-primary" : "text-secondary"}
+            group relative w-full text-left flex items-center gap-1.5 hover:bg-surface/60
+            ${
+              isDropTarget
+                ? "bg-accent/10 text-primary ring-1 ring-inset ring-accent/50"
+                : isSelected
+                  ? "bg-selected text-primary"
+                  : "text-secondary"
+            }
           `}
           style={{ paddingLeft: `${8 + depth * 14}px`, paddingRight: 8, paddingTop: 3, paddingBottom: 3 }}
+          draggable={!isRenaming}
+          onDragStart={(e) => {
+            e.stopPropagation();
+            setDraggedEntity(entity);
+            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.setData("application/x-fnayr-entity", String(entity));
+          }}
+          onDragEnd={clearDragState}
+          onDragOver={(e) => {
+            const child = draggedEntityFromEvent(e);
+            if (child === null) {
+              return;
+            }
+            e.stopPropagation();
+            if (!canReparentEntity(world, hierarchy, child, entity)) {
+              setDropTargetEntity(null);
+              return;
+            }
+            e.preventDefault();
+            e.dataTransfer.dropEffect = "move";
+            setDropTargetEntity(entity);
+            setRootDropActive(false);
+          }}
+          onDragLeave={(e) => {
+            const related = e.relatedTarget as Node | null;
+            if (related && e.currentTarget.contains(related)) {
+              return;
+            }
+            if (dropTargetEntity === entity) {
+              setDropTargetEntity(null);
+            }
+          }}
+          onDrop={(e) => {
+            const child = draggedEntityFromEvent(e);
+            e.stopPropagation();
+            if (child !== null && canReparentEntity(world, hierarchy, child, entity)) {
+              e.preventDefault();
+              handleReparentEntity(child, entity);
+            }
+            clearDragState();
+          }}
         >
           {/* Depth guide line */}
           {depth > 0 && (
@@ -315,6 +508,28 @@ export function SceneHierarchy() {
               <span className={`truncate text-body ${isSelected ? "font-medium" : ""}`}>
                 {label}
               </span>
+            </button>
+          )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleDuplicateEntity(entity);
+            }}
+            className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+            title="Duplicate entity tree"
+          >
+            <Copy size={11} strokeWidth={1.75} />
+          </button>
+          {hasParent && (
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleReparentEntity(entity, undefined);
+              }}
+              className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+              title="Move to root"
+            >
+              <Unlink size={11} strokeWidth={1.75} />
             </button>
           )}
           <button
@@ -369,7 +584,14 @@ export function SceneHierarchy() {
           No entities in scene
         </div>
       ) : (
-        <div className="py-0.5">
+        <div
+          className={`py-0.5 min-h-4 ${
+            rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
+          }`}
+          onDragOver={handleRootDragOver}
+          onDragLeave={handleDragLeaveRoot}
+          onDrop={handleRootDrop}
+        >
           {roots.map((entity) => renderEntity(entity, 0))}
         </div>
       )}
