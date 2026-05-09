@@ -4,11 +4,17 @@ import { MeshRenderer } from "@fnayr/three-engine";
 import type { MeshRendererData } from "@fnayr/three-engine";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
+  applyMixedInspectorValue,
   getComponentDefaultValue,
+  getAddableComponentTypes,
   getInitialCollapsedComponents,
+  getInspectorSelectionEntities,
   getLocalTransformFromInspectorValue,
+  getMixedInspectorValue,
+  getSharedComponentTypes,
   getTransformInspectorValue,
 } from "./EntityInspector";
+import { isMixedValue } from "./fields/mixedValue";
 
 function makeAssetManifestStore(): AssetManifestStore {
   return {
@@ -23,10 +29,16 @@ function makeAssetManifestStore(): AssetManifestStore {
 
 describe("EntityInspector helpers", () => {
   const registry = {
+    Meta: s.object({
+      name: s.string({ default: "" }),
+    }),
     Transform3D: s.object({
       position: s.tuple([s.number(), s.number(), s.number()]),
       rotation: s.tuple([s.number(), s.number(), s.number(), s.number()]),
       scale: s.tuple([s.number(), s.number(), s.number()]),
+    }),
+    Spin: s.object({
+      speed: s.number({ default: 1 }),
     }),
   } as const;
 
@@ -146,6 +158,73 @@ describe("EntityInspector helpers", () => {
       position: [5, 4, 5],
       rotation: [0, 0, 0, 1],
       scale: [0.5, 2, 3],
+    });
+  });
+
+  it("derives shared and addable component types for multi-selection", () => {
+    const world = createWorld(registry);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const stale = world.createEntity();
+    world.setComponent(first, "Meta", { name: "First" });
+    world.setComponent(first, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(second, "Transform3D", {
+      position: [1, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.destroyEntity(stale);
+
+    const entities = getInspectorSelectionEntities({
+      world,
+      selectedEntity: first,
+      selectedEntities: [first, second, stale],
+    });
+
+    expect(entities).toEqual([first, second]);
+    expect(getSharedComponentTypes(world, entities)).toEqual(["Transform3D"]);
+    expect(getAddableComponentTypes(world, entities)).toEqual(["Meta", "Spin"]);
+  });
+
+  it("computes mixed schema values and applies only edited leaves", () => {
+    const schema = registry.Transform3D;
+    const first = {
+      position: [0, 1, 2],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    };
+    const second = {
+      position: [5, 1, 2],
+      rotation: [0, 0, 0, 1],
+      scale: [2, 1, 1],
+    };
+
+    const mixed = getMixedInspectorValue(schema, [first, second]) as {
+      position: unknown[];
+      scale: unknown[];
+    };
+
+    expect(isMixedValue(mixed.position[0])).toBe(true);
+    expect(mixed.position[1]).toBe(1);
+    expect(isMixedValue(mixed.scale[0])).toBe(true);
+
+    const patched = applyMixedInspectorValue({
+      schema,
+      base: second,
+      value: {
+        ...mixed,
+        position: [9, mixed.position[1], mixed.position[2]],
+      },
+    });
+
+    expect(patched).toEqual({
+      position: [9, 1, 2],
+      rotation: [0, 0, 0, 1],
+      scale: [2, 1, 1],
     });
   });
 });

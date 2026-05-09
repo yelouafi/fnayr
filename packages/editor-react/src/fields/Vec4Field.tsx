@@ -1,10 +1,23 @@
 import type { TupleSchema, NumberSchema } from "@fnayr/ecs";
 import { DraggableNumber } from "./DraggableNumber";
+import type { MixedValue } from "./mixedValue";
 
 type Props = {
-  value: [number, number, number, number];
+  value: [
+    number | MixedValue,
+    number | MixedValue,
+    number | MixedValue,
+    number | MixedValue,
+  ];
   schema: TupleSchema;
-  onChange: (value: [number, number, number, number]) => void;
+  onChange: (
+    value: [
+      number | MixedValue,
+      number | MixedValue,
+      number | MixedValue,
+      number | MixedValue,
+    ]
+  ) => void;
   onDragStart?: () => void;
   onDragEnd?: () => void;
 };
@@ -31,7 +44,12 @@ export function Vec4Field({
             onDragStart={onDragStart}
             onDragEnd={onDragEnd}
             onChange={(v) => {
-              const next = [...value] as [number, number, number, number];
+              const next = [...value] as [
+                number | MixedValue,
+                number | MixedValue,
+                number | MixedValue,
+                number | MixedValue,
+              ];
               next[i] = v;
               onChange(next);
             }}
