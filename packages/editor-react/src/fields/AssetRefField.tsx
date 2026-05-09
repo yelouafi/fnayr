@@ -9,8 +9,12 @@ import {
 import {
   FNAYR_ASSET_MIME,
   type AssetType,
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
+  draggedAssetPayloadUri,
   inferAssetType,
   isTypeCompatible,
+  isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 
@@ -26,15 +30,6 @@ const acceptByType: Record<string, string> = {
   material: ".json",
   videoClip: "video/*",
   audioClip: "audio/*",
-};
-
-type AssetDragPayload = {
-  id?: string;
-  path?: string;
-  uri?: string;
-  sub?: string;
-  label?: string;
-  type?: AssetType | string | null;
 };
 
 export function AssetRefField({ value, schema, onChange }: Props) {
@@ -56,6 +51,26 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       return true;
     }
     setTypeWarning(null);
+    return false;
+  }
+
+  function isFileDropCompatible(file: File | undefined): boolean {
+    if (!assetType) {
+      return true;
+    }
+    return file ? isTypeCompatible(assetType, inferAssetType(file.name)) : true;
+  }
+
+  function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
+    const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
+    if (payload) {
+      return assetType
+        ? isDraggedAssetPayloadCompatible(assetType, payload)
+        : true;
+    }
+    if (dataTransfer.types.includes("Files")) {
+      return isFileDropCompatible(dataTransfer.files?.[0]);
+    }
     return false;
   }
 
@@ -83,7 +98,9 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    checkTypeWarning(file.name);
+    if (checkTypeWarning(file.name)) {
+      return;
+    }
 
     try {
       const uri = await importFileToCatalog(file);
@@ -94,14 +111,13 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (
-      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
-      e.dataTransfer.types.includes("Files")
-    ) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      setDragOver(true);
+    if (!isDataTransferCompatible(e.dataTransfer)) {
+      setDragOver(false);
+      return;
     }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
   };
 
   const handleDragLeave = () => setDragOver(false);
@@ -111,26 +127,34 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     setDragOver(false);
 
     // Internal asset browser drop
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    if (assetData) {
-      try {
-        const payload = JSON.parse(assetData) as AssetDragPayload;
-        checkTypeWarningForType(
-          payload.type ?? (payload.path ? inferAssetType(payload.path) : null)
-        );
+    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
+      const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
+      if (payload) {
+        if (checkTypeWarningForType(draggedAssetPayloadType(payload))) {
+          return;
+        }
+        const uri = draggedAssetPayloadUri(payload);
+        if (!uri) {
+          setTypeWarning("Missing asset URI");
+          return;
+        }
         onChange({
           ...value,
-          uri: payload.uri ?? payload.path ?? "",
+          uri,
           sub: payload.sub ?? "",
         });
         return;
-      } catch {}
+      }
+      setTypeWarning("Could not read asset");
+      return;
     }
 
     // External file drop from OS
     const file = e.dataTransfer.files?.[0];
     if (file) {
-      checkTypeWarning(file.name);
+      if (checkTypeWarning(file.name)) {
+        return;
+      }
 
       try {
         const uri = await importFileToCatalog(file);
@@ -154,7 +178,9 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       const blob = await res.blob();
       const filename = url.split("/").pop()?.split("?")[0] || "asset";
       const file = new File([blob], filename, { type: blob.type });
-      checkTypeWarning(filename);
+      if (checkTypeWarning(filename)) {
+        return;
+      }
       const uri = await importFileToCatalog(file);
       onChange({ ...value, uri });
     } catch (err) {

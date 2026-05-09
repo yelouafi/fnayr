@@ -2,9 +2,27 @@ import { describe, expect, it } from "vitest";
 import {
   assetTypeDragMime,
   assetTypeFromDragTypes,
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
+  draggedAssetPayloadUri,
   droppedAssetEntityName,
+  isDraggedAssetPayloadCompatible,
   parseDraggedAssetPayload,
 } from "./assetDragPayload";
+
+function dataTransfer({
+  data = "",
+  types = [],
+}: {
+  data?: string;
+  types?: string[];
+}): Pick<DataTransfer, "getData" | "types"> {
+  return {
+    getData: (type: string) =>
+      type === "application/x-fnayr-asset" ? data : "",
+    types,
+  } as Pick<DataTransfer, "getData" | "types">;
+}
 
 describe("parseDraggedAssetPayload", () => {
   it("returns null for invalid drag payloads", () => {
@@ -83,5 +101,55 @@ describe("asset type drag MIME helpers", () => {
       ])
     ).toBe("videoClip");
     expect(assetTypeFromDragTypes(["text/plain"])).toBeNull();
+  });
+
+  it("reads full payloads from DataTransfer before falling back to type MIME", () => {
+    expect(
+      draggedAssetPayloadFromDataTransfer(
+        dataTransfer({
+          data: JSON.stringify({
+            path: "models/robot.glb",
+            uri: "asset:models-robot",
+            type: "glb",
+          }),
+          types: ["application/x-fnayr-asset-type-material"],
+        })
+      )
+    ).toEqual({
+      path: "models/robot.glb",
+      uri: "asset:models-robot",
+      type: "glb",
+    });
+
+    expect(
+      draggedAssetPayloadFromDataTransfer(
+        dataTransfer({
+          types: ["application/x-fnayr-asset-type-texture"],
+        })
+      )
+    ).toEqual({ type: "texture" });
+    expect(draggedAssetPayloadFromDataTransfer(dataTransfer({}))).toBeNull();
+  });
+
+  it("derives payload uri, type, and compatibility", () => {
+    expect(draggedAssetPayloadUri({ uri: "asset:albedo" })).toBe(
+      "asset:albedo"
+    );
+    expect(draggedAssetPayloadUri({ path: "textures/albedo.png" })).toBe(
+      "textures/albedo.png"
+    );
+    expect(draggedAssetPayloadType({ path: "textures/albedo.png" })).toBe(
+      "texture"
+    );
+    expect(
+      isDraggedAssetPayloadCompatible("texture", {
+        path: "textures/albedo.png",
+      })
+    ).toBe(true);
+    expect(
+      isDraggedAssetPayloadCompatible("texture", {
+        path: "models/robot.glb",
+      })
+    ).toBe(false);
   });
 });

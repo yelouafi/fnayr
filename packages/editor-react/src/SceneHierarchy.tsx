@@ -48,9 +48,9 @@ import {
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
-  assetTypeFromDragTypes,
   cleanupEditorGeneratedMaterialAsset,
   captureEntityEditorGeneratedMaterialAssets,
+  draggedAssetPayloadFromDataTransfer,
   restoreEditorGeneratedMaterialAsset,
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
@@ -570,14 +570,7 @@ export function SceneHierarchy() {
   function assetDropPayloadFromEvent(
     e: React.DragEvent
   ): { path?: string; uri?: string; type?: string | null } | null {
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    const payload = assetData ? parseDraggedAssetPayload(assetData) : null;
-    if (payload) {
-      return payload;
-    }
-
-    const type = assetTypeFromDragTypes(e.dataTransfer.types);
-    return type ? { type } : null;
+    return draggedAssetPayloadFromDataTransfer(e.dataTransfer);
   }
 
   function assetDropPreviewFromEvent(

@@ -10,9 +10,10 @@ import {
 } from "@fnayr/editor-core";
 import {
   createMaterialAssetFile,
+  draggedAssetPayloadType,
+  draggedAssetPayloadUri,
   droppedAssetEntityName,
   editorGeneratedMaterialMeta,
-  inferAssetType,
   isTypeCompatible,
   type AssetManifestStore,
   type DraggedAssetPayload,
@@ -137,11 +138,11 @@ function createSetKnownComponentCommand<R extends ComponentRegistry>(
 }
 
 function draggedAssetType(payload: DraggedAssetPayload): string | null {
-  return payload.type ?? inferAssetType(payload.path ?? payload.uri ?? "");
+  return draggedAssetPayloadType(payload);
 }
 
 function draggedAssetUri(payload: DraggedAssetPayload): string | null {
-  const uri = payload.uri ?? payload.path ?? "";
+  const uri = draggedAssetPayloadUri(payload);
   return uri || null;
 }
 

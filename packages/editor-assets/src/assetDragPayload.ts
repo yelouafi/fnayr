@@ -1,4 +1,8 @@
-import type { AssetType } from "./assetTypeDetection";
+import {
+  inferAssetType,
+  isTypeCompatible,
+  type AssetType,
+} from "./assetTypeDetection";
 
 export const FNAYR_ASSET_MIME = "application/x-fnayr-asset";
 export const FNAYR_ASSET_TYPE_MIME_PREFIX =
@@ -18,7 +22,9 @@ function normalizeAssetType(value: string | null | undefined): AssetType | null 
   }
   const normalized = value.toLowerCase();
   return (
-    assetTypeValues.find((assetType) => assetType.toLowerCase() === normalized) ??
+    assetTypeValues.find(
+      (assetType) => assetType.toLowerCase() === normalized
+    ) ??
     null
   );
 }
@@ -27,10 +33,14 @@ export function assetTypeDragMime(
   type: AssetType | string | null | undefined
 ): string | null {
   const assetType = normalizeAssetType(type);
-  return assetType ? `${FNAYR_ASSET_TYPE_MIME_PREFIX}${assetType.toLowerCase()}` : null;
+  return assetType
+    ? `${FNAYR_ASSET_TYPE_MIME_PREFIX}${assetType.toLowerCase()}`
+    : null;
 }
 
-export function assetTypeFromDragTypes(types: Iterable<string>): AssetType | null {
+export function assetTypeFromDragTypes(
+  types: Iterable<string>
+): AssetType | null {
   for (const type of types) {
     if (!type.startsWith(FNAYR_ASSET_TYPE_MIME_PREFIX)) {
       continue;
@@ -43,6 +53,39 @@ export function assetTypeFromDragTypes(types: Iterable<string>): AssetType | nul
     }
   }
   return null;
+}
+
+export function draggedAssetPayloadFromDataTransfer(
+  dataTransfer: Pick<DataTransfer, "getData" | "types">
+): DraggedAssetPayload | null {
+  const payload = parseDraggedAssetPayload(
+    dataTransfer.getData(FNAYR_ASSET_MIME)
+  );
+  if (payload) {
+    return payload;
+  }
+
+  const type = assetTypeFromDragTypes(dataTransfer.types);
+  return type ? { type } : null;
+}
+
+export function draggedAssetPayloadType(
+  payload: Pick<DraggedAssetPayload, "path" | "uri" | "type">
+): AssetType | string | null {
+  return payload.type ?? inferAssetType(payload.path ?? payload.uri ?? "");
+}
+
+export function draggedAssetPayloadUri(
+  payload: Pick<DraggedAssetPayload, "path" | "uri">
+): string {
+  return payload.uri ?? payload.path ?? "";
+}
+
+export function isDraggedAssetPayloadCompatible(
+  expected: AssetType | string,
+  payload: Pick<DraggedAssetPayload, "path" | "uri" | "type">
+): boolean {
+  return isTypeCompatible(expected, draggedAssetPayloadType(payload));
 }
 
 export type DraggedAssetPayload = {

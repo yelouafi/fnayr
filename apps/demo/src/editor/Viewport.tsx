@@ -7,7 +7,8 @@ import {
 } from "@fnayr/editor-three";
 import {
   FNAYR_ASSET_MIME,
-  assetTypeFromDragTypes,
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
   droppedAssetEntityName,
   inferAssetType,
   parseDraggedAssetPayload,
@@ -168,14 +169,7 @@ export function Viewport({ session }: Props) {
   function assetDropPayloadFromEvent(
     e: React.DragEvent
   ): { path?: string; uri?: string; type?: string | null } | null {
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    const payload = assetData ? parseDraggedAssetPayload(assetData) : null;
-    if (payload) {
-      return payload;
-    }
-
-    const type = assetTypeFromDragTypes(e.dataTransfer.types);
-    return type ? { type } : null;
+    return draggedAssetPayloadFromDataTransfer(e.dataTransfer);
   }
 
   function getViewportDropPreview(e: React.DragEvent): ViewportDropPreview | null {
@@ -203,7 +197,7 @@ export function Viewport({ session }: Props) {
       return operationPreview;
     }
 
-    const type = payload.type ?? inferAssetType(payload.path ?? payload.uri ?? "");
+    const type = draggedAssetPayloadType(payload);
     if (type === "texture") {
       return {
         kind: "create-texture-plane",

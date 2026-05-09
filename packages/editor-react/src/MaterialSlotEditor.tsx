@@ -8,9 +8,10 @@ import { getDefault } from "@fnayr/ecs";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   FNAYR_ASSET_MIME,
-  type AssetType,
-  inferAssetType,
-  isTypeCompatible,
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
+  draggedAssetPayloadUri,
+  isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { createMaterialAssetFile } from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
@@ -19,12 +20,6 @@ import {
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
-
-type AssetDragPayload = {
-  path?: string;
-  uri?: string;
-  type?: AssetType | string | null;
-};
 
 type MaterialSlotEditorProps = {
   testId: string;
@@ -116,9 +111,9 @@ export function describeMaterialGraph(
 }
 
 function materialAssetFromDragPayload(
-  payload: AssetDragPayload
+  payload: { path?: string; uri?: string }
 ): MaterialGraphData | null {
-  const uri = payload.uri ?? payload.path ?? "";
+  const uri = draggedAssetPayloadUri(payload);
   if (!uri) {
     return null;
   }
@@ -172,13 +167,22 @@ export function MaterialSlotEditor({
     onChange(undefined);
   }
 
+  function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
+    const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
+    return payload
+      ? isDraggedAssetPayloadCompatible("material", payload)
+      : false;
+  }
+
   function handleDragOver(e: React.DragEvent): void {
-    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
-      e.preventDefault();
-      e.stopPropagation();
-      e.dataTransfer.dropEffect = "copy";
-      setDragOver(true);
+    if (!isDataTransferCompatible(e.dataTransfer)) {
+      setDragOver(false);
+      return;
     }
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
   }
 
   function handleDragLeave(): void {
@@ -190,29 +194,27 @@ export function MaterialSlotEditor({
     e.stopPropagation();
     setDragOver(false);
 
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    if (!assetData) {
+    if (!e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
       return;
     }
 
-    try {
-      const payload = JSON.parse(assetData) as AssetDragPayload;
-      const inferred =
-        payload.type ?? (payload.path ? inferAssetType(payload.path) : null);
-      if (!isTypeCompatible("material", inferred)) {
-        setTypeWarning(`Expected material, got ${inferred}`);
-        return;
-      }
-      const material = materialAssetFromDragPayload(payload);
-      if (!material) {
-        setTypeWarning("Missing material URI");
-        return;
-      }
-      setTypeWarning(null);
-      onChange(material);
-    } catch {
+    const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
+    if (!payload) {
       setTypeWarning("Could not read material asset");
+      return;
     }
+    const inferred = draggedAssetPayloadType(payload);
+    if (!isDraggedAssetPayloadCompatible("material", payload)) {
+      setTypeWarning(`Expected material, got ${inferred}`);
+      return;
+    }
+    const material = materialAssetFromDragPayload(payload);
+    if (!material) {
+      setTypeWarning("Missing material URI");
+      return;
+    }
+    setTypeWarning(null);
+    onChange(material);
   }
 
   async function openAssignedMaterial(): Promise<void> {

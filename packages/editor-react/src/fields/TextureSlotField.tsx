@@ -7,8 +7,12 @@ import {
 } from "../EditorReactContext";
 import {
   FNAYR_ASSET_MIME,
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
+  draggedAssetPayloadUri,
   inferAssetType,
   isTypeCompatible,
+  isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 
@@ -25,16 +29,8 @@ type Props = {
   onChange: (value: TextureRef | undefined) => void;
 };
 
-type AssetDragPayload = {
-  id?: string;
-  path?: string;
-  uri?: string;
-  sub?: string;
-  type?: string | null;
-};
-
-function makeTextureRef(uri: string): TextureRef {
-  return { kind: "asset", type: "texture", uri };
+function makeTextureRef(uri: string, sub = ""): TextureRef {
+  return { kind: "asset", type: "texture", uri, sub };
 }
 
 export function TextureSlotField({ value, onChange }: Props) {
@@ -68,6 +64,21 @@ export function TextureSlotField({ value, onChange }: Props) {
       return true;
     }
     setTypeWarning(null);
+    return false;
+  }
+
+  function isFileDropCompatible(file: File | undefined): boolean {
+    return file ? isTypeCompatible("texture", inferAssetType(file.name)) : true;
+  }
+
+  function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
+    const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
+    if (payload) {
+      return isDraggedAssetPayloadCompatible("texture", payload);
+    }
+    if (dataTransfer.types.includes("Files")) {
+      return isFileDropCompatible(dataTransfer.files?.[0]);
+    }
     return false;
   }
 
@@ -106,14 +117,13 @@ export function TextureSlotField({ value, onChange }: Props) {
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (
-      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
-      e.dataTransfer.types.includes("Files")
-    ) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      setDragOver(true);
+    if (!isDataTransferCompatible(e.dataTransfer)) {
+      setDragOver(false);
+      return;
     }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    setDragOver(true);
   };
 
   const handleDragLeave = () => setDragOver(false);
@@ -122,17 +132,20 @@ export function TextureSlotField({ value, onChange }: Props) {
     e.preventDefault();
     setDragOver(false);
 
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    if (assetData) {
-      try {
-        const payload = JSON.parse(assetData) as AssetDragPayload;
-        const inferred =
-          payload.type ?? (payload.path ? inferAssetType(payload.path) : null);
-        if (checkTypeWarning(inferred)) return;
-        const nextUri = payload.uri ?? payload.path ?? "";
-        if (nextUri) onChange(makeTextureRef(nextUri));
+    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
+      const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
+      if (payload) {
+        if (checkTypeWarning(draggedAssetPayloadType(payload))) return;
+        const nextUri = draggedAssetPayloadUri(payload);
+        if (nextUri) {
+          onChange(makeTextureRef(nextUri, payload.sub ?? ""));
+        } else {
+          setTypeWarning("Missing texture URI");
+        }
         return;
-      } catch {}
+      }
+      setTypeWarning("Could not read texture asset");
+      return;
     }
 
     const file = e.dataTransfer.files?.[0];
