@@ -1,8 +1,5 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type {
-  MaterialAssetRefData,
-  StandardMaterialData,
-} from "@fnayr/three-engine";
+import type { MaterialGraphData } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import {
   pickEntity,
@@ -22,17 +19,15 @@ import {
   type EntityCommandInput,
 } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
-import { createMaterialAssetFile } from "@fnayr/editor-assets";
 import {
   cleanupEditorGeneratedMaterialAsset,
-  editorGeneratedMaterialMeta,
   restoreEditorGeneratedMaterialAsset,
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
 import {
-  createEntityTemplateCommand,
-  createModelAssetEntityTemplate,
-  modelAssetTemplateInputFromDraggedAsset,
+  createAssetDropCommand,
+  createTextureDropMaterialGraph,
+  resolveAssetDropOperation,
   useAssetInspector,
 } from "@fnayr/editor-react";
 
@@ -180,6 +175,12 @@ export function Viewport({ session }: Props) {
       clientX: e.clientX,
       clientY: e.clientY,
     });
+    const pickedEntity = pickEntity(
+      { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
+      canvasRef.current,
+      session.camera,
+      session.binding
+    );
 
     let uri: string | null = null;
     let type: string | null = null;
@@ -235,42 +236,95 @@ export function Viewport({ session }: Props) {
     if (!uri) return;
 
     const { world, store, commandStack } = session;
-    const modelInput = assetPayload
-      ? modelAssetTemplateInputFromDraggedAsset(assetPayload)
+    const operation = assetPayload
+      ? resolveAssetDropOperation(
+          world,
+          assetPayload,
+          pickedEntity !== null
+            ? {
+                kind: "entity",
+                entity: pickedEntity,
+                transform: { position: dropPosition },
+              }
+            : {
+                kind: "root",
+                transform: { position: dropPosition },
+              }
+        )
       : null;
 
-    if (modelInput) {
+    if (operation) {
       const material = getEditorMaterialGraph(
         session.assetManifestStore,
         "default",
         session.projectFolder.isOpen
       );
-      const command = createEntityTemplateCommand(
+      let textureMaterial: MaterialGraphData | undefined;
+      let generatedMaterialSnapshot:
+        | EditorGeneratedMaterialAssetSnapshot
+        | null = null;
+      if (operation.kind === "assign-texture-material") {
+        const prepared = await createTextureDropMaterialGraph({
+          projectFolder: session.projectFolder,
+          assetManifestStore: session.assetManifestStore,
+          texture: operation.texture,
+          name: operation.name,
+        });
+        textureMaterial = prepared.material;
+        generatedMaterialSnapshot = prepared.generatedMaterialSnapshot;
+      }
+      const command = createAssetDropCommand(
         world,
         session.hierarchy,
-        createModelAssetEntityTemplate(modelInput),
+        operation,
         {
           material,
           registry: world.registry,
-          transform: { position: dropPosition },
-        },
-        {
-          label: `Drop ${modelInput.name ?? "Model"}`,
+          textureMaterial,
         }
       );
       if (!command) {
+        if (generatedMaterialSnapshot) {
+          void cleanupEditorGeneratedMaterialAsset({
+            world,
+            projectFolder: session.projectFolder,
+            assetManifestStore: session.assetManifestStore,
+            thumbnailCache: session.thumbnailCache,
+            snapshot: generatedMaterialSnapshot,
+          });
+        }
         return;
       }
+      let hasExecuted = false;
       commandStack.execute({
         label: command.label,
         execute: () => {
+          if (hasExecuted && generatedMaterialSnapshot) {
+            void restoreEditorGeneratedMaterialAsset({
+              projectFolder: session.projectFolder,
+              assetManifestStore: session.assetManifestStore,
+              snapshot: generatedMaterialSnapshot,
+            });
+          }
+          hasExecuted = true;
           command.execute();
           const entity = command.getEntity();
           if (entity !== null) {
             store.selectEntity(entity);
           }
         },
-        undo: command.undo,
+        undo: () => {
+          command.undo();
+          if (generatedMaterialSnapshot) {
+            void cleanupEditorGeneratedMaterialAsset({
+              world,
+              projectFolder: session.projectFolder,
+              assetManifestStore: session.assetManifestStore,
+              thumbnailCache: session.thumbnailCache,
+              snapshot: generatedMaterialSnapshot,
+            });
+          }
+        },
       });
       closeAssetInspector();
       return;
@@ -289,53 +343,20 @@ export function Viewport({ session }: Props) {
       | null = null;
 
     if (type === "texture") {
-      const textureMaterial: StandardMaterialData = {
-        kind: "standard",
-        color: [1, 1, 1, 1],
-        roughness: 0.5,
-        metalness: 0,
-        baseColorTexture: {
+      const prepared = await createTextureDropMaterialGraph({
+        projectFolder: session.projectFolder,
+        assetManifestStore: session.assetManifestStore,
+        texture: {
           kind: "asset",
           type: "texture",
           uri,
           sub: "",
           options: {},
         },
-      };
-      let material: StandardMaterialData | MaterialAssetRefData =
-        textureMaterial;
-
-      if (session.projectFolder.isOpen) {
-        try {
-          const result = await createMaterialAssetFile(
-            session.projectFolder,
-            session.assetManifestStore,
-            {
-              name: `${name} Material`,
-              material: textureMaterial,
-              meta: editorGeneratedMaterialMeta("texture-drop", {
-                cleanupOnUnused: true,
-              }),
-            }
-          );
-          material = {
-            kind: "material",
-            type: "material",
-            uri: result.stableUri,
-          };
-          const entry = session.assetManifestStore.getEntryByUri(result.path);
-          if (entry) {
-            generatedMaterialSnapshot = {
-              path: result.path,
-              stableUri: result.stableUri,
-              text: result.text,
-              entry,
-            };
-          }
-        } catch (err) {
-          console.warn("Failed to create texture material asset:", err);
-        }
-      }
+        name,
+      });
+      const material = prepared.material;
+      generatedMaterialSnapshot = prepared.generatedMaterialSnapshot;
 
       components.MeshRenderer = {
         geometry: { kind: "plane", width: 2, height: 2 },

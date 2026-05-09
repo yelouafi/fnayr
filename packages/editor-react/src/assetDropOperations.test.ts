@@ -1,0 +1,270 @@
+import { describe, expect, it } from "vitest";
+import { createWorld, Hierarchy, s } from "@fnayr/ecs";
+import {
+  MeshRenderer,
+  ModelRenderer,
+  Transform3D,
+  type MaterialGraphData,
+  type MeshRendererData,
+  type ModelRendererData,
+} from "@fnayr/three-engine";
+import {
+  createAssetDropCommand,
+  createStandardMaterialForTextureDrop,
+  resolveAssetDropOperation,
+} from "./assetDropOperations";
+
+const registry = {
+  Meta: s.object({
+    name: s.string({ default: "" }),
+  }),
+  Transform3D,
+  MeshRenderer,
+  ModelRenderer,
+} as const;
+
+const material: MaterialGraphData = {
+  kind: "standard",
+  color: [0.8, 0.8, 0.8, 1],
+  roughness: 0.5,
+  metalness: 0,
+};
+
+function createHarness() {
+  const world = createWorld(registry);
+  const hierarchy = new Hierarchy(world);
+  return { world, hierarchy };
+}
+
+function meshRenderer(
+  materialValue: MaterialGraphData = material
+): MeshRendererData {
+  return {
+    geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+    material: materialValue,
+    castShadow: true,
+    receiveShadow: false,
+  };
+}
+
+function modelRenderer(uri: string): ModelRendererData {
+  return {
+    asset: {
+      kind: "asset",
+      type: "glb",
+      uri,
+      sub: "",
+      options: {},
+    },
+    castShadow: true,
+    receiveShadow: false,
+  };
+}
+
+describe("asset drop operations", () => {
+  it("resolves compatible entity drops as assignments", () => {
+    const { world } = createHarness();
+    const modelEntity = world.createEntity();
+    const meshEntity = world.createEntity();
+    world.setComponent(modelEntity, "ModelRenderer", modelRenderer("asset:old"));
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+
+    expect(
+      resolveAssetDropOperation(
+        world,
+        { path: "models/robot.glb", uri: "asset:robot", type: "glb" },
+        { kind: "entity", entity: modelEntity }
+      )
+    ).toMatchObject({
+      kind: "assign-model-asset",
+      entity: modelEntity,
+      model: { uri: "asset:robot" },
+    });
+
+    expect(
+      resolveAssetDropOperation(
+        world,
+        {
+          path: "materials/brass.material.json",
+          uri: "asset:brass",
+          type: "material",
+        },
+        { kind: "entity", entity: meshEntity }
+      )
+    ).toEqual({
+      kind: "assign-material",
+      entity: meshEntity,
+      material: { kind: "material", type: "material", uri: "asset:brass" },
+    });
+
+    expect(
+      resolveAssetDropOperation(
+        world,
+        { path: "textures/albedo.png", uri: "asset:albedo", type: "texture" },
+        { kind: "entity", entity: meshEntity }
+      )
+    ).toMatchObject({
+      kind: "assign-texture-material",
+      entity: meshEntity,
+      texture: { uri: "asset:albedo" },
+      name: "albedo",
+    });
+  });
+
+  it("falls back to model entity creation when a glb is dropped on a non-model target", () => {
+    const { world } = createHarness();
+    const parent = world.createEntity();
+
+    expect(
+      resolveAssetDropOperation(
+        world,
+        {
+          path: "models/robot.glb",
+          uri: "asset:robot",
+          label: "Robot",
+          type: "glb",
+        },
+        {
+          kind: "entity",
+          entity: parent,
+          fallbackParent: parent,
+          transform: { position: [1, 2, 3] },
+        }
+      )
+    ).toEqual({
+      kind: "create-model-entity",
+      model: { uri: "asset:robot", sub: "", name: "Robot" },
+      parent,
+      transform: { position: [1, 2, 3] },
+    });
+  });
+
+  it("creates model entities through a command", () => {
+    const { world, hierarchy } = createHarness();
+    const parent = world.createEntity();
+    const operation = resolveAssetDropOperation(
+      world,
+      {
+        path: "models/robot.glb",
+        uri: "asset:robot",
+        label: "Robot",
+        type: "glb",
+      },
+      { kind: "entity", entity: parent, fallbackParent: parent }
+    );
+
+    expect(operation?.kind).toBe("create-model-entity");
+    const command = createAssetDropCommand(world, hierarchy, operation!, {
+      material,
+      registry,
+    });
+    command?.execute();
+
+    const entity = command?.getEntity();
+    expect(entity).not.toBeNull();
+    expect(hierarchy.getParent(entity!)).toBe(parent);
+    expect(world.getComponent(entity!, "Meta")).toEqual({ name: "Robot" });
+    expect(world.getComponent(entity!, "ModelRenderer")).toMatchObject({
+      asset: { uri: "asset:robot" },
+    });
+
+    command?.undo();
+    expect(world.isAlive(entity!)).toBe(false);
+  });
+
+  it("assigns renderer assets through undoable component edits", () => {
+    const { world, hierarchy } = createHarness();
+    const modelEntity = world.createEntity();
+    const meshEntity = world.createEntity();
+    world.setComponent(modelEntity, "ModelRenderer", modelRenderer("asset:old"));
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+
+    const modelOperation = resolveAssetDropOperation(
+      world,
+      { path: "models/new.glb", uri: "asset:new", type: "glb" },
+      { kind: "entity", entity: modelEntity }
+    );
+    const modelCommand = createAssetDropCommand(
+      world,
+      hierarchy,
+      modelOperation!,
+      { material, registry }
+    );
+    modelCommand?.execute();
+    expect(world.getComponent(modelEntity, "ModelRenderer")).toMatchObject({
+      asset: { uri: "asset:new" },
+      castShadow: true,
+    });
+    modelCommand?.undo();
+    expect(world.getComponent(modelEntity, "ModelRenderer")).toMatchObject({
+      asset: { uri: "asset:old" },
+    });
+
+    const materialOperation = resolveAssetDropOperation(
+      world,
+      {
+        path: "materials/paint.material.json",
+        uri: "asset:paint",
+        type: "material",
+      },
+      { kind: "entity", entity: meshEntity }
+    );
+    const materialCommand = createAssetDropCommand(
+      world,
+      hierarchy,
+      materialOperation!,
+      { material, registry }
+    );
+    materialCommand?.execute();
+    expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual({
+      kind: "material",
+      type: "material",
+      uri: "asset:paint",
+    });
+    materialCommand?.undo();
+    expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual(
+      material
+    );
+  });
+
+  it("assigns texture drops as generated standard materials", () => {
+    const { world, hierarchy } = createHarness();
+    const meshEntity = world.createEntity();
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+
+    const operation = resolveAssetDropOperation(
+      world,
+      { path: "textures/checker.png", uri: "asset:checker", type: "texture" },
+      { kind: "entity", entity: meshEntity }
+    );
+    expect(operation?.kind).toBe("assign-texture-material");
+
+    const textureMaterial =
+      operation?.kind === "assign-texture-material"
+        ? createStandardMaterialForTextureDrop(operation.texture)
+        : undefined;
+    const command = createAssetDropCommand(world, hierarchy, operation!, {
+      material,
+      registry,
+      textureMaterial,
+    });
+    command?.execute();
+    expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual({
+      kind: "standard",
+      color: [1, 1, 1, 1],
+      roughness: 0.5,
+      metalness: 0,
+      baseColorTexture: {
+        kind: "asset",
+        type: "texture",
+        uri: "asset:checker",
+        sub: "",
+        options: {},
+      },
+    });
+    command?.undo();
+    expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual(
+      material
+    );
+  });
+});

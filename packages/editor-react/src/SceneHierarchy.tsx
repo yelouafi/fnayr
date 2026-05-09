@@ -48,25 +48,32 @@ import {
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
+  cleanupEditorGeneratedMaterialAsset,
+  captureEntityEditorGeneratedMaterialAssets,
+  restoreEditorGeneratedMaterialAsset,
+  cleanupEditorGeneratedMaterialAssets,
+  restoreEditorGeneratedMaterialAssets,
   getEditorMaterialGraph,
   parseDraggedAssetPayload,
+  type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
 import {
   EMPTY_ENTITY_TEMPLATE,
   ENTITY_TEMPLATES,
-  createModelAssetEntityTemplate,
   createEntityTemplateCommand,
   createEntityTemplateComponents,
-  modelAssetTemplateInputFromDraggedAsset,
   type EntityTemplateCommand,
   type EntityTemplateId,
   type EntityTemplateSpec,
 } from "./entityTemplates";
 import {
-  captureEntityEditorGeneratedMaterialAssets,
-  cleanupEditorGeneratedMaterialAssets,
-  restoreEditorGeneratedMaterialAssets,
-} from "@fnayr/editor-assets";
+  createAssetDropCommand,
+  createTextureDropMaterialGraph,
+  resolveAssetDropOperation,
+  type AssetDropCommand,
+  type AssetDropOperation,
+  type AssetDropTarget,
+} from "./assetDropOperations";
 
 export type SceneEntityPreset = EntityTemplateSpec;
 
@@ -554,19 +561,86 @@ export function SceneHierarchy() {
     return e.dataTransfer.types.includes(FNAYR_ASSET_MIME);
   }
 
-  function handleCreateModelAssetDrop(
-    e: React.DragEvent,
-    parent: number | undefined
+  async function prepareAssetDropMaterial(
+    operation: AssetDropOperation
+  ): Promise<{
+    textureMaterial?: MaterialGraphData;
+    generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null;
+  }> {
+    if (operation.kind !== "assign-texture-material") {
+      return { generatedMaterialSnapshot: null };
+    }
+
+    const prepared = await createTextureDropMaterialGraph({
+      projectFolder,
+      assetManifestStore,
+      texture: operation.texture,
+      name: operation.name,
+    });
+    return {
+      textureMaterial: prepared.material,
+      generatedMaterialSnapshot: prepared.generatedMaterialSnapshot,
+    };
+  }
+
+  function executeAssetDropCommand(
+    command: AssetDropCommand | null,
+    generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null
   ): boolean {
+    if (!command) {
+      return false;
+    }
+
+    let hasExecuted = false;
+    const executed = commandStack.execute({
+      label: command.label,
+      execute: () => {
+        if (hasExecuted && generatedMaterialSnapshot) {
+          void restoreEditorGeneratedMaterialAsset({
+            projectFolder,
+            assetManifestStore,
+            snapshot: generatedMaterialSnapshot,
+          });
+        }
+        hasExecuted = true;
+        command.execute();
+        const entity = command.getEntity();
+        if (entity !== null) {
+          store.selectEntity(entity);
+        }
+      },
+      undo: () => {
+        command.undo();
+        if (generatedMaterialSnapshot) {
+          void cleanupEditorGeneratedMaterialAsset({
+            world,
+            projectFolder,
+            assetManifestStore,
+            thumbnailCache,
+            snapshot: generatedMaterialSnapshot,
+          });
+        }
+      },
+    });
+    if (executed) {
+      closeAssetInspector();
+    }
+    return executed;
+  }
+
+  async function handleAssetDrop(
+    e: React.DragEvent,
+    target: AssetDropTarget
+  ): Promise<boolean> {
     const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (!assetData) {
       return false;
     }
     const payload = parseDraggedAssetPayload(assetData);
-    const input = payload
-      ? modelAssetTemplateInputFromDraggedAsset(payload)
+    const operation = payload
+      ? resolveAssetDropOperation(world, payload, target)
       : null;
-    if (!input) {
+    if (!operation) {
       return false;
     }
 
@@ -575,21 +649,28 @@ export function SceneHierarchy() {
       "default",
       projectFolder.isOpen
     );
-    const command = createEntityTemplateCommand(
+    const { textureMaterial, generatedMaterialSnapshot } =
+      await prepareAssetDropMaterial(operation);
+    const command = createAssetDropCommand(
       world,
       hierarchy,
-      createModelAssetEntityTemplate(input),
+      operation,
       {
         material,
         registry: world.registry,
-        transform: parent === undefined ? getCreationTransform?.() : undefined,
+        textureMaterial,
       },
-      {
-        parent,
-        label: `Drop ${input.name ?? "Model"}`,
-      }
     );
-    return executeEntityTemplateCommand(command);
+    if (!command && generatedMaterialSnapshot) {
+      void cleanupEditorGeneratedMaterialAsset({
+        world,
+        projectFolder,
+        assetManifestStore,
+        thumbnailCache,
+        snapshot: generatedMaterialSnapshot,
+      });
+    }
+    return executeAssetDropCommand(command, generatedMaterialSnapshot);
   }
 
   function draggedEntityFromEvent(e: React.DragEvent): number | null {
@@ -653,7 +734,10 @@ export function SceneHierarchy() {
   function handleRootDrop(e: React.DragEvent) {
     if (hasAssetDrag(e)) {
       e.preventDefault();
-      handleCreateModelAssetDrop(e, undefined);
+      void handleAssetDrop(e, {
+        kind: "root",
+        transform: getCreationTransform?.(),
+      });
       clearDragState();
       return;
     }
@@ -812,7 +896,11 @@ export function SceneHierarchy() {
             if (hasAssetDrag(e)) {
               e.stopPropagation();
               e.preventDefault();
-              handleCreateModelAssetDrop(e, entity);
+              void handleAssetDrop(e, {
+                kind: "entity",
+                entity,
+                fallbackParent: entity,
+              });
               clearDragState();
               return;
             }
