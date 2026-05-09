@@ -10,6 +10,7 @@
     "./AssetInspector": "./src/AssetInspector.tsx",
     "./AssetInspectorContext": "./src/AssetInspectorContext.tsx",
     "./EditorReactContext": "./src/EditorReactContext.tsx",
+    "./EditorToolbar": "./src/EditorToolbar.tsx",
     "./EntityInspector": "./src/EntityInspector.tsx",
     "./MaterialSlotEditor": "./src/MaterialSlotEditor.tsx",
     "./MeshRendererInspector": "./src/MeshRendererInspector.tsx",

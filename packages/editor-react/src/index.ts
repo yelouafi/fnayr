@@ -3,6 +3,7 @@ export * from "./AssetDiagnosticsBadge";
 export * from "./AssetInspector";
 export * from "./AssetInspectorContext";
 export * from "./EditorReactContext";
+export * from "./EditorToolbar";
 export * from "./EntityInspector";
 export * from "./MaterialSlotEditor";
 export * from "./MeshRendererInspector";
