@@ -3,6 +3,7 @@ export * from "./AssetManifestStore";
 export * from "./AssetUriResolver";
 export * from "./ProjectFolder";
 export * from "./ThumbnailCache";
+export * from "./assetDragPayload";
 export * from "./assetTypeDetection";
 export * from "./editorAssetSystems";
 export * from "./editorMaterialAssetLifecycle";

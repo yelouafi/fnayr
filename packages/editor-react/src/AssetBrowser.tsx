@@ -32,6 +32,7 @@ import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
+import { FNAYR_ASSET_MIME } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
 import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
@@ -378,7 +379,7 @@ function FileEntry({
       sub: subAsset?.id,
       label: subAsset?.label,
     });
-    e.dataTransfer.setData("application/x-fnayr-asset", data);
+    e.dataTransfer.setData(FNAYR_ASSET_MIME, data);
     e.dataTransfer.effectAllowed = "copy";
   };
 
@@ -481,7 +482,7 @@ function GltfSubAssetEntry({
       sub: item.subAsset.id,
       label: item.subAsset.label,
     });
-    e.dataTransfer.setData("application/x-fnayr-asset", data);
+    e.dataTransfer.setData(FNAYR_ASSET_MIME, data);
     e.dataTransfer.effectAllowed = "copy";
   };
 

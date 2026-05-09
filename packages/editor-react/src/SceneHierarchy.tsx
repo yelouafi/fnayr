@@ -45,12 +45,19 @@ import {
   type EntityReorderPlacement,
 } from "@fnayr/editor-core";
 import { useAssetInspector } from "./AssetInspectorContext";
-import { getEditorMaterialGraph } from "@fnayr/editor-assets";
+import {
+  FNAYR_ASSET_MIME,
+  getEditorMaterialGraph,
+  parseDraggedAssetPayload,
+} from "@fnayr/editor-assets";
 import {
   EMPTY_ENTITY_TEMPLATE,
   ENTITY_TEMPLATES,
+  createModelAssetEntityTemplate,
   createEntityTemplateCommand,
   createEntityTemplateComponents,
+  modelAssetTemplateInputFromDraggedAsset,
+  type EntityTemplateCommand,
   type EntityTemplateId,
   type EntityTemplateSpec,
 } from "./entityTemplates";
@@ -238,6 +245,15 @@ export function canReorderEntity(
   );
 }
 
+export function parseDraggedEntityId(raw: string): number | null {
+  const value = raw.trim();
+  if (!value) {
+    return null;
+  }
+  const parsed = Number(value);
+  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
 export function createSceneEntityComponents(
   preset: SceneEntityPreset,
   material: MaterialGraphData
@@ -292,6 +308,29 @@ export function SceneHierarchy() {
     return () => document.removeEventListener("pointerdown", onPointerDown, true);
   }, [addMenuTarget]);
 
+  const executeEntityTemplateCommand = useCallback(
+    (command: EntityTemplateCommand | null): boolean => {
+      if (!command) {
+        return false;
+      }
+      commandStack.execute({
+        label: command.label,
+        execute: () => {
+          command.execute();
+          const entity = command.getEntity();
+          if (entity !== null) {
+            store.selectEntity(entity);
+          }
+        },
+        undo: command.undo,
+      });
+      closeAssetInspector();
+      setAddMenuTarget(null);
+      return true;
+    },
+    [closeAssetInspector, commandStack, store]
+  );
+
   const handleCreateEntity = useCallback((preset: SceneEntityPreset, parent?: number) => {
     const material = getEditorMaterialGraph(
       assetManifestStore,
@@ -304,29 +343,12 @@ export function SceneHierarchy() {
     }, {
       parent,
     });
-    if (!command) {
-      return;
-    }
-    commandStack.execute({
-      label: command.label,
-      execute: () => {
-        command.execute();
-        const entity = command.getEntity();
-        if (entity !== null) {
-          store.selectEntity(entity);
-        }
-      },
-      undo: command.undo,
-    });
-    closeAssetInspector();
-    setAddMenuTarget(null);
+    executeEntityTemplateCommand(command);
   }, [
     assetManifestStore,
-    closeAssetInspector,
-    commandStack,
+    executeEntityTemplateCommand,
     hierarchy,
     projectFolder.isOpen,
-    store,
     world,
   ]);
 
@@ -524,13 +546,53 @@ export function SceneHierarchy() {
     }
   }
 
+  function hasAssetDrag(e: React.DragEvent): boolean {
+    return e.dataTransfer.types.includes(FNAYR_ASSET_MIME);
+  }
+
+  function handleCreateModelAssetDrop(
+    e: React.DragEvent,
+    parent: number | undefined
+  ): boolean {
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
+    if (!assetData) {
+      return false;
+    }
+    const payload = parseDraggedAssetPayload(assetData);
+    const input = payload
+      ? modelAssetTemplateInputFromDraggedAsset(payload)
+      : null;
+    if (!input) {
+      return false;
+    }
+
+    const material = getEditorMaterialGraph(
+      assetManifestStore,
+      "default",
+      projectFolder.isOpen
+    );
+    const command = createEntityTemplateCommand(
+      world,
+      hierarchy,
+      createModelAssetEntityTemplate(input),
+      {
+        material,
+        registry: world.registry,
+      },
+      {
+        parent,
+        label: `Drop ${input.name ?? "Model"}`,
+      }
+    );
+    return executeEntityTemplateCommand(command);
+  }
+
   function draggedEntityFromEvent(e: React.DragEvent): number | null {
     if (draggedEntity !== null) {
       return draggedEntity;
     }
     const raw = e.dataTransfer.getData("application/x-fnayr-entity");
-    const parsed = Number(raw);
-    return Number.isInteger(parsed) ? parsed : null;
+    return parseDraggedEntityId(raw);
   }
 
   function draggedEntitiesFromEvent(e: React.DragEvent): number[] {
@@ -560,6 +622,14 @@ export function SceneHierarchy() {
   }
 
   function handleRootDragOver(e: React.DragEvent) {
+    if (hasAssetDrag(e)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+      setDropTarget(null);
+      setRootDropActive(true);
+      return;
+    }
+
     const entities = draggedEntitiesFromEvent(e);
     if (
       entities.length === 0 ||
@@ -576,6 +646,13 @@ export function SceneHierarchy() {
   }
 
   function handleRootDrop(e: React.DragEvent) {
+    if (hasAssetDrag(e)) {
+      e.preventDefault();
+      handleCreateModelAssetDrop(e, undefined);
+      clearDragState();
+      return;
+    }
+
     const entities = draggedEntitiesFromEvent(e);
     if (
       entities.length > 0 &&
@@ -682,6 +759,15 @@ export function SceneHierarchy() {
           }}
           onDragEnd={clearDragState}
           onDragOver={(e) => {
+            if (hasAssetDrag(e)) {
+              e.stopPropagation();
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setDropTarget({ entity, position: "inside" });
+              setRootDropActive(false);
+              return;
+            }
+
             const draggedEntities = draggedEntitiesFromEvent(e);
             if (
               draggedEntities.length === 0 ||
@@ -718,6 +804,14 @@ export function SceneHierarchy() {
             }
           }}
           onDrop={(e) => {
+            if (hasAssetDrag(e)) {
+              e.stopPropagation();
+              e.preventDefault();
+              handleCreateModelAssetDrop(e, entity);
+              clearDragState();
+              return;
+            }
+
             const draggedEntities = draggedEntitiesFromEvent(e);
             e.stopPropagation();
             const position =
@@ -894,7 +988,14 @@ export function SceneHierarchy() {
         </div>
       </div>
       {roots.length === 0 ? (
-        <div className="px-3 py-4 text-muted text-label text-center">
+        <div
+          className={`px-3 py-4 text-muted text-label text-center ${
+            rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
+          }`}
+          onDragOver={handleRootDragOver}
+          onDragLeave={handleDragLeaveRoot}
+          onDrop={handleRootDrop}
+        >
           No entities in scene
         </div>
       ) : (

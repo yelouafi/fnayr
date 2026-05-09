@@ -14,6 +14,12 @@ import {
   type EntityCommandInput,
   type EditorCommand,
 } from "@fnayr/editor-core";
+import {
+  droppedAssetEntityName,
+  inferAssetType,
+  isTypeCompatible,
+  type DraggedAssetPayload,
+} from "@fnayr/editor-assets";
 
 export type EntityTemplateId =
   | "empty"
@@ -32,9 +38,19 @@ export type EntityTemplateGroup =
   | "Lighting"
   | "Camera";
 
+type Vec3 = [number, number, number];
+type Quat = [number, number, number, number];
+
+export type EntityTemplateTransform = {
+  position?: Vec3;
+  rotation?: Quat;
+  scale?: Vec3;
+};
+
 export type EntityTemplateContext<R extends ComponentRegistry = ComponentRegistry> = {
   material: MaterialGraphData;
   registry?: R;
+  transform?: EntityTemplateTransform;
 };
 
 export type EntityTemplateSpec<R extends ComponentRegistry = ComponentRegistry> = {
@@ -55,11 +71,23 @@ export type EntityTemplateCommandOptions = {
   label?: string;
 };
 
-function createDefaultTransform3D(): Record<string, number[]> {
+export type ModelAssetTemplateInput = {
+  uri: string;
+  sub?: string;
+  name?: string;
+};
+
+function cloneTuple<T extends readonly number[]>(value: T): number[] {
+  return [...value];
+}
+
+function createDefaultTransform3D(
+  transform: EntityTemplateTransform = {}
+): Record<string, number[]> {
   return {
-    position: [0, 0, 0],
-    rotation: [0, 0, 0, 1],
-    scale: [1, 1, 1],
+    position: cloneTuple(transform.position ?? [0, 0, 0]),
+    rotation: cloneTuple(transform.rotation ?? [0, 0, 0, 1]),
+    scale: cloneTuple(transform.scale ?? [1, 1, 1]),
   };
 }
 
@@ -226,8 +254,53 @@ export function createEntityTemplateComponents<R extends ComponentRegistry>(
 ): Record<string, unknown> {
   return {
     Meta: { name: template.name },
-    Transform3D: createDefaultTransform3D(),
+    Transform3D: createDefaultTransform3D(context.transform),
     ...template.components(context),
+  };
+}
+
+export function createModelAssetEntityTemplate(
+  input: ModelAssetTemplateInput
+): EntityTemplateSpec {
+  const name = input.name?.trim() || "Model";
+  return {
+    id: "model",
+    label: "Model",
+    name,
+    group: "Rendering",
+    order: 11,
+    components: () => ({
+      ModelRenderer: {
+        asset: {
+          kind: "asset",
+          type: "glb",
+          uri: input.uri,
+          sub: input.sub ?? "",
+          options: {},
+        },
+      },
+    }),
+  };
+}
+
+export function modelAssetTemplateInputFromDraggedAsset(
+  payload: DraggedAssetPayload
+): ModelAssetTemplateInput | null {
+  const uri = payload.uri ?? payload.path ?? "";
+  if (!uri) {
+    return null;
+  }
+
+  const inferredType =
+    payload.type ?? (payload.path ? inferAssetType(payload.path) : null);
+  if (!isTypeCompatible("glb", inferredType)) {
+    return null;
+  }
+
+  return {
+    uri,
+    sub: payload.sub ?? "",
+    name: droppedAssetEntityName(payload, "Model"),
   };
 }
 

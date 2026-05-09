@@ -5,7 +5,11 @@ import {
   useProjectFolder,
   useThumbnailCache,
 } from "../EditorReactContext";
-import { inferAssetType, isTypeCompatible } from "@fnayr/editor-assets";
+import {
+  FNAYR_ASSET_MIME,
+  inferAssetType,
+  isTypeCompatible,
+} from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 
 export type TextureRef = {
@@ -103,7 +107,7 @@ export function TextureSlotField({ value, onChange }: Props) {
 
   const handleDragOver = (e: React.DragEvent) => {
     if (
-      e.dataTransfer.types.includes("application/x-fnayr-asset") ||
+      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
       e.dataTransfer.types.includes("Files")
     ) {
       e.preventDefault();
@@ -118,7 +122,7 @@ export function TextureSlotField({ value, onChange }: Props) {
     e.preventDefault();
     setDragOver(false);
 
-    const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (assetData) {
       try {
         const payload = JSON.parse(assetData) as AssetDragPayload;

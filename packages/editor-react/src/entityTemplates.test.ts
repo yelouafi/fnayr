@@ -5,7 +5,9 @@ import {
   ENTITY_TEMPLATES,
   createEntityTemplateCommand,
   createEntityTemplateComponents,
+  createModelAssetEntityTemplate,
   getEntityTemplate,
+  modelAssetTemplateInputFromDraggedAsset,
 } from "./entityTemplates";
 
 const material: MaterialGraphData = {
@@ -145,6 +147,70 @@ describe("entity templates", () => {
     expect((second.Transform3D as { position: number[] }).position).toEqual([
       0, 0, 0,
     ]);
+  });
+
+  it("applies template transform overrides", () => {
+    const empty = getEntityTemplate("empty")!;
+
+    expect(
+      createEntityTemplateComponents(empty, {
+        material,
+        registry,
+        transform: {
+          position: [1, 2, 3],
+          rotation: [0, 1, 0, 0],
+          scale: [2, 2, 2],
+        },
+      })
+    ).toMatchObject({
+      Transform3D: {
+        position: [1, 2, 3],
+        rotation: [0, 1, 0, 0],
+        scale: [2, 2, 2],
+      },
+    });
+  });
+
+  it("creates model asset templates from dragged glb payloads", () => {
+    const input = modelAssetTemplateInputFromDraggedAsset({
+      path: "models/robot.glb",
+      uri: "asset:models-robot",
+      sub: "node/RobotRoot",
+      label: "RobotRoot",
+      type: "glb",
+    });
+
+    expect(input).toEqual({
+      uri: "asset:models-robot",
+      sub: "node/RobotRoot",
+      name: "RobotRoot",
+    });
+    expect(
+      createEntityTemplateComponents(createModelAssetEntityTemplate(input!), {
+        material,
+        registry,
+        transform: { position: [3, 0, -2] },
+      })
+    ).toMatchObject({
+      Meta: { name: "RobotRoot" },
+      Transform3D: { position: [3, 0, -2] },
+      ModelRenderer: {
+        asset: {
+          kind: "asset",
+          type: "glb",
+          uri: "asset:models-robot",
+          sub: "node/RobotRoot",
+          options: {},
+        },
+      },
+    });
+    expect(
+      modelAssetTemplateInputFromDraggedAsset({
+        path: "materials/painted.material.json",
+        uri: "asset:materials-painted",
+        type: "material",
+      })
+    ).toBeNull();
   });
 
   it("creates root entities as one undoable command", () => {

@@ -10,6 +10,7 @@
     "./AssetUriResolver": "./src/AssetUriResolver.ts",
     "./ProjectFolder": "./src/ProjectFolder.ts",
     "./ThumbnailCache": "./src/ThumbnailCache.ts",
+    "./assetDragPayload": "./src/assetDragPayload.ts",
     "./assetTypeDetection": "./src/assetTypeDetection.ts",
     "./editorAssetSystems": "./src/editorAssetSystems.ts",
     "./editorMaterialAssetLifecycle": "./src/editorMaterialAssetLifecycle.ts",

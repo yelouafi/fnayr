@@ -7,6 +7,7 @@ import {
 import { getDefault } from "@fnayr/ecs";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
+  FNAYR_ASSET_MIME,
   type AssetType,
   inferAssetType,
   isTypeCompatible,
@@ -172,7 +173,7 @@ export function MaterialSlotEditor({
   }
 
   function handleDragOver(e: React.DragEvent): void {
-    if (e.dataTransfer.types.includes("application/x-fnayr-asset")) {
+    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
       e.preventDefault();
       e.stopPropagation();
       e.dataTransfer.dropEffect = "copy";
@@ -189,7 +190,7 @@ export function MaterialSlotEditor({
     e.stopPropagation();
     setDragOver(false);
 
-    const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (!assetData) {
       return;
     }

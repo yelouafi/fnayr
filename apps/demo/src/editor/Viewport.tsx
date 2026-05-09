@@ -6,12 +6,13 @@ import type {
 } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import { pickEntity } from "@fnayr/editor-three";
-import { inferAssetType } from "@fnayr/editor-assets";
-import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import {
+  FNAYR_ASSET_MIME,
   droppedAssetEntityName,
+  inferAssetType,
   parseDraggedAssetPayload,
-} from "@fnayr/editor-three";
+  upsertImportedFileAsset,
+} from "@fnayr/editor-assets";
 import {
   createEntityCommand,
   type EntityCommandInput,
@@ -176,7 +177,7 @@ export function Viewport({ session }: Props) {
 
   const handleViewportDragOver = (e: React.DragEvent) => {
     if (
-      e.dataTransfer.types.includes("application/x-fnayr-asset") ||
+      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
       e.dataTransfer.types.includes("Files")
     ) {
       e.preventDefault();
@@ -202,7 +203,7 @@ export function Viewport({ session }: Props) {
     let name = "Imported Asset";
 
     // Internal asset browser drop
-    const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (assetData) {
       const parsed = parseDraggedAssetPayload(assetData);
       if (parsed) {

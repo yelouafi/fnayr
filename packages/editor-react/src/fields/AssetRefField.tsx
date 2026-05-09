@@ -7,6 +7,7 @@ import {
   useThumbnailCache,
 } from "../EditorReactContext";
 import {
+  FNAYR_ASSET_MIME,
   type AssetType,
   inferAssetType,
   isTypeCompatible,
@@ -94,7 +95,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
   const handleDragOver = (e: React.DragEvent) => {
     if (
-      e.dataTransfer.types.includes("application/x-fnayr-asset") ||
+      e.dataTransfer.types.includes(FNAYR_ASSET_MIME) ||
       e.dataTransfer.types.includes("Files")
     ) {
       e.preventDefault();
@@ -110,7 +111,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     setDragOver(false);
 
     // Internal asset browser drop
-    const assetData = e.dataTransfer.getData("application/x-fnayr-asset");
+    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (assetData) {
       try {
         const payload = JSON.parse(assetData) as AssetDragPayload;

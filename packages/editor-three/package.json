@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@fnayr/ecs": "workspace:*",
+    "@fnayr/editor-assets": "workspace:*",
     "@fnayr/editor-core": "workspace:*",
     "@fnayr/three-engine": "workspace:*",
     "three": "^0.182.0"
