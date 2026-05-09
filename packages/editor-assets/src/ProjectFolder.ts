@@ -78,6 +78,12 @@ export class ProjectFolder {
     this._notify();
   }
 
+  async renameFile(fromPath: string, toPath: string): Promise<void> {
+    const file = await this.getFile(fromPath);
+    await this.writeFile(toPath, file, file.type || "application/octet-stream");
+    await this.deleteFile(fromPath);
+  }
+
   async writeFile(
     relativePath: string,
     data: BodyInit,

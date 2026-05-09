@@ -187,6 +187,63 @@ export class AssetManifestStore {
     return removed;
   }
 
+  renameUri(fromUri: string, toUri: string): AssetManifestEntry[] {
+    if (!fromUri || !toUri || fromUri === toUri) {
+      return [];
+    }
+
+    const previousDefaultLabel = labelFromPath(fromUri);
+    const nextDefaultLabel = labelFromPath(toUri);
+    const renamed: AssetManifestEntry[] = [];
+    let changed = false;
+
+    const assets = this._manifest.assets.map((entry) => {
+      const nextEntry =
+        entry.uri === fromUri
+          ? {
+              ...entry,
+              uri: toUri,
+              label:
+                entry.label === previousDefaultLabel
+                  ? nextDefaultLabel
+                  : entry.label,
+            }
+          : entry;
+      const dependencies = nextEntry.dependencies.map((dependency) =>
+        dependency.uri === fromUri
+          ? {
+              ...dependency,
+              uri: toUri,
+            }
+          : dependency
+      );
+      const dependenciesChanged = dependencies.some(
+        (dependency, index) => dependency !== nextEntry.dependencies[index]
+      );
+
+      if (nextEntry !== entry || dependenciesChanged) {
+        changed = true;
+      }
+      const finalEntry = dependenciesChanged
+        ? { ...nextEntry, dependencies }
+        : nextEntry;
+      if (entry.uri === fromUri) {
+        renamed.push(finalEntry);
+      }
+      return finalEntry;
+    });
+
+    if (!changed) {
+      return [];
+    }
+
+    this.setManifest({
+      ...this._manifest,
+      assets,
+    });
+    return renamed;
+  }
+
   findReferencesToUri(uri: string): AssetManifestReference[] {
     const ownedIds = new Set(
       this.getEntriesByUri(uri).map((entry) => entry.id)

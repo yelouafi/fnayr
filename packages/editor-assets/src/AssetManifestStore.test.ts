@@ -364,6 +364,45 @@ describe("AssetManifestStore", () => {
     );
   });
 
+  it("renames manifest entry uris while preserving stable ids", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    store.setRaw({
+      assets: [
+        {
+          id: "mat",
+          type: "material",
+          uri: "materials/mat.json",
+          dependencies: [{ uri: "textures/base.png" }],
+        },
+        {
+          id: "base",
+          type: "texture",
+          uri: "textures/base.png",
+          label: "base",
+        },
+      ],
+    });
+
+    expect(
+      store.renameUri("textures/base.png", "textures/renamed.png")
+    ).toMatchObject([{ id: "base", uri: "textures/renamed.png" }]);
+    expect(store.getEntry("base")).toMatchObject({
+      id: "base",
+      uri: "textures/renamed.png",
+      label: "renamed",
+    });
+    expect(store.getEntry("mat")?.dependencies).toEqual([
+      { uri: "textures/renamed.png" },
+    ]);
+    expect(store.resolveCatalogUri("asset:base")).toBe("textures/renamed.png");
+  });
+
   it("composes stable manifest URIs with the project folder resolver", async () => {
     const folder = makeProjectFolder();
     const assetManager = new AssetManager();

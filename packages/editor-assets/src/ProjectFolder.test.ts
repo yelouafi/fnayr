@@ -55,4 +55,38 @@ describe("ProjectFolder", () => {
 
     await expect(folder.listTree()).resolves.toEqual([]);
   });
+
+  it("renames files by copying to the new path and deleting the old path", async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ status: "ok" }))
+      .mockResolvedValueOnce(
+        new Response("texture", {
+          status: 200,
+          headers: { "Content-Type": "image/png" },
+        })
+      )
+      .mockResolvedValueOnce(jsonResponse({ path: "textures/new.png" }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetch);
+
+    const folder = new ProjectFolder();
+    await folder.open();
+    await folder.renameFile("textures/old.png", "textures/new.png");
+
+    expect(fetch).toHaveBeenNthCalledWith(
+      2,
+      "/api/assets/file/textures/old.png"
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      3,
+      "/api/assets/file/textures/new.png",
+      expect.objectContaining({ method: "PUT" })
+    );
+    expect(fetch).toHaveBeenNthCalledWith(
+      4,
+      "/api/assets/file/textures/old.png",
+      { method: "DELETE" }
+    );
+  });
 });

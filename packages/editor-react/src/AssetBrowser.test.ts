@@ -11,6 +11,7 @@ import {
   buildFolderOptions,
   createFolderBreadcrumbs,
   getDiagnosticsForAssetUris,
+  normalizeAssetMovePath,
   virtualGltfFolderPath,
 } from "./AssetBrowser";
 
@@ -217,5 +218,18 @@ describe("AssetBrowser helpers", () => {
         ["models/Soldier.glb", "asset:models-soldier"]
       )
     ).toEqual([matchingStable]);
+  });
+
+  it("normalizes asset rename and move prompt values", () => {
+    expect(normalizeAssetMovePath("textures/old.png", "new.png")).toBe(
+      "textures/new.png"
+    );
+    expect(
+      normalizeAssetMovePath("textures/old.png", "materials/new.material.json")
+    ).toBe("materials/new.material.json");
+    expect(normalizeAssetMovePath("textures/old.png", "textures/old.png")).toBe(
+      null
+    );
+    expect(normalizeAssetMovePath("textures/old.png", "../bad.png")).toBeNull();
   });
 });

@@ -14,27 +14,43 @@ import {
   Palette,
   Trash2,
   AlertTriangle,
+  Pencil,
+  Replace,
+  Unlink2,
+  Link2,
 } from "lucide-react";
 import {
   createDefaultMaterialAsset,
   stringifyMaterialAsset,
 } from "@fnayr/three-engine";
 import {
+  useEditorCommandStack,
   useAssetManifestStore,
   useAllAssetDiagnostics,
+  useEntities,
   useEditorWorld,
   useProjectFolder,
+  useReloadAsset,
   useThumbnailCache,
 } from "./EditorReactContext";
 import type { TreeNode } from "@fnayr/editor-assets";
 import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
-import { inferAssetType, type AssetType } from "@fnayr/editor-assets";
+import {
+  inferAssetType,
+  isTypeCompatible,
+  type AssetType,
+} from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
 import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
-import { findAssetUsageNames } from "@fnayr/editor-core";
+import {
+  createClearAssetReferencesCommand,
+  createReplaceAssetReferencesCommand,
+  findAssetUsageNames,
+  findAssetUsages,
+} from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getDiagnosticsForAssetUris,
@@ -134,6 +150,64 @@ function getAssetUrisForFile(
   return Array.from(
     new Set([path, getStableUriForFile(assetManifestStore, path)])
   );
+}
+
+function fileNameForPath(path: string): string {
+  return path.split("/").pop() ?? path;
+}
+
+function folderPathForFile(path: string): string {
+  const slash = path.lastIndexOf("/");
+  return slash < 0 ? "" : path.slice(0, slash);
+}
+
+export function normalizeAssetMovePath(
+  currentPath: string,
+  input: string
+): string | null {
+  const trimmed = input.trim().replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("..")) {
+    return null;
+  }
+
+  const nextPath = trimmed.includes("/")
+    ? trimmed
+    : [folderPathForFile(currentPath), trimmed].filter(Boolean).join("/");
+  return nextPath && nextPath !== currentPath ? nextPath : null;
+}
+
+function treeContainsFile(nodes: readonly TreeNode[], path: string): boolean {
+  for (const node of nodes) {
+    if (node.kind === "file" && node.path === path) {
+      return true;
+    }
+    if (node.kind === "directory" && treeContainsFile(node.children, path)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function assetTypeForFile(
+  assetManifestStore: AssetManifestStore,
+  path: string
+): AssetType | null {
+  const entry = assetManifestStore.getEntryByUri(path);
+  return isAssetType(entry?.type) ? entry.type : inferAssetType(path);
+}
+
+function stableUriForPathIfCataloged(
+  assetManifestStore: AssetManifestStore,
+  pathOrUri: string
+): string {
+  if (pathOrUri.startsWith("asset:")) {
+    return pathOrUri;
+  }
+  const resolvedUri = assetManifestStore.resolveCatalogUri(pathOrUri);
+  const entry =
+    assetManifestStore.getEntryByUri(resolvedUri) ??
+    assetManifestStore.getEntryByUri(pathOrUri);
+  return entry ? assetManifestStore.stableUriForEntry(entry) : pathOrUri;
 }
 
 function createGltfSubAssetItems(
@@ -242,11 +316,6 @@ export function buildFolderOptions(
   return folders;
 }
 
-function folderPathForFile(path: string): string {
-  const index = path.lastIndexOf("/");
-  return index === -1 ? "" : path.slice(0, index);
-}
-
 function getGltfSubAssets(
   assetManifestStore: AssetManifestStore,
   path: string
@@ -325,7 +394,11 @@ type FileEntryProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   diagnostics: AssetDiagnostic[];
+  usageCount: number;
   onDelete: (path: string) => void;
+  onRename: (path: string) => void;
+  onClearReferences: (path: string) => void;
+  onReplaceReferences: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
   onOpenContainer: (path: string) => void;
   selected: boolean;
@@ -336,7 +409,11 @@ function FileEntry({
   thumbnailCache,
   assetManifestStore,
   diagnostics,
+  usageCount,
   onDelete,
+  onRename,
+  onClearReferences,
+  onReplaceReferences,
   onInspectFile,
   onOpenContainer,
   selected,
@@ -414,6 +491,20 @@ function FileEntry({
             className="absolute left-1 top-1"
           />
         )}
+        <span
+          data-testid={`asset-usage-count-${testIdPart(node.path)}`}
+          className={`absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded bg-surface px-1 text-[10px] leading-4 ${
+            usageCount > 0 ? "text-secondary" : "text-muted/70"
+          }`}
+          title={
+            usageCount > 0
+              ? `${usageCount} scene reference${usageCount === 1 ? "" : "s"}`
+              : "Unused in scene"
+          }
+        >
+          {usageCount > 0 && <Link2 size={9} strokeWidth={2} />}
+          {usageCount > 0 ? usageCount : "unused"}
+        </span>
         {isGltfContainer && (
           <span
             data-testid={`asset-container-count-${testIdPart(node.path)}`}
@@ -423,16 +514,56 @@ function FileEntry({
             {subAssets.length}
           </span>
         )}
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            onDelete(node.path);
-          }}
-          className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim opacity-0 group-hover:opacity-100 focus:opacity-100 cursor-pointer"
-          title="Remove asset"
-        >
-          <Trash2 size={10} strokeWidth={2} />
-        </button>
+        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onRename(node.path);
+            }}
+            className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
+            title="Rename or move asset"
+          >
+            <Pencil size={10} strokeWidth={2} />
+          </button>
+          {usageCount > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onReplaceReferences(node.path);
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
+              title="Replace scene references"
+            >
+              <Replace size={10} strokeWidth={2} />
+            </button>
+          )}
+          {usageCount > 0 && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClearReferences(node.path);
+              }}
+              className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim cursor-pointer"
+              title="Clear scene references"
+            >
+              <Unlink2 size={10} strokeWidth={2} />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onDelete(node.path);
+            }}
+            className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim cursor-pointer"
+            title="Remove asset"
+          >
+            <Trash2 size={10} strokeWidth={2} />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -593,7 +724,11 @@ type FolderContentsProps = {
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
   assetDiagnostics: AssetDiagnostic[];
+  usageCountForFile: (path: string) => number;
   onDelete: (path: string) => void;
+  onRename: (path: string) => void;
+  onClearReferences: (path: string) => void;
+  onReplaceReferences: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
   onInspectSubAsset: (asset: {
     path: string;
@@ -617,7 +752,11 @@ function FolderContents({
   thumbnailCache,
   assetManifestStore,
   assetDiagnostics,
+  usageCountForFile,
   onDelete,
+  onRename,
+  onClearReferences,
+  onReplaceReferences,
   onInspectFile,
   onInspectSubAsset,
   onOpenContainer,
@@ -669,7 +808,11 @@ function FolderContents({
               assetDiagnostics,
               getAssetUrisForFile(assetManifestStore, node.path)
             )}
+            usageCount={usageCountForFile(node.path)}
             onDelete={onDelete}
+            onRename={onRename}
+            onClearReferences={onClearReferences}
+            onReplaceReferences={onReplaceReferences}
             onInspectFile={onInspectFile}
             onOpenContainer={onOpenContainer}
             selected={node.path === selectedAssetPath}
@@ -690,10 +833,13 @@ export function AssetBrowser({
   onCollapsedChange,
 }: AssetBrowserProps) {
   const world = useEditorWorld();
+  const commandStack = useEditorCommandStack();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
   const assetDiagnostics = useAllAssetDiagnostics();
+  const reloadAsset = useReloadAsset();
+  const entityVersion = useEntities();
   const {
     selectedAsset,
     inspectFileAsset,
@@ -847,6 +993,160 @@ export function AssetBrowser({
     }
   }
 
+  const usageCountForFile = useCallback(
+    (path: string) =>
+      findAssetUsages(world, {
+        uris: getAssetUrisForFile(assetManifestStore, path),
+      }).length,
+    [assetManifestStore, assetManifestVersion, entityVersion, world]
+  );
+
+  function reloadFileAsset(path: string, extraUris: string[] = []): void {
+    const type = assetTypeForFile(assetManifestStore, path);
+    if (!type) {
+      return;
+    }
+    reloadAsset(type, [
+      ...getAssetUrisForFile(assetManifestStore, path),
+      ...extraUris,
+    ]);
+  }
+
+  async function handleRename(path: string) {
+    const nextPath = normalizeAssetMovePath(
+      path,
+      window.prompt("Rename / move asset:", path) ?? ""
+    );
+    if (!nextPath) {
+      return;
+    }
+
+    if (
+      treeContainsFile(tree, nextPath) &&
+      !window.confirm(`"${nextPath}" already exists. Replace it?`)
+    ) {
+      return;
+    }
+
+    const previousUris = getAssetUrisForFile(assetManifestStore, path);
+    const type = assetTypeForFile(assetManifestStore, path);
+    try {
+      await projectFolder.renameFile(path, nextPath);
+      thumbnailCache.invalidate(path);
+      thumbnailCache.invalidate(nextPath);
+      const replacedEntries = assetManifestStore.getEntriesByUri(nextPath);
+      if (replacedEntries.length > 0) {
+        assetManifestStore.removeEntriesByUri(nextPath);
+      }
+      const renamedEntries = assetManifestStore.renameUri(path, nextPath);
+      if (renamedEntries.length > 0 || replacedEntries.length > 0) {
+        await assetManifestStore.save();
+      }
+
+      commandStack.execute(
+        createReplaceAssetReferencesCommand(
+          world,
+          { uris: [path] },
+          { uri: nextPath },
+          `Update ${fileNameForPath(path)} references`
+        )
+      );
+
+      if (type) {
+        reloadAsset(type, [
+          ...previousUris,
+          ...getAssetUrisForFile(assetManifestStore, nextPath),
+        ]);
+      }
+      await refresh();
+      setSelectedFolderPath(folderPathForFile(nextPath));
+      await inspectFileAsset(
+        nextPath,
+        assetTypeForFile(assetManifestStore, nextPath)
+      );
+    } catch (err) {
+      console.warn("Failed to rename asset:", path, err);
+    }
+  }
+
+  function handleClearReferences(path: string) {
+    const uris = getAssetUrisForFile(assetManifestStore, path);
+    const usages = findAssetUsages(world, { uris });
+    if (usages.length === 0) {
+      return;
+    }
+
+    const users = Array.from(new Set(usages.map((usage) => usage.entityName)));
+    const ok = window.confirm(
+      `Clear ${usages.length} scene reference${
+        usages.length === 1 ? "" : "s"
+      } to "${path}"?\n\n${users.join(", ")}`
+    );
+    if (!ok) {
+      return;
+    }
+
+    commandStack.execute(
+      createClearAssetReferencesCommand(
+        world,
+        { uris },
+        `Clear ${fileNameForPath(path)} references`
+      )
+    );
+  }
+
+  function handleReplaceReferences(path: string) {
+    const uris = getAssetUrisForFile(assetManifestStore, path);
+    const usages = findAssetUsages(world, { uris });
+    if (usages.length === 0) {
+      return;
+    }
+
+    const input = window.prompt("Replacement asset URI or path:", "");
+    if (!input) {
+      return;
+    }
+    const replacementInput = input.trim();
+    if (!replacementInput) {
+      return;
+    }
+
+    const replacementUri = stableUriForPathIfCataloged(
+      assetManifestStore,
+      replacementInput
+    );
+    const replacementPath = assetManifestStore.resolveCatalogUri(replacementUri);
+    const sourceType = assetTypeForFile(assetManifestStore, path);
+    const replacementType = assetTypeForFile(
+      assetManifestStore,
+      replacementPath
+    );
+    if (
+      sourceType &&
+      replacementType &&
+      !isTypeCompatible(sourceType, replacementType)
+    ) {
+      const ok = window.confirm(
+        `Expected ${sourceType}, but replacement looks like ${replacementType}. Replace references anyway?`
+      );
+      if (!ok) {
+        return;
+      }
+    }
+
+    const changed = commandStack.execute(
+      createReplaceAssetReferencesCommand(
+        world,
+        { uris },
+        { uri: replacementUri },
+        `Replace ${fileNameForPath(path)} references`
+      )
+    );
+    if (changed) {
+      reloadFileAsset(replacementPath, [replacementUri]);
+    }
+  }
+
   async function handleDelete(path: string) {
     const catalogEntries = assetManifestStore.getEntriesByUri(path);
     const assetUris = [
@@ -873,7 +1173,9 @@ export function AssetBrowser({
         lines.push(`Manifest dependencies: ${dependencyUsers.join(", ")}`);
       }
       const ok = window.confirm(
-        `"${path}" is referenced by:\n${lines.join("\n")}\n\nDelete anyway?`,
+        `"${path}" is referenced by:\n${lines.join(
+          "\n"
+        )}\n\nDelete file anyway? Scene references will remain unresolved unless you clear or replace them first.`,
       );
       if (!ok) return;
     }
@@ -1069,7 +1371,11 @@ export function AssetBrowser({
               thumbnailCache={thumbnailCache}
               assetManifestStore={assetManifestStore}
               assetDiagnostics={assetDiagnostics}
+              usageCountForFile={usageCountForFile}
               onDelete={handleDelete}
+              onRename={handleRename}
+              onClearReferences={handleClearReferences}
+              onReplaceReferences={handleReplaceReferences}
               onInspectFile={inspectFileAsset}
               onInspectSubAsset={inspectSubAsset}
               onOpenContainer={handleSelectFolder}
