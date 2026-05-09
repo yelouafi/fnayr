@@ -40,6 +40,12 @@ import { AssetInspector } from "./AssetInspector";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
+import {
+  canAddComponentType,
+  getComponentAddOptionGroups,
+  getComponentAuthoringPolicy,
+  isComponentRemovable,
+} from "./componentAuthoringPolicy";
 import { SchemaField } from "./fields/SchemaField";
 import {
   createRemoveComponentCommand,
@@ -337,8 +343,9 @@ export function EntityInspector() {
   const componentTypes = allKeys.filter((type) =>
     world.hasComponent(selectedEntity, type)
   );
-  const availableComponents = allKeys.filter(
-    (type) => !world.hasComponent(selectedEntity, type)
+  const componentAddOptionGroups = getComponentAddOptionGroups(
+    world.registry,
+    componentTypes
   );
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
@@ -349,6 +356,10 @@ export function EntityInspector() {
     const sepIdx = raw.indexOf("::");
     if (sepIdx === -1) {
       const type = raw as ComponentKey;
+      if (!canAddComponentType(world.registry, componentTypes, type)) {
+        return;
+      }
+
       const schema = world.registry[type] as SchemaLike;
       const defaultValue = getComponentDefaultValue({
         type,
@@ -369,6 +380,10 @@ export function EntityInspector() {
     } else {
       const type = raw.slice(0, sepIdx) as ComponentKey;
       const variant = raw.slice(sepIdx + 2);
+      if (!canAddComponentType(world.registry, componentTypes, type)) {
+        return;
+      }
+
       const schema = world.registry[type] as unknown as TaggedUnionSchema;
       const defaultValue = getComponentDefaultValue({
         type,
@@ -391,6 +406,10 @@ export function EntityInspector() {
   }
 
   function handleRemoveComponent(type: ComponentKey) {
+    if (!isComponentRemovable(type)) {
+      return;
+    }
+
     commandStack.execute(
       createRemoveComponentCommand(world, selectedEntity!, type)
     );
@@ -469,6 +488,7 @@ export function EntityInspector() {
         const data = world.getComponent(selectedEntity, type);
         const isCollapsed = collapsed[type];
         const isTransform3D = type === "Transform3D";
+        const policy = getComponentAuthoringPolicy(type);
         const componentDiagnostics = diagnostics.filter(
           (diagnostic) => diagnostic.componentType === type
         );
@@ -525,16 +545,18 @@ export function EntityInspector() {
                 {type}
                 <AssetDiagnosticSummary diagnostics={componentDiagnostics} />
               </span>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleRemoveComponent(type);
-                }}
-                className="text-muted hover:text-danger cursor-pointer p-0.5 rounded hover:bg-danger-dim"
-                title={`Remove ${type}`}
-              >
-                <X size={11} strokeWidth={2} />
-              </button>
+              {policy.removable && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleRemoveComponent(type);
+                  }}
+                  className="text-muted hover:text-danger cursor-pointer p-0.5 rounded hover:bg-danger-dim"
+                  title={`Remove ${policy.label}`}
+                >
+                  <X size={11} strokeWidth={2} />
+                </button>
+              )}
             </div>
             {!isCollapsed && (
               <div className="px-3 py-2">
@@ -608,7 +630,7 @@ export function EntityInspector() {
         );
       })}
 
-      {availableComponents.length > 0 && (
+      {componentAddOptionGroups.length > 0 && (
         <div className="px-3 py-2.5">
           <select
             onChange={handleAddComponent}
@@ -618,26 +640,15 @@ export function EntityInspector() {
             <option value="" disabled>
               + Add Component...
             </option>
-            {availableComponents.map((type) => {
-              const schema = world.registry[type] as SchemaLike;
-              if (schema.type === "taggedUnion") {
-                const tu = schema as TaggedUnionSchema;
-                return (
-                  <optgroup key={type} label={type}>
-                    {Object.keys(tu.variants).map((variant) => (
-                      <option key={variant} value={`${type}::${variant}`}>
-                        {variant}
-                      </option>
-                    ))}
-                  </optgroup>
-                );
-              }
-              return (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              );
-            })}
+            {componentAddOptionGroups.map((group) => (
+              <optgroup key={group.label} label={group.label}>
+                {group.options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </optgroup>
+            ))}
           </select>
         </div>
       )}

@@ -2,6 +2,7 @@ export * from "./AssetBrowser";
 export * from "./AssetDiagnosticsBadge";
 export * from "./AssetInspector";
 export * from "./AssetInspectorContext";
+export * from "./componentAuthoringPolicy";
 export * from "./EditorReactContext";
 export * from "./EditorToolbar";
 export * from "./EntityInspector";

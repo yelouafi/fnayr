@@ -9,6 +9,12 @@ import {
   getLocalTransformFromInspectorValue,
   getTransformInspectorValue,
 } from "./EntityInspector";
+import {
+  canAddComponentType,
+  getComponentAddOptionGroups,
+  getComponentAuthoringPolicy,
+  isComponentRemovable,
+} from "./componentAuthoringPolicy";
 
 function makeAssetManifestStore(): AssetManifestStore {
   return {
@@ -149,4 +155,106 @@ describe("EntityInspector helpers", () => {
     });
   });
 
+});
+
+describe("component authoring policy", () => {
+  const registry = {
+    Meta: s.object({ name: s.string({ default: "" }) }),
+    Transform3D: s.object({
+      position: s.tuple([s.number(), s.number(), s.number()]),
+      rotation: s.tuple([s.number(), s.number(), s.number(), s.number()]),
+      scale: s.tuple([s.number(), s.number(), s.number()]),
+    }),
+    MeshRenderer: s.object({}),
+    ModelRenderer: s.object({}),
+    DirectionalLight: s.object({ intensity: s.number({ default: 1 }) }),
+    PointLight: s.object({ intensity: s.number({ default: 1 }) }),
+    PerspectiveCamera: s.object({ fov: s.number({ default: 60 }) }),
+    OrthographicCamera: s.object({ zoom: s.number({ default: 1 }) }),
+    Spin: s.object({ speed: s.number({ default: 1 }) }),
+    CustomGameplay: s.object({ enabled: s.boolean({ default: true }) }),
+    LightMode: s.tagged("kind", {
+      warm: s.object({
+        kind: s.literal("warm"),
+        intensity: s.number({ default: 2 }),
+      }),
+      cool: s.object({
+        kind: s.literal("cool"),
+        intensity: s.number({ default: 3 }),
+      }),
+    }),
+  } as const;
+
+  function optionValues(existing: string[]) {
+    return getComponentAddOptionGroups(registry, existing).flatMap((group) =>
+      group.options.map((option) => option.value)
+    );
+  }
+
+  it("marks core components as non-removable", () => {
+    expect(isComponentRemovable("Meta")).toBe(false);
+    expect(isComponentRemovable("Transform3D")).toBe(false);
+    expect(isComponentRemovable("MeshRenderer")).toBe(true);
+  });
+
+  it("uses readable labels and groups known components", () => {
+    expect(getComponentAuthoringPolicy("MeshRenderer")).toMatchObject({
+      label: "Mesh Renderer",
+      group: "Rendering",
+    });
+    expect(getComponentAuthoringPolicy("CustomGameplay")).toMatchObject({
+      label: "CustomGameplay",
+      group: "Other",
+    });
+  });
+
+  it("hides existing components and mutually-exclusive peers from the add menu", () => {
+    const options = optionValues([
+      "Meta",
+      "Transform3D",
+      "MeshRenderer",
+      "DirectionalLight",
+      "PerspectiveCamera",
+    ]);
+
+    expect(options).not.toContain("Meta");
+    expect(options).not.toContain("Transform3D");
+    expect(options).not.toContain("MeshRenderer");
+    expect(options).not.toContain("ModelRenderer");
+    expect(options).not.toContain("PointLight");
+    expect(options).not.toContain("OrthographicCamera");
+    expect(options).toContain("Spin");
+    expect(options).toContain("CustomGameplay");
+  });
+
+  it("groups add options by authoring category", () => {
+    const groups = getComponentAddOptionGroups(registry, [
+      "Meta",
+      "Transform3D",
+    ]);
+
+    expect(groups.map((group) => group.label)).toEqual([
+      "Rendering",
+      "Lighting",
+      "Camera",
+      "Behavior",
+      "Other",
+    ]);
+  });
+
+  it("creates add options for tagged-union variants", () => {
+    const options = optionValues(["Meta", "Transform3D"]);
+
+    expect(options).toContain("LightMode::warm");
+    expect(options).toContain("LightMode::cool");
+  });
+
+  it("rejects manual add attempts for exclusive peers", () => {
+    expect(
+      canAddComponentType(registry, ["PerspectiveCamera"], "OrthographicCamera")
+    ).toBe(false);
+    expect(canAddComponentType(registry, ["PerspectiveCamera"], "Spin")).toBe(
+      true
+    );
+  });
 });
