@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NumberSchema } from "@fnayr/ecs";
-import { isMixedValue, type MixedValue } from "./mixedValue";
 
 const DRAG_THRESHOLD = 3; // px before a mousedown becomes a drag
 const DRAG_SPEED = 0.05; // value change per pixel of mouse movement
 
 export type DraggableNumberProps = {
-  value: number | MixedValue;
+  value: number;
   schema: NumberSchema;
   label: string;
   onChange: (v: number) => void;
@@ -43,8 +42,6 @@ export function DraggableNumber({
   onDragEnd,
   speed = DRAG_SPEED,
 }: DraggableNumberProps) {
-  const isMixed = isMixedValue(value);
-  const numericValue = isMixed ? 0 : value;
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -73,17 +70,12 @@ export function DraggableNumber({
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (editing) return;
-    if (isMixed) {
-      setEditText("");
-      setEditing(true);
-      return;
-    }
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     dragState.current = {
       startX: e.clientX,
       startY: e.clientY,
-      startValue: numericValue,
+      startValue: value,
       dragging: false,
     };
   };
@@ -122,7 +114,7 @@ export function DraggableNumber({
       onDragEnd?.();
     } else if (ds) {
       // It was a click — enter edit mode
-      setEditText(format(numericValue));
+      setEditText(format(value));
       setEditing(true);
     }
   };
@@ -146,7 +138,6 @@ export function DraggableNumber({
           ref={inputRef}
           type="number"
           value={editText}
-          placeholder={isMixed ? "mixed" : undefined}
           step={schema.integer ? 1 : 0.1}
           min={schema.min}
           max={schema.max}
@@ -174,13 +165,13 @@ export function DraggableNumber({
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setEditText(isMixed ? "" : format(numericValue));
+            setEditText(format(value));
             setEditing(true);
           }
         }}
         className="bg-input border border-subtle rounded px-1.5 py-0.5 w-full text-primary min-w-0 cursor-ew-resize select-none truncate font-mono text-body hover:border-border focus:border-focus outline-none"
       >
-      {isMixed ? "mixed" : format(numericValue)}
+      {format(value)}
       </span>
     </label>
   );

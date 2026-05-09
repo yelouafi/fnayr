@@ -21,11 +21,8 @@ import { getDefault } from "@fnayr/ecs";
 import type {
   EcsWorld,
   Hierarchy,
-  ObjectSchema,
-  OptionalSchema,
   SchemaLike,
   TaggedUnionSchema,
-  TupleSchema,
 } from "@fnayr/ecs";
 import type {
   MeshRendererData,
@@ -45,14 +42,9 @@ import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
 import { SchemaField } from "./fields/SchemaField";
 import {
-  MIXED_VALUE,
-  isMixedValue,
-} from "./fields/mixedValue";
-import {
-  createCompositeCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
-  createSetComponentSnapshotsCommand,
+  createSetComponentSnapshotCommand,
   cloneTransform3D,
   getWorldTransform3D,
   identityTransform3D,
@@ -69,16 +61,13 @@ type ComponentValueSnapshot =
   | { exists: false };
 
 type ComponentDragEdit = {
-  entities: number[];
+  entity: number;
   type: ComponentKey;
-  previous: Map<number, ComponentValueSnapshot>;
+  previous: ComponentValueSnapshot;
   cleanup: () => void;
 };
 
 function cloneInspectorValue<T>(value: T): T {
-  if (isMixedValue(value)) {
-    return value;
-  }
   if (isTransform3DLike(value)) {
     return cloneTransform3D(value) as T;
   }
@@ -89,246 +78,6 @@ function cloneInspectorValue<T>(value: T): T {
     return structuredClone(value);
   }
   return JSON.parse(JSON.stringify(value)) as T;
-}
-
-function inspectorValuesEqual(left: unknown, right: unknown): boolean {
-  return JSON.stringify(left) === JSON.stringify(right);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-export function getInspectorSelectionEntities({
-  world,
-  selectedEntity,
-  selectedEntities,
-}: {
-  world: EcsWorld<any>;
-  selectedEntity: number | null;
-  selectedEntities: readonly number[];
-}): number[] {
-  const entities = selectedEntities.filter((entity) => world.isAlive(entity));
-  if (
-    entities.length === 0 &&
-    selectedEntity !== null &&
-    world.isAlive(selectedEntity)
-  ) {
-    return [selectedEntity];
-  }
-  return entities;
-}
-
-export function getSharedComponentTypes(
-  world: EcsWorld<any>,
-  entities: readonly number[]
-): string[] {
-  const allKeys = Object.keys(world.registry);
-  if (entities.length === 0) {
-    return [];
-  }
-  return allKeys.filter((type) =>
-    entities.every((entity) => world.hasComponent(entity, type))
-  );
-}
-
-export function getAddableComponentTypes(
-  world: EcsWorld<any>,
-  entities: readonly number[]
-): string[] {
-  const allKeys = Object.keys(world.registry);
-  if (entities.length === 0) {
-    return [];
-  }
-  return allKeys.filter((type) =>
-    entities.some((entity) => !world.hasComponent(entity, type))
-  );
-}
-
-export function getMixedInspectorValue(
-  schema: SchemaLike,
-  values: readonly unknown[]
-): unknown {
-  if (values.length === 0) {
-    return MIXED_VALUE;
-  }
-  if (values.every((value) => inspectorValuesEqual(value, values[0]))) {
-    return cloneInspectorValue(values[0]);
-  }
-
-  switch (schema.type) {
-    case "object": {
-      if (!values.every(isRecord)) {
-        return MIXED_VALUE;
-      }
-      const objectSchema = schema as ObjectSchema;
-      const first = cloneInspectorValue(values[0]) as Record<string, unknown>;
-      const next: Record<string, unknown> = { ...first };
-      for (const [key, propSchema] of Object.entries(objectSchema.properties)) {
-        next[key] = getMixedInspectorValue(
-          propSchema as SchemaLike,
-          values.map((value) => (value as Record<string, unknown>)[key])
-        );
-      }
-      return next;
-    }
-    case "tuple": {
-      const tupleSchema = schema as TupleSchema;
-      if (
-        tupleSchema.meta?.kind === "color" ||
-        tupleSchema.meta?.kind === "euler" ||
-        !values.every(
-          (value) =>
-            Array.isArray(value) && value.length === tupleSchema.items.length
-        )
-      ) {
-        return MIXED_VALUE;
-      }
-      return tupleSchema.items.map((itemSchema, index) =>
-        getMixedInspectorValue(
-          itemSchema,
-          values.map((value) => (value as unknown[])[index])
-        )
-      );
-    }
-    case "optional": {
-      const optionalSchema = schema as OptionalSchema;
-      const enabled = values.map((value) => value !== undefined && value !== null);
-      if (!enabled.every((value) => value === enabled[0])) {
-        return MIXED_VALUE;
-      }
-      return enabled[0]
-        ? getMixedInspectorValue(optionalSchema.inner, values)
-        : cloneInspectorValue(values[0]);
-    }
-    case "taggedUnion": {
-      const taggedUnion = schema as TaggedUnionSchema;
-      const tagKey = taggedUnion.tag ?? "kind";
-      if (!values.every(isRecord)) {
-        return MIXED_VALUE;
-      }
-      const activeVariant = (values[0] as Record<string, unknown>)[tagKey];
-      if (
-        typeof activeVariant !== "string" ||
-        !values.every(
-          (value) => (value as Record<string, unknown>)[tagKey] === activeVariant
-        )
-      ) {
-        return MIXED_VALUE;
-      }
-      const variantSchema = taggedUnion.variants[activeVariant];
-      if (!variantSchema) {
-        return MIXED_VALUE;
-      }
-      const first = cloneInspectorValue(values[0]) as Record<string, unknown>;
-      const next: Record<string, unknown> = { ...first, [tagKey]: activeVariant };
-      for (const [key, propSchema] of Object.entries(variantSchema.properties)) {
-        if (key === tagKey) {
-          continue;
-        }
-        next[key] = getMixedInspectorValue(
-          propSchema as SchemaLike,
-          values.map((value) => (value as Record<string, unknown>)[key])
-        );
-      }
-      return next;
-    }
-    default:
-      return MIXED_VALUE;
-  }
-}
-
-export function applyMixedInspectorValue({
-  schema,
-  base,
-  value,
-}: {
-  schema: SchemaLike;
-  base: unknown;
-  value: unknown;
-}): unknown {
-  if (isMixedValue(value)) {
-    return cloneInspectorValue(base);
-  }
-
-  switch (schema.type) {
-    case "object": {
-      if (!isRecord(base) || !isRecord(value)) {
-        return cloneInspectorValue(value);
-      }
-      const objectSchema = schema as ObjectSchema;
-      const next: Record<string, unknown> = { ...cloneInspectorValue(base) };
-      for (const [key, propSchema] of Object.entries(objectSchema.properties)) {
-        if (key in value) {
-          next[key] = applyMixedInspectorValue({
-            schema: propSchema as SchemaLike,
-            base: base[key],
-            value: value[key],
-          });
-        }
-      }
-      return next;
-    }
-    case "tuple": {
-      const tupleSchema = schema as TupleSchema;
-      if (!Array.isArray(base) || !Array.isArray(value)) {
-        return cloneInspectorValue(value);
-      }
-      return tupleSchema.items.map((itemSchema, index) =>
-        applyMixedInspectorValue({
-          schema: itemSchema,
-          base: base[index],
-          value: value[index],
-        })
-      );
-    }
-    case "optional": {
-      const optionalSchema = schema as OptionalSchema;
-      if (value === undefined || value === null) {
-        return value;
-      }
-      if (base === undefined || base === null) {
-        return cloneInspectorValue(value);
-      }
-      return applyMixedInspectorValue({
-        schema: optionalSchema.inner,
-        base,
-        value,
-      });
-    }
-    case "taggedUnion": {
-      if (!isRecord(base) || !isRecord(value)) {
-        return cloneInspectorValue(value);
-      }
-      const taggedUnion = schema as TaggedUnionSchema;
-      const tagKey = taggedUnion.tag ?? "kind";
-      const activeVariant = value[tagKey];
-      if (
-        typeof activeVariant !== "string" ||
-        base[tagKey] !== activeVariant ||
-        !taggedUnion.variants[activeVariant]
-      ) {
-        return cloneInspectorValue(value);
-      }
-      const variantSchema = taggedUnion.variants[activeVariant];
-      const next: Record<string, unknown> = {
-        ...cloneInspectorValue(base),
-        [tagKey]: activeVariant,
-      };
-      for (const [key, propSchema] of Object.entries(variantSchema.properties)) {
-        if (key !== tagKey && key in value) {
-          next[key] = applyMixedInspectorValue({
-            schema: propSchema as SchemaLike,
-            base: base[key],
-            value: value[key],
-          });
-        }
-      }
-      return next;
-    }
-    default:
-      return cloneInspectorValue(value);
-  }
 }
 
 export function getTransformInspectorValue({
@@ -584,139 +333,13 @@ export function EntityInspector() {
     return <EmptyInspector label="Entity not alive" />;
   }
 
-  const inspectedEntities = getInspectorSelectionEntities({
-    world,
-    selectedEntity,
-    selectedEntities,
-  });
-  const isBatchSelection = inspectedEntities.length > 1;
-  const componentTypes = getSharedComponentTypes(
-    world,
-    inspectedEntities
-  ) as ComponentKey[];
-  const availableComponents = getAddableComponentTypes(
-    world,
-    inspectedEntities
-  ) as ComponentKey[];
-
-  function entitiesWithComponent(type: ComponentKey): number[] {
-    return inspectedEntities.filter((entity) => world.hasComponent(entity, type));
-  }
-
-  function getComponentDisplayValue(
-    entity: number,
-    type: ComponentKey,
-    data: unknown
-  ): unknown {
-    return type === "Transform3D"
-      ? getTransformInspectorValue({
-          world,
-          hierarchy,
-          entity,
-          value: data,
-          space: transformSpace,
-        })
-      : data;
-  }
-
-  function getComponentLocalValue(
-    entity: number,
-    type: ComponentKey,
-    value: unknown
-  ): unknown {
-    return type === "Transform3D"
-      ? getLocalTransformFromInspectorValue({
-          world,
-          hierarchy,
-          entity,
-          value,
-          space: transformSpace,
-        })
-      : value;
-  }
-
-  function getComponentInspectorValue(
-    type: ComponentKey,
-    schema: SchemaLike
-  ): unknown {
-    const entities = entitiesWithComponent(type);
-    const values = entities.map((entity) =>
-      getComponentDisplayValue(
-        entity,
-        type,
-        world.getComponent(entity, type)
-      )
-    );
-    return getMixedInspectorValue(schema, values);
-  }
-
-  function createBatchComponentEditCommand(
-    type: ComponentKey,
-    schema: SchemaLike,
-    inspectorValue: unknown,
-    label = `Edit ${type}`
-  ) {
-    const edits = entitiesWithComponent(type).map((entity) => {
-      const base = world.getComponent(entity, type);
-      const displayBase = getComponentDisplayValue(entity, type, base);
-      const displayNext = applyMixedInspectorValue({
-        schema,
-        base: displayBase,
-        value: inspectorValue,
-      });
-      const next = getComponentLocalValue(entity, type, displayNext);
-      return {
-        entity,
-        type,
-        previous: snapshotComponentValue(entity, type),
-        next: { exists: true, data: next } as const,
-      };
-    });
-    return createSetComponentSnapshotsCommand(world, edits as never, label);
-  }
-
-  function previewBatchComponentEdit(
-    type: ComponentKey,
-    schema: SchemaLike,
-    inspectorValue: unknown
-  ): void {
-    store.runWithoutDirty(() => {
-      for (const entity of entitiesWithComponent(type)) {
-        const base = world.getComponent(entity, type);
-        const displayBase = getComponentDisplayValue(entity, type, base);
-        const displayNext = applyMixedInspectorValue({
-          schema,
-          base: displayBase,
-          value: inspectorValue,
-        });
-        world.setComponent(
-          entity,
-          type,
-          getComponentLocalValue(entity, type, displayNext) as never
-        );
-      }
-    });
-  }
-
-  function focusAddedComponent(type: ComponentKey): void {
-    setCollapsed((prev) => ({ ...prev, [type]: false }));
-    store.clearSelectedComponentType();
-  }
-
-  function commandLabelForSelection(single: string, batch: string): string {
-    return inspectedEntities.length > 1 ? batch : single;
-  }
-
-  const headerEntityLabel = isBatchSelection
-    ? inspectedEntities.map((entity) => `#${entity}`).join(", ")
-    : `#${selectedEntity}`;
-
-  if (inspectedEntities.length === 0) {
-    return <EmptyInspector label="No live selected entities" />;
-  }
-
-  // The add menu lists components that are absent from at least one selected
-  // entity; executing it fills in only the missing entities.
+  const allKeys = Object.keys(world.registry) as ComponentKey[];
+  const componentTypes = allKeys.filter((type) =>
+    world.hasComponent(selectedEntity, type)
+  );
+  const availableComponents = allKeys.filter(
+    (type) => !world.hasComponent(selectedEntity, type)
+  );
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
     const raw = e.target.value;
@@ -733,22 +356,15 @@ export function EntityInspector() {
         assetManifestStore,
         projectFolderOpen: projectFolder.isOpen,
       });
-      const command = createCompositeCommand(
-        commandLabelForSelection(`Add ${type}`, `Add ${type} to Selection`),
-        inspectedEntities
-          .filter((entity) => !world.hasComponent(entity, type))
-          .map((entity) =>
-            createSetComponentCommand(
-              world,
-              entity,
-              type,
-              defaultValue as never,
-              `Add ${type}`
-            )
-          )
+      const command = createSetComponentCommand(
+        world,
+        selectedEntity!,
+        type,
+        defaultValue as never,
+        `Add ${type}`
       );
       if (commandStack.execute(command)) {
-        focusAddedComponent(type);
+        store.focusEntityComponent(selectedEntity!, type);
       }
     } else {
       const type = raw.slice(0, sepIdx) as ComponentKey;
@@ -761,34 +377,22 @@ export function EntityInspector() {
         assetManifestStore,
         projectFolderOpen: projectFolder.isOpen,
       });
-      const command = createCompositeCommand(
-        commandLabelForSelection(`Add ${type}`, `Add ${type} to Selection`),
-        inspectedEntities
-          .filter((entity) => !world.hasComponent(entity, type))
-          .map((entity) =>
-            createSetComponentCommand(
-              world,
-              entity,
-              type,
-              defaultValue as never,
-              `Add ${type}`
-            )
-          )
+      const command = createSetComponentCommand(
+        world,
+        selectedEntity!,
+        type,
+        defaultValue as never,
+        `Add ${type}`
       );
       if (commandStack.execute(command)) {
-        focusAddedComponent(type);
+        store.focusEntityComponent(selectedEntity!, type);
       }
     }
   }
 
   function handleRemoveComponent(type: ComponentKey) {
     commandStack.execute(
-      createCompositeCommand(
-        commandLabelForSelection(`Remove ${type}`, `Remove ${type} from Selection`),
-        entitiesWithComponent(type).map((entity) =>
-          createRemoveComponentCommand(world, entity, type)
-        )
-      )
+      createRemoveComponentCommand(world, selectedEntity!, type)
     );
   }
 
@@ -813,14 +417,10 @@ export function EntityInspector() {
     const commit = () => commitComponentDragEdit(type);
     window.addEventListener("pointerup", commit, { once: true });
     window.addEventListener("pointercancel", commit, { once: true });
-    const previous = new Map<number, ComponentValueSnapshot>();
-    for (const entity of entitiesWithComponent(type)) {
-      previous.set(entity, snapshotComponentValue(entity, type));
-    }
     componentDragEditRef.current = {
-      entities: entitiesWithComponent(type),
+      entity: selectedEntity,
       type,
-      previous,
+      previous: snapshotComponentValue(selectedEntity, type),
       cleanup: () => {
         window.removeEventListener("pointerup", commit);
         window.removeEventListener("pointercancel", commit);
@@ -835,16 +435,18 @@ export function EntityInspector() {
     }
     edit.cleanup();
     componentDragEditRef.current = null;
+    if (!world.isAlive(edit.entity)) {
+      return;
+    }
+
     commandStack.execute(
-      createSetComponentSnapshotsCommand(
+      createSetComponentSnapshotCommand(
         world,
-        edit.entities.map((entity) => ({
-          entity,
-          type: edit.type,
-          previous: edit.previous.get(entity) ?? { exists: false },
-          next: snapshotComponentValue(entity, edit.type),
-        })) as never,
-        commandLabelForSelection("Edit Transform", "Edit Transforms")
+        edit.entity,
+        edit.type,
+        edit.previous as never,
+        snapshotComponentValue(edit.entity, edit.type) as never,
+        "Edit Transform"
       )
     );
   }
@@ -854,10 +456,10 @@ export function EntityInspector() {
       {/* Panel header */}
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center gap-2">
         <span>Inspector</span>
-        <span className="text-header font-mono text-muted/60 font-normal normal-case tracking-normal">{headerEntityLabel}</span>
-        {isBatchSelection && (
+        <span className="text-header font-mono text-muted/60 font-normal normal-case tracking-normal">#{selectedEntity}</span>
+        {selectedEntities.length > 1 && (
           <span className="ml-auto text-header text-muted/60 font-normal normal-case tracking-normal">
-            {inspectedEntities.length} selected
+            {selectedEntities.length} selected
           </span>
         )}
       </div>
@@ -865,7 +467,6 @@ export function EntityInspector() {
       {componentTypes.map((type) => {
         const schema = world.registry[type] as SchemaLike;
         const data = world.getComponent(selectedEntity, type);
-        const inspectorValue = getComponentInspectorValue(type, schema);
         const isCollapsed = collapsed[type];
         const isTransform3D = type === "Transform3D";
         const componentDiagnostics = diagnostics.filter(
@@ -875,23 +476,34 @@ export function EntityInspector() {
           const activeEdit = componentDragEditRef.current;
           if (
             activeEdit &&
+            activeEdit.entity === selectedEntity &&
             activeEdit.type === type
           ) {
-            previewBatchComponentEdit(type, schema, newValue);
+            store.runWithoutDirty(() => {
+              world.setComponent(selectedEntity, type, newValue as never);
+            });
             return;
           }
 
           commandStack.execute(
-            createBatchComponentEditCommand(
+            createSetComponentCommand(
+              world,
+              selectedEntity,
               type,
-              schema,
-              newValue,
-              commandLabelForSelection(`Edit ${type}`, `Edit ${type} on Selection`)
+              newValue as never
             )
           );
         };
         const handleTransformInspectorChange = (newValue: unknown) => {
-          handleComponentChange(newValue);
+          handleComponentChange(
+            getLocalTransformFromInspectorValue({
+              world,
+              hierarchy,
+              entity: selectedEntity,
+              value: newValue,
+              space: transformSpace,
+            })
+          );
         };
 
         return (
@@ -926,12 +538,12 @@ export function EntityInspector() {
             </div>
             {!isCollapsed && (
               <div className="px-3 py-2">
-                {type === "MeshRenderer" && !isBatchSelection ? (
+                {type === "MeshRenderer" ? (
                   <MeshRendererInspector
                     value={data as MeshRendererData}
                     onChange={handleComponentChange as (value: MeshRendererData) => void}
                   />
-                ) : type === "ModelRenderer" && !isBatchSelection ? (
+                ) : type === "ModelRenderer" ? (
                   <ModelRendererInspector
                     value={data as ModelRendererData}
                     diagnostics={componentDiagnostics}
@@ -956,7 +568,13 @@ export function EntityInspector() {
                       ))}
                     </div>
                     <SchemaField
-                      value={inspectorValue}
+                      value={getTransformInspectorValue({
+                        world,
+                        hierarchy,
+                        entity: selectedEntity,
+                        value: data,
+                        space: transformSpace,
+                      })}
                       schema={schema}
                       onDragStart={() => beginComponentDragEdit(type)}
                       onDragEnd={() => commitComponentDragEdit(type)}
@@ -965,7 +583,7 @@ export function EntityInspector() {
                   </div>
                 ) : (
                   <SchemaField
-                    value={inspectorValue}
+                    value={data}
                     schema={schema}
                     onDragStart={
                       isTransform3D

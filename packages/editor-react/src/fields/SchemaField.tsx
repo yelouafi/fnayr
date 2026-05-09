@@ -22,7 +22,6 @@ import { TaggedUnionField } from "./TaggedUnionField";
 import { EulerField } from "./EulerField";
 import { AssetRefField } from "./AssetRefField";
 import { TextureSlotField, type TextureRef } from "./TextureSlotField";
-import { containsMixedValue, isMixedValue } from "./mixedValue";
 
 const assetRefLiteralTypes = new Set([
   "texture",
@@ -57,14 +56,6 @@ type Props = {
   onDragStart?: () => void;
   onDragEnd?: () => void;
 };
-
-function MixedReadout() {
-  return (
-    <span className="inline-flex min-h-6 items-center rounded border border-subtle bg-input px-1.5 py-0.5 font-mono text-body text-muted">
-      mixed
-    </span>
-  );
-}
 
 export function SchemaField({
   value,
@@ -119,9 +110,6 @@ export function SchemaField({
 
       // Color tuple (3 or 4 elements, detected via meta)
       if (tupleSchema.meta?.kind === "color") {
-        if (isMixedValue(value) || containsMixedValue(value)) {
-          return <MixedReadout />;
-        }
         return (
           <ColorField
             value={value as number[]}
@@ -136,9 +124,6 @@ export function SchemaField({
         items.length === 3 &&
         items.every((item) => item.type === "number")
       ) {
-        if (isMixedValue(value)) {
-          return <MixedReadout />;
-        }
         return (
           <Vec3Field
             value={value as [number, number, number]}
@@ -155,13 +140,7 @@ export function SchemaField({
         items.length === 4 &&
         items.every((item) => item.type === "number")
       ) {
-        if (isMixedValue(value)) {
-          return <MixedReadout />;
-        }
         if (tupleSchema.meta?.kind === "euler") {
-          if (containsMixedValue(value)) {
-            return <MixedReadout />;
-          }
           return (
             <EulerField
               value={value as [number, number, number, number]}
@@ -186,9 +165,6 @@ export function SchemaField({
 
       // Generic tuple fallback
       const arr = value as unknown[];
-      if (isMixedValue(value) || !Array.isArray(arr)) {
-        return <MixedReadout />;
-      }
       return (
         <div className="flex flex-col gap-1">
           {items.map((itemSchema, i) => (
@@ -215,13 +191,7 @@ export function SchemaField({
 
     case "object": {
       const objSchema = schema as ObjectSchema;
-      if (isMixedValue(value)) {
-        return <MixedReadout />;
-      }
       if (isAssetRefSchema(objSchema)) {
-        if (containsMixedValue(value)) {
-          return <MixedReadout />;
-        }
         return (
           <AssetRefField
             value={value as Record<string, unknown>}
@@ -242,9 +212,6 @@ export function SchemaField({
     }
 
     case "taggedUnion":
-      if (isMixedValue(value)) {
-        return <MixedReadout />;
-      }
       return (
         <TaggedUnionField
           value={value as Record<string, unknown>}
@@ -255,9 +222,6 @@ export function SchemaField({
 
     case "optional": {
       const optSchema = schema as OptionalSchema;
-      if (isMixedValue(value)) {
-        return <MixedReadout />;
-      }
       const enabled = value !== undefined && value !== null;
 
       if (isTextureAssetRefSchema(optSchema.inner)) {

@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NumberSchema } from "@fnayr/ecs";
-import { isMixedValue, type MixedValue } from "./mixedValue";
 
 const DRAG_THRESHOLD = 3;
 const DRAG_SPEED = 0.05;
 
 type Props = {
   label?: string;
-  value: number | MixedValue;
+  value: number;
   schema: NumberSchema;
   onChange: (value: number) => void;
   onDragStart?: () => void;
@@ -36,8 +35,6 @@ export function NumberField({
 }: Props) {
   const hasRange = schema.min !== undefined && schema.max !== undefined;
   const step = schema.integer ? 1 : hasRange ? 0.01 : 0.1;
-  const isMixed = isMixedValue(value);
-  const numericValue = isMixed ? 0 : value;
 
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
@@ -64,17 +61,12 @@ export function NumberField({
 
   const handlePointerDown = (e: React.PointerEvent) => {
     if (editing) return;
-    if (isMixed) {
-      setEditText("");
-      setEditing(true);
-      return;
-    }
     e.preventDefault();
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
     dragState.current = {
       startX: e.clientX,
       startY: e.clientY,
-      startValue: numericValue,
+      startValue: value,
       dragging: false,
     };
   };
@@ -105,7 +97,7 @@ export function NumberField({
     if (ds?.dragging) {
       onDragEnd?.();
     } else if (ds) {
-      setEditText(format(numericValue));
+      setEditText(format(value));
       setEditing(true);
     }
   };
@@ -125,11 +117,10 @@ export function NumberField({
       {hasRange && (
         <input
           type="range"
-          value={numericValue}
+          value={value}
           min={schema.min}
           max={schema.max}
           step={step}
-          disabled={isMixed}
           onChange={(e) => {
             const v = parseFloat(e.target.value);
             if (!isNaN(v)) onChange(v);
@@ -142,7 +133,6 @@ export function NumberField({
           ref={inputRef}
           type="number"
           value={editText}
-          placeholder={isMixed ? "mixed" : undefined}
           min={schema.min}
           max={schema.max}
           step={step}
@@ -164,13 +154,13 @@ export function NumberField({
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();
-              setEditText(isMixed ? "" : format(numericValue));
+              setEditText(format(value));
               setEditing(true);
             }
           }}
           className={`bg-input border border-subtle rounded px-1.5 py-0.5 text-primary cursor-ew-resize select-none truncate font-mono text-body hover:border-border focus:border-focus outline-none ${hasRange ? "w-16 shrink-0" : "w-full"}`}
         >
-          {isMixed ? "mixed" : format(numericValue)}
+          {format(value)}
         </span>
       )}
     </label>
