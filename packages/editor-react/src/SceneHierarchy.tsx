@@ -26,6 +26,7 @@ import type { MaterialGraphData } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
   useEditorCommandStack,
+  useEditorCreationTransform,
   useEditorHierarchy,
   useEditorStore,
   useEditorWorld,
@@ -269,6 +270,7 @@ export function SceneHierarchy() {
   const thumbnailCache = useThumbnailCache();
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
+  const getCreationTransform = useEditorCreationTransform();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
@@ -340,6 +342,7 @@ export function SceneHierarchy() {
     const command = createEntityTemplateCommand(world, hierarchy, preset, {
       material,
       registry: world.registry,
+      transform: parent === undefined ? getCreationTransform?.() : undefined,
     }, {
       parent,
     });
@@ -347,6 +350,7 @@ export function SceneHierarchy() {
   }, [
     assetManifestStore,
     executeEntityTemplateCommand,
+    getCreationTransform,
     hierarchy,
     projectFolder.isOpen,
     world,
@@ -578,6 +582,7 @@ export function SceneHierarchy() {
       {
         material,
         registry: world.registry,
+        transform: parent === undefined ? getCreationTransform?.() : undefined,
       },
       {
         parent,

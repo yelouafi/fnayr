@@ -8,6 +8,7 @@
     "./EditorCameraControls": "./src/EditorCameraControls.ts",
     "./GizmoManager": "./src/GizmoManager.ts",
     "./SelectionBounds": "./src/SelectionBounds.ts",
+    "./creationPlacement": "./src/creationPlacement.ts",
     "./editorConstants": "./src/editorConstants.ts",
     "./viewportDrop": "./src/viewportDrop.ts",
     "./viewportRaycast": "./src/viewportRaycast.ts"

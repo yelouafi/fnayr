@@ -1,17 +1,21 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import * as THREE from "three";
 import type {
   MaterialAssetRefData,
   StandardMaterialData,
 } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
-import { pickEntity } from "@fnayr/editor-three";
+import {
+  pickEntity,
+  viewportPointOnGroundPlane,
+} from "@fnayr/editor-three";
 import {
   FNAYR_ASSET_MIME,
   droppedAssetEntityName,
   inferAssetType,
   parseDraggedAssetPayload,
+  getEditorMaterialGraph,
   upsertImportedFileAsset,
+  type DraggedAssetPayload,
 } from "@fnayr/editor-assets";
 import {
   createEntityCommand,
@@ -25,37 +29,16 @@ import {
   restoreEditorGeneratedMaterialAsset,
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
-import { useAssetInspector } from "@fnayr/editor-react";
+import {
+  createEntityTemplateCommand,
+  createModelAssetEntityTemplate,
+  modelAssetTemplateInputFromDraggedAsset,
+  useAssetInspector,
+} from "@fnayr/editor-react";
 
 type Props = {
   session: EditorSession;
 };
-
-const dropRaycaster = new THREE.Raycaster();
-const dropPointer = new THREE.Vector2();
-const dropGroundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const dropPoint = new THREE.Vector3();
-
-function dropPositionOnGround(
-  event: React.DragEvent,
-  canvas: HTMLCanvasElement,
-  camera: THREE.Camera
-): [number, number, number] {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width <= 0 || rect.height <= 0) {
-    return [0, 0, 0];
-  }
-
-  dropPointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  dropPointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
-  dropRaycaster.setFromCamera(dropPointer, camera);
-
-  const hit = dropRaycaster.ray.intersectPlane(dropGroundPlane, dropPoint);
-  if (!hit) {
-    return [0, 0, 0];
-  }
-  return [dropPoint.x, dropPoint.y, dropPoint.z];
-}
 
 export function Viewport({ session }: Props) {
   const { closeAssetInspector } = useAssetInspector();
@@ -191,25 +174,26 @@ export function Viewport({ session }: Props) {
   const handleViewportDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDragOver(false);
-    const dropPosition = dropPositionOnGround(
-      e,
-      canvasRef.current,
-      session.camera
-    );
+    const dropPosition = viewportPointOnGroundPlane({
+      camera: session.camera,
+      bounds: canvasRef.current.getBoundingClientRect(),
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
 
     let uri: string | null = null;
     let type: string | null = null;
-    let sub = "";
     let name = "Imported Asset";
+    let assetPayload: DraggedAssetPayload | null = null;
 
     // Internal asset browser drop
     const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
     if (assetData) {
       const parsed = parseDraggedAssetPayload(assetData);
       if (parsed) {
+        assetPayload = parsed;
         uri = parsed.uri ?? parsed.path ?? null;
         type = parsed.type ?? null;
-        sub = parsed.sub ?? "";
         name = droppedAssetEntityName(parsed);
       }
     }
@@ -226,6 +210,7 @@ export function Viewport({ session }: Props) {
           const relativePath = await session.projectFolder.importFile(file);
           uri = relativePath;
           name = droppedAssetEntityName({ path: relativePath });
+          assetPayload = { path: relativePath, uri, type, label: name };
           const entry = await upsertImportedFileAsset(
             session.assetManifestStore,
             relativePath,
@@ -235,6 +220,7 @@ export function Viewport({ session }: Props) {
           if (entry) {
             await session.assetManifestStore.save();
             uri = session.assetManifestStore.stableUriForEntry(entry);
+            assetPayload = { path: relativePath, uri, type, label: name };
           }
         } catch (err) {
           console.warn("Failed to import dropped file:", err);
@@ -242,12 +228,54 @@ export function Viewport({ session }: Props) {
       }
       if (!uri) {
         uri = URL.createObjectURL(file);
+        assetPayload = { path: file.name, uri, type, label: name };
       }
     }
 
     if (!uri) return;
 
     const { world, store, commandStack } = session;
+    const modelInput = assetPayload
+      ? modelAssetTemplateInputFromDraggedAsset(assetPayload)
+      : null;
+
+    if (modelInput) {
+      const material = getEditorMaterialGraph(
+        session.assetManifestStore,
+        "default",
+        session.projectFolder.isOpen
+      );
+      const command = createEntityTemplateCommand(
+        world,
+        session.hierarchy,
+        createModelAssetEntityTemplate(modelInput),
+        {
+          material,
+          registry: world.registry,
+          transform: { position: dropPosition },
+        },
+        {
+          label: `Drop ${modelInput.name ?? "Model"}`,
+        }
+      );
+      if (!command) {
+        return;
+      }
+      commandStack.execute({
+        label: command.label,
+        execute: () => {
+          command.execute();
+          const entity = command.getEntity();
+          if (entity !== null) {
+            store.selectEntity(entity);
+          }
+        },
+        undo: command.undo,
+      });
+      closeAssetInspector();
+      return;
+    }
+
     const components: EntityCommandInput<typeof editorRegistry>["components"] = {
       Meta: { name },
       Transform3D: {
@@ -260,11 +288,7 @@ export function Viewport({ session }: Props) {
       | EditorGeneratedMaterialAssetSnapshot
       | null = null;
 
-    if (type === "glb") {
-      components.ModelRenderer = {
-        asset: { kind: "asset", type: "glb", uri, sub, options: {} },
-      };
-    } else if (type === "texture") {
+    if (type === "texture") {
       const textureMaterial: StandardMaterialData = {
         kind: "standard",
         color: [1, 1, 1, 1],

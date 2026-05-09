@@ -13,6 +13,12 @@ import type {
   ThumbnailCache,
 } from "@fnayr/editor-assets";
 
+export type EditorCreationTransform = {
+  position?: [number, number, number];
+  rotation?: [number, number, number, number];
+  scale?: [number, number, number];
+};
+
 export type EditorReactContextValue = {
   world: EcsWorld<any>;
   hierarchy: Hierarchy<any>;
@@ -23,6 +29,7 @@ export type EditorReactContextValue = {
   assetManifestStore: AssetManifestStore;
   assetDiagnostics: AssetDiagnosticsStore;
   reloadAsset: (type: string, uris: string[]) => void;
+  getCreationTransform?: () => EditorCreationTransform | undefined;
 };
 
 const EditorReactContext = createContext<EditorReactContextValue | null>(null);
@@ -105,6 +112,12 @@ export function useAssetManifestStore(): AssetManifestStore {
 
 export function useReloadAsset(): (type: string, uris: string[]) => void {
   return useEditorReact().reloadAsset;
+}
+
+export function useEditorCreationTransform():
+  | (() => EditorCreationTransform | undefined)
+  | undefined {
+  return useEditorReact().getCreationTransform;
 }
 
 export function useAssetDiagnosticsStore(): AssetDiagnosticsStore {

@@ -12,6 +12,7 @@ import { AssetBrowser } from "./AssetBrowser";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
 import { useEditor, useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
+import { focusPointPlacement } from "@fnayr/editor-three";
 import {
   AssetInspectorProvider,
   EntityInspector,
@@ -36,6 +37,7 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
     assetDiagnostics,
     assetManifestStore,
     commandStack,
+    controls,
     hierarchy,
     projectFolder,
     reloadAsset,
@@ -48,6 +50,9 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
       assetDiagnostics,
       assetManifestStore,
       commandStack,
+      getCreationTransform: () => ({
+        position: focusPointPlacement(controls.target),
+      }),
       hierarchy,
       projectFolder,
       reloadAsset,
@@ -59,6 +64,7 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
       assetDiagnostics,
       assetManifestStore,
       commandStack,
+      controls,
       hierarchy,
       projectFolder,
       reloadAsset,
