@@ -157,6 +157,37 @@ describe("hierarchy serialization", () => {
     expect(serialized.json).toEqual(json);
   });
 
+  it("serializes entities in hierarchy sibling order when available", () => {
+    const json = {
+      version: 1,
+      entities: [
+        { id: 1, components: { Name: { label: "Root A" } } },
+        { id: 2, components: { Name: { label: "Root B" } } },
+        { id: 3, components: { Name: { label: "Child A" } }, parent: 1 },
+        { id: 4, components: { Name: { label: "Child B" } }, parent: 1 },
+      ],
+    };
+
+    const parsed = worldFromJson(registry, json, { hierarchy: true });
+    expect(parsed.issues).toEqual([]);
+
+    parsed.hierarchy!.insertBefore(2, 1);
+    parsed.hierarchy!.insertBefore(4, 3);
+
+    const serialized = worldToJson(registry, parsed.world, {
+      hierarchy: parsed.hierarchy!,
+    });
+
+    expect(serialized.issues).toEqual([]);
+    expect(serialized.json.entities.map((entity) => entity.id)).toEqual([
+      2, 1, 4, 3,
+    ]);
+    expect(serialized.json.entities[2]).toMatchObject({
+      id: 4,
+      parent: 1,
+    });
+  });
+
   it("reports missing parent entity", () => {
     const json = {
       version: 1,

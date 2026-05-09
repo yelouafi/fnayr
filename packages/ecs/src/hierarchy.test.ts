@@ -57,6 +57,78 @@ describe("Hierarchy", () => {
     expect(hierarchy.getParent(c3)).toBe(parent);
   });
 
+  it("tracks root entities in sibling order", () => {
+    const { world, hierarchy } = setup();
+    const root1 = world.createEntity();
+    const root2 = world.createEntity();
+    const child = world.createEntity();
+
+    expect(hierarchy.getRoots()).toEqual([root1, root2, child]);
+
+    hierarchy.setParent(child, root1);
+    expect(hierarchy.getRoots()).toEqual([root1, root2]);
+
+    hierarchy.removeParent(child);
+    expect(hierarchy.getRoots()).toEqual([root1, root2, child]);
+
+    world.destroyEntity(root2);
+    expect(hierarchy.getRoots()).toEqual([root1, child]);
+  });
+
+  it("reorders siblings before and after a target", () => {
+    const { world, hierarchy } = setup();
+    const parent = world.createEntity();
+    const c1 = world.createEntity();
+    const c2 = world.createEntity();
+    const c3 = world.createEntity();
+
+    hierarchy.setParent(c1, parent);
+    hierarchy.setParent(c2, parent);
+    hierarchy.setParent(c3, parent);
+
+    hierarchy.insertBefore(c3, c1);
+    expect(hierarchy.getChildren(parent)).toEqual([c3, c1, c2]);
+
+    hierarchy.insertAfter(c3, c2);
+    expect(hierarchy.getChildren(parent)).toEqual([c1, c2, c3]);
+  });
+
+  it("reorders root siblings", () => {
+    const { world, hierarchy } = setup();
+    const root1 = world.createEntity();
+    const root2 = world.createEntity();
+    const root3 = world.createEntity();
+
+    hierarchy.insertBefore(root3, root1);
+    expect(hierarchy.getRoots()).toEqual([root3, root1, root2]);
+
+    hierarchy.insertAfter(root3, root2);
+    expect(hierarchy.getRoots()).toEqual([root1, root2, root3]);
+  });
+
+  it("moves entities across parents when reordered against another sibling", () => {
+    const { world, hierarchy } = setup();
+    const parentA = world.createEntity();
+    const parentB = world.createEntity();
+    const a1 = world.createEntity();
+    const b1 = world.createEntity();
+    const b2 = world.createEntity();
+
+    hierarchy.setParent(a1, parentA);
+    hierarchy.setParent(b1, parentB);
+    hierarchy.setParent(b2, parentB);
+
+    hierarchy.insertBefore(a1, b2);
+    expect(hierarchy.getParent(a1)).toBe(parentB);
+    expect(hierarchy.getChildren(parentA)).toEqual([]);
+    expect(hierarchy.getChildren(parentB)).toEqual([b1, a1, b2]);
+
+    hierarchy.insertAfter(a1, parentA);
+    expect(hierarchy.getParent(a1)).toBeUndefined();
+    expect(hierarchy.getRoots()).toEqual([parentA, a1, parentB]);
+    expect(hierarchy.getChildren(parentB)).toEqual([b1, b2]);
+  });
+
   it("reparenting updates old and new parent children lists", () => {
     const { world, hierarchy } = setup();
     const oldParent = world.createEntity();
@@ -145,6 +217,21 @@ describe("Hierarchy", () => {
 
     // Trying to make a child of c would create a cycle: a -> b -> c -> a
     expect(() => hierarchy.setParent(a, c)).toThrow(/cycle/);
+  });
+
+  it("prevents reordering under a descendant parent", () => {
+    const { world, hierarchy } = setup();
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const grandchild = world.createEntity();
+    const target = world.createEntity();
+
+    hierarchy.setParent(child, parent);
+    hierarchy.setParent(grandchild, child);
+    hierarchy.setParent(target, grandchild);
+
+    expect(() => hierarchy.insertBefore(parent, target)).toThrow(/cycle/);
+    expect(() => hierarchy.insertAfter(parent, target)).toThrow(/cycle/);
   });
 
   it("throws when child entity is not alive", () => {

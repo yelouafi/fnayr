@@ -8,6 +8,7 @@ import {
   createDuplicateEntityTreeCommand,
   createEntityCommand,
   createReparentEntityCommand,
+  createReorderEntityCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
@@ -175,9 +176,13 @@ describe("EditorCommandStack", () => {
 
   it("undoes entity deletion and restores child hierarchy", () => {
     const { world, hierarchy, commandStack } = createHarness();
+    const before = world.createEntity();
     const parent = world.createEntity();
+    const after = world.createEntity();
     const child = world.createEntity();
+    world.setComponent(before, "Meta", { name: "Before" });
     world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(after, "Meta", { name: "After" });
     world.setComponent(child, "Meta", { name: "Child" });
     hierarchy.setParent(child, parent);
     commandStack.markClean();
@@ -199,14 +204,19 @@ describe("EditorCommandStack", () => {
     expect(restoredParent).toBeDefined();
     expect(restoredChild).toBeDefined();
     expect(hierarchy.getParent(restoredChild!)).toBe(restoredParent);
+    expect(hierarchy.getRoots()).toEqual([before, restoredParent, after]);
   });
 
   it("undoes and redoes entity reparenting", () => {
     const { world, hierarchy, store, commandStack } = createHarness();
     const oldParent = world.createEntity();
     const newParent = world.createEntity();
+    const sibling = world.createEntity();
     const child = world.createEntity();
+    const trailingSibling = world.createEntity();
+    hierarchy.setParent(sibling, oldParent);
     hierarchy.setParent(child, oldParent);
+    hierarchy.setParent(trailingSibling, oldParent);
     commandStack.markClean();
 
     const entityListener = vi.fn();
@@ -221,6 +231,11 @@ describe("EditorCommandStack", () => {
 
     commandStack.undo();
     expect(hierarchy.getParent(child)).toBe(oldParent);
+    expect(hierarchy.getChildren(oldParent)).toEqual([
+      sibling,
+      child,
+      trailingSibling,
+    ]);
     expect(store.isSceneDirty()).toBe(false);
 
     commandStack.redo();
@@ -298,6 +313,82 @@ describe("EditorCommandStack", () => {
     expect(hierarchy.getParent(child)).toBeUndefined();
     expect(world.getComponent(child, "Transform3D")?.position).toEqual([
       12, 3, 4,
+    ]);
+  });
+
+  it("undoes and redoes sibling reordering", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const parent = world.createEntity();
+    const child1 = world.createEntity();
+    const child2 = world.createEntity();
+    const child3 = world.createEntity();
+    hierarchy.setParent(child1, parent);
+    hierarchy.setParent(child2, parent);
+    hierarchy.setParent(child3, parent);
+    commandStack.markClean();
+
+    commandStack.execute(
+      createReorderEntityCommand(
+        world,
+        hierarchy,
+        child3,
+        child1,
+        "before"
+      )
+    );
+    expect(hierarchy.getChildren(parent)).toEqual([child3, child1, child2]);
+
+    commandStack.undo();
+    expect(hierarchy.getChildren(parent)).toEqual([child1, child2, child3]);
+
+    commandStack.redo();
+    expect(hierarchy.getChildren(parent)).toEqual([child3, child1, child2]);
+
+    expect(
+      createReorderEntityCommand(world, hierarchy, child3, child1, "before")
+    ).toBeNull();
+  });
+
+  it("preserves world transform when reordering across parents", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const oldParent = world.createEntity();
+    const newParent = world.createEntity();
+    const child = world.createEntity();
+    const target = world.createEntity();
+    world.setComponent(oldParent, "Transform3D", {
+      position: [10, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(newParent, "Transform3D", {
+      position: [-5, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(child, "Transform3D", {
+      position: [2, 3, 4],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    hierarchy.setParent(child, oldParent);
+    hierarchy.setParent(target, newParent);
+    commandStack.markClean();
+
+    commandStack.execute(
+      createReorderEntityCommand(world, hierarchy, child, target, "before")
+    );
+
+    expect(hierarchy.getParent(child)).toBe(newParent);
+    expect(hierarchy.getChildren(newParent)).toEqual([child, target]);
+    expect(world.getComponent(child, "Transform3D")?.position).toEqual([
+      17, 3, 4,
+    ]);
+
+    commandStack.undo();
+    expect(hierarchy.getParent(child)).toBe(oldParent);
+    expect(hierarchy.getChildren(oldParent)).toEqual([child]);
+    expect(world.getComponent(child, "Transform3D")?.position).toEqual([
+      2, 3, 4,
     ]);
   });
 

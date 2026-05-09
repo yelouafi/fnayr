@@ -173,8 +173,45 @@ export const worldFromJson = <R extends ComponentRegistry>(
  */
 export type WorldToJsonOptions = WorldSerializeOptions & {
   /** Duck-typed hierarchy for reading parent relationships. */
-  hierarchy?: { getParent(entity: number): number | undefined };
+  hierarchy?: {
+    getParent(entity: number): number | undefined;
+    getRoots?(): readonly number[];
+    getChildren?(parent: number): readonly number[];
+  };
 };
+
+function getSerializableEntityOrder<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: WorldToJsonOptions["hierarchy"]
+): number[] {
+  if (!hierarchy?.getRoots || !hierarchy.getChildren) {
+    return Array.from(world.entities());
+  }
+
+  const ordered: number[] = [];
+  const seen = new Set<number>();
+
+  function visit(entity: number): void {
+    if (!world.isAlive(entity) || seen.has(entity)) {
+      return;
+    }
+    seen.add(entity);
+    ordered.push(entity);
+
+    for (const child of hierarchy!.getChildren!(entity)) {
+      visit(child);
+    }
+  }
+
+  for (const root of hierarchy.getRoots()) {
+    visit(root);
+  }
+  for (const entity of world.entities()) {
+    visit(entity);
+  }
+
+  return ordered;
+}
 
 /**
  * Serializes a runtime ECS world to JSON using the component registry.
@@ -188,47 +225,49 @@ export const worldToJson = <R extends ComponentRegistry>(
     [K in keyof R]: ComponentData<R, K & ComponentType<R>>;
   }>;
 
-  const entities = Array.from(world.entities()).map((entity) => {
-    const components: SchemaComponents = {};
+  const entities = getSerializableEntityOrder(world, options.hierarchy).map(
+    (entity) => {
+      const components: SchemaComponents = {};
 
-    for (const type of Object.keys(registry) as ComponentType<R>[]) {
-      if (world.hasComponent(entity, type)) {
-        const value = world.getComponent(entity, type);
-        if (value !== undefined) {
-          components[type as keyof R] = value as ComponentData<
-            R,
-            ComponentType<R>
-          >;
+      for (const type of Object.keys(registry) as ComponentType<R>[]) {
+        if (world.hasComponent(entity, type)) {
+          const value = world.getComponent(entity, type);
+          if (value !== undefined) {
+            components[type as keyof R] = value as ComponentData<
+              R,
+              ComponentType<R>
+            >;
+          }
         }
       }
-    }
 
-    const entry: {
-      id: number;
-      components: SchemaComponents;
-      unknownComponents?: Record<string, JsonValue> | undefined;
-      parent?: number;
-    } = {
-      id: entity,
-      components,
-    };
+      const entry: {
+        id: number;
+        components: SchemaComponents;
+        unknownComponents?: Record<string, JsonValue> | undefined;
+        parent?: number;
+      } = {
+        id: entity,
+        components,
+      };
 
-    if (!options.stripUnknownComponents) {
-      const unknown = unknownComponentStore.get(world)?.get(entity);
-      if (unknown) {
-        entry.unknownComponents = unknown;
+      if (!options.stripUnknownComponents) {
+        const unknown = unknownComponentStore.get(world)?.get(entity);
+        if (unknown) {
+          entry.unknownComponents = unknown;
+        }
       }
-    }
 
-    if (options.hierarchy) {
-      const parent = options.hierarchy.getParent(entity);
-      if (parent !== undefined) {
-        entry.parent = parent;
+      if (options.hierarchy) {
+        const parent = options.hierarchy.getParent(entity);
+        if (parent !== undefined) {
+          entry.parent = parent;
+        }
       }
-    }
 
-    return entry;
-  });
+      return entry;
+    }
+  );
 
   const resourceRegistry = (world as any).resourceRegistry as
     | Record<string, SchemaLike>

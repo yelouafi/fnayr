@@ -5,6 +5,7 @@ import {
   EMPTY_SCENE_ENTITY_PRESET,
   SCENE_ENTITY_PRESETS,
   canReparentEntity,
+  canReorderEntity,
   createSceneEntityComponents,
   getDuplicateEntityParent,
   getDuplicateEntityName,
@@ -100,6 +101,9 @@ describe("SceneHierarchy helpers", () => {
     expect(canReparentEntity(world, hierarchy, parent, grandchild)).toBe(false);
     expect(canReparentEntity(world, hierarchy, child, undefined)).toBe(true);
     expect(canReparentEntity(world, hierarchy, parent, undefined)).toBe(false);
+    expect(canReorderEntity(world, hierarchy, child, other)).toBe(true);
+    expect(canReorderEntity(world, hierarchy, parent, grandchild)).toBe(false);
+    expect(canReorderEntity(world, hierarchy, child, child)).toBe(false);
     expect(getDuplicateEntityParent(hierarchy, child)).toBe(parent);
     expect(getDuplicateEntityParent(hierarchy, parent)).toBeUndefined();
     expect(getDuplicateEntityName("Player")).toBe("Player Copy");

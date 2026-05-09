@@ -161,4 +161,52 @@ describe("scene persistence", () => {
       },
     });
   });
+
+  it("round-trips hierarchy sibling order through editor scene JSON", () => {
+    const world = createWorld(testRegistry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const root = world.createEntity();
+    const childA = world.createEntity();
+    const childB = world.createEntity();
+    world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(root, "Meta", { name: "Root" });
+    world.setComponent(childA, "Meta", { name: "Child A" });
+    world.setComponent(childB, "Meta", { name: "Child B" });
+    hierarchy.setParent(childA, parent);
+    hierarchy.setParent(childB, parent);
+    hierarchy.insertBefore(root, parent);
+    hierarchy.insertBefore(childB, childA);
+
+    const json = serializeEditorScene(testRegistry, world, hierarchy);
+    expect(json.entities.map((entity) => entity.id)).toEqual([
+      root,
+      parent,
+      childB,
+      childA,
+    ]);
+
+    const restoredWorld = createWorld(testRegistry);
+    const restoredHierarchy = new Hierarchy(restoredWorld);
+    const result = replaceEditorScene(
+      testRegistry,
+      restoredWorld,
+      restoredHierarchy,
+      json
+    );
+
+    expect(result.issues).toEqual([]);
+    const restoredRoot = result.entityMap.get(root)!;
+    const restoredParent = result.entityMap.get(parent)!;
+    const restoredChildA = result.entityMap.get(childA)!;
+    const restoredChildB = result.entityMap.get(childB)!;
+    expect(restoredHierarchy.getRoots()).toEqual([
+      restoredRoot,
+      restoredParent,
+    ]);
+    expect(restoredHierarchy.getChildren(restoredParent)).toEqual([
+      restoredChildB,
+      restoredChildA,
+    ]);
+  });
 });

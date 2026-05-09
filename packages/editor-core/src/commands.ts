@@ -41,9 +41,17 @@ export type ComponentValueSnapshot<
 type EntitySnapshot<R extends ComponentRegistry> = {
   entity: number;
   parent: number | undefined;
+  nextSibling: number | undefined;
   depth: number;
   components: ComponentSnapshot<R>[];
 };
+
+type EntitySiblingPosition = {
+  parent: number | undefined;
+  nextSibling: number | undefined;
+};
+
+export type EntityReorderPlacement = "before" | "after";
 
 export type DuplicateEntityTreeComponentMapperInput<
   R extends ComponentRegistry,
@@ -104,6 +112,28 @@ function restoreComponents<R extends ComponentRegistry>(
   }
 }
 
+function getSiblingList<R extends ComponentRegistry>(
+  hierarchy: Hierarchy<R>,
+  parent: number | undefined
+): readonly number[] {
+  return parent === undefined
+    ? hierarchy.getRoots()
+    : hierarchy.getChildren(parent);
+}
+
+function getEntitySiblingPosition<R extends ComponentRegistry>(
+  hierarchy: Hierarchy<R>,
+  entity: number
+): EntitySiblingPosition {
+  const parent = hierarchy.getParent(entity);
+  const siblings = getSiblingList(hierarchy, parent);
+  const index = siblings.indexOf(entity);
+  return {
+    parent,
+    nextSibling: index === -1 ? undefined : siblings[index + 1],
+  };
+}
+
 function snapshotEntityTree<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
@@ -114,6 +144,7 @@ function snapshotEntityTree<R extends ComponentRegistry>(
   snapshots.push({
     entity,
     parent: hierarchy.getParent(entity),
+    nextSibling: getEntitySiblingPosition(hierarchy, entity).nextSibling,
     depth,
     components: getEntityComponentSnapshots(world, entity),
   });
@@ -146,14 +177,22 @@ function restoreEntityTree<R extends ComponentRegistry>(
       snapshot.parent === undefined
         ? undefined
         : restoredEntities.get(snapshot.parent) ?? snapshot.parent;
-    if (
-      restored !== undefined &&
-      snapshot.parent !== undefined &&
-      restoredParent !== undefined &&
-      world.isAlive(restoredParent) &&
-      world.isAlive(restored)
-    ) {
-      hierarchy.setParent(restored, restoredParent);
+    const restoredNextSibling =
+      snapshot.nextSibling === undefined
+        ? undefined
+        : restoredEntities.get(snapshot.nextSibling) ?? snapshot.nextSibling;
+
+    if (restored === undefined || !world.isAlive(restored)) {
+      continue;
+    }
+
+    if (snapshot.depth === 0) {
+      restoreSiblingPosition(world, hierarchy, restored, {
+        parent: restoredParent,
+        nextSibling: restoredNextSibling,
+      });
+    } else {
+      moveToParentEnd(world, hierarchy, restored, restoredParent);
     }
   }
 }
@@ -473,7 +512,24 @@ function canSetParent<R extends ComponentRegistry>(
   );
 }
 
-function applyParent<R extends ComponentRegistry>(
+function canReorderRelativeToTarget<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  target: number
+): boolean {
+  if (!world.isAlive(entity) || !world.isAlive(target) || entity === target) {
+    return false;
+  }
+
+  const targetParent = hierarchy.getParent(target);
+  return (
+    targetParent === undefined ||
+    (entity !== targetParent && !hierarchy.isDescendantOf(targetParent, entity))
+  );
+}
+
+function moveToParentEnd<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   child: number,
@@ -482,11 +538,51 @@ function applyParent<R extends ComponentRegistry>(
   if (!canSetParent(world, hierarchy, child, parent)) {
     return;
   }
-  if (parent === undefined) {
-    hierarchy.removeParent(child);
-  } else {
-    hierarchy.setParent(child, parent);
+  hierarchy.moveToParentEnd(child, parent);
+}
+
+function restoreSiblingPosition<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  position: EntitySiblingPosition
+): void {
+  if (!canSetParent(world, hierarchy, entity, position.parent)) {
+    return;
   }
+
+  if (
+    position.nextSibling !== undefined &&
+    world.isAlive(position.nextSibling) &&
+    hierarchy.getParent(position.nextSibling) === position.parent &&
+    canReorderRelativeToTarget(world, hierarchy, entity, position.nextSibling)
+  ) {
+    hierarchy.insertBefore(entity, position.nextSibling);
+    return;
+  }
+
+  moveToParentEnd(world, hierarchy, entity, position.parent);
+}
+
+function applySiblingPositionWithTransform<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  position: EntitySiblingPosition,
+  transform: Transform3DSnapshot<R> | null,
+  transformData: unknown
+): void {
+  if (!canSetParent(world, hierarchy, entity, position.parent)) {
+    return;
+  }
+  if (transform && world.isAlive(entity)) {
+    world.setComponent(
+      entity,
+      transform.type,
+      cloneValue(transformData) as never
+    );
+  }
+  restoreSiblingPosition(world, hierarchy, entity, position);
 }
 
 function applyParentWithTransform<R extends ComponentRegistry>(
@@ -501,9 +597,39 @@ function applyParentWithTransform<R extends ComponentRegistry>(
     return;
   }
   if (transform) {
-    world.setComponent(child, transform.type, cloneValue(transformData) as never);
+    world.setComponent(
+      child,
+      transform.type,
+      cloneValue(transformData) as never
+    );
   }
-  applyParent(world, hierarchy, child, parent);
+  moveToParentEnd(world, hierarchy, child, parent);
+}
+
+function applyReorderWithTransform<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  target: number,
+  placement: EntityReorderPlacement,
+  transform: Transform3DSnapshot<R> | null,
+  transformData: unknown
+): void {
+  if (!canReorderRelativeToTarget(world, hierarchy, entity, target)) {
+    return;
+  }
+  if (transform && world.isAlive(entity)) {
+    world.setComponent(
+      entity,
+      transform.type,
+      cloneValue(transformData) as never
+    );
+  }
+  if (placement === "before") {
+    hierarchy.insertBefore(entity, target);
+  } else {
+    hierarchy.insertAfter(entity, target);
+  }
 }
 
 export function createReparentEntityCommand<R extends ComponentRegistry>(
@@ -521,6 +647,7 @@ export function createReparentEntityCommand<R extends ComponentRegistry>(
   if (previousParent === parent) {
     return null;
   }
+  const previousPosition = getEntitySiblingPosition(hierarchy, entity);
   const transform = createPreserveWorldTransformSnapshot(
     world,
     hierarchy,
@@ -540,11 +667,71 @@ export function createReparentEntityCommand<R extends ComponentRegistry>(
         transform?.next
       ),
     undo: () =>
-      applyParentWithTransform(
+      applySiblingPositionWithTransform(
         world,
         hierarchy,
         entity,
-        previousParent,
+        previousPosition,
+        transform,
+        transform?.previous
+      ),
+  };
+}
+
+export function createReorderEntityCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+  target: number,
+  placement: EntityReorderPlacement,
+  label = placement === "before" ? "Move Entity Before" : "Move Entity After"
+): EditorCommand | null {
+  if (!canReorderRelativeToTarget(world, hierarchy, entity, target)) {
+    return null;
+  }
+
+  const previousPosition = getEntitySiblingPosition(hierarchy, entity);
+  const targetParent = hierarchy.getParent(target);
+  const targetSiblings = getSiblingList(hierarchy, targetParent);
+  const entityIndex = targetSiblings.indexOf(entity);
+  const targetIndex = targetSiblings.indexOf(target);
+  if (
+    entityIndex !== -1 &&
+    previousPosition.parent === targetParent &&
+    ((placement === "before" && entityIndex === targetIndex - 1) ||
+      (placement === "after" && entityIndex === targetIndex + 1))
+  ) {
+    return null;
+  }
+
+  const transform =
+    previousPosition.parent === targetParent
+      ? null
+      : createPreserveWorldTransformSnapshot(
+          world,
+          hierarchy,
+          entity,
+          targetParent
+        );
+
+  return {
+    label,
+    execute: () =>
+      applyReorderWithTransform(
+        world,
+        hierarchy,
+        entity,
+        target,
+        placement,
+        transform,
+        transform?.next
+      ),
+    undo: () =>
+      applySiblingPositionWithTransform(
+        world,
+        hierarchy,
+        entity,
+        previousPosition,
         transform,
         transform?.previous
       ),
@@ -579,7 +766,7 @@ export function createChildEntityCommand<R extends ComponentRegistry>(
       }
 
       restoreComponents(world, entity, components);
-      applyParent(world, hierarchy, entity, parent);
+      moveToParentEnd(world, hierarchy, entity, parent);
     },
     undo: () => {
       if (entity !== null && world.isAlive(entity)) {
@@ -651,7 +838,7 @@ export function createDuplicateEntityTreeCommand<
             ? undefined
             : entityMap.get(snapshot.parent);
       if (duplicatedParent !== undefined) {
-        applyParent(world, hierarchy, duplicate, duplicatedParent);
+        moveToParentEnd(world, hierarchy, duplicate, duplicatedParent);
       }
     }
   }

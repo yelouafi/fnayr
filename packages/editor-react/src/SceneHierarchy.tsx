@@ -35,7 +35,9 @@ import {
   createDuplicateEntityTreeCommand,
   createEntityCommand,
   createReparentEntityCommand,
+  createReorderEntityCommand,
   createSetComponentCommand,
+  type EntityReorderPlacement,
 } from "@fnayr/editor-core";
 import { useAssetInspector } from "./AssetInspectorContext";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
@@ -50,6 +52,12 @@ export type SceneEntityPreset = {
   name: string;
   icon: ReactNode;
   components: (material: MaterialGraphData) => Record<string, unknown>;
+};
+
+type EntityDropPosition = EntityReorderPlacement | "inside";
+type EntityDropTarget = {
+  entity: number;
+  position: EntityDropPosition;
 };
 
 const iconProps = { size: 12, strokeWidth: 2 };
@@ -123,9 +131,7 @@ export function getRootEntities(
   world: EcsWorld<any>,
   hierarchy: Hierarchy<any>
 ): number[] {
-  const entities: number[] = [];
-  world.forEachEntity((entity) => entities.push(entity));
-  return entities.filter((entity) => hierarchy.getParent(entity) === undefined);
+  return [...hierarchy.getRoots()];
 }
 
 export function getEntityDisplayName(
@@ -170,6 +176,23 @@ export function canReparentEntity(
   );
 }
 
+export function canReorderEntity(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number,
+  target: number
+): boolean {
+  if (!world.isAlive(entity) || !world.isAlive(target) || entity === target) {
+    return false;
+  }
+
+  const targetParent = hierarchy.getParent(target);
+  return (
+    targetParent === undefined ||
+    (entity !== targetParent && !hierarchy.isDescendantOf(targetParent, entity))
+  );
+}
+
 export function createSceneEntityComponents(
   preset: SceneEntityPreset,
   material: MaterialGraphData
@@ -198,7 +221,7 @@ export function SceneHierarchy() {
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
-  const [dropTargetEntity, setDropTargetEntity] = useState<number | null>(null);
+  const [dropTarget, setDropTarget] = useState<EntityDropTarget | null>(null);
   const [rootDropActive, setRootDropActive] = useState(false);
   const renameInputRef = useRef<HTMLInputElement>(null);
   useEntities();
@@ -384,6 +407,27 @@ export function SceneHierarchy() {
     }
   }
 
+  function handleReorderEntity(
+    entity: number,
+    target: number,
+    placement: EntityReorderPlacement
+  ) {
+    const command = createReorderEntityCommand(
+      world,
+      hierarchy,
+      entity,
+      target,
+      placement
+    );
+    if (!command) {
+      return;
+    }
+    if (commandStack.execute(command)) {
+      store.selectEntity(entity);
+      closeAssetInspector();
+    }
+  }
+
   function draggedEntityFromEvent(e: React.DragEvent): number | null {
     if (draggedEntity !== null) {
       return draggedEntity;
@@ -395,8 +439,20 @@ export function SceneHierarchy() {
 
   function clearDragState() {
     setDraggedEntity(null);
-    setDropTargetEntity(null);
+    setDropTarget(null);
     setRootDropActive(false);
+  }
+
+  function getEntityDropPosition(e: React.DragEvent): EntityDropPosition {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const y = e.clientY - rect.top;
+    if (y < rect.height * 0.25) {
+      return "before";
+    }
+    if (y > rect.height * 0.75) {
+      return "after";
+    }
+    return "inside";
   }
 
   function handleRootDragOver(e: React.DragEvent) {
@@ -409,6 +465,7 @@ export function SceneHierarchy() {
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
+    setDropTarget(null);
     setRootDropActive(true);
   }
 
@@ -461,7 +518,11 @@ export function SceneHierarchy() {
     const isSelected = entity === selectedEntity;
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
-    const isDropTarget = dropTargetEntity === entity;
+    const activeDropPosition =
+      dropTarget?.entity === entity ? dropTarget.position : null;
+    const isInsideDropTarget = activeDropPosition === "inside";
+    const isLineDropTarget =
+      activeDropPosition === "before" || activeDropPosition === "after";
     const hasParent = hierarchy.getParent(entity) !== undefined;
 
     return (
@@ -470,8 +531,10 @@ export function SceneHierarchy() {
           className={`
             group relative w-full text-left flex items-center gap-1.5 hover:bg-surface/60
             ${
-              isDropTarget
+              isInsideDropTarget
                 ? "bg-accent/10 text-primary ring-1 ring-inset ring-accent/50"
+                : isLineDropTarget
+                  ? "text-primary"
                 : isSelected
                   ? "bg-selected text-primary"
                   : "text-secondary"
@@ -492,13 +555,18 @@ export function SceneHierarchy() {
               return;
             }
             e.stopPropagation();
-            if (!canReparentEntity(world, hierarchy, child, entity)) {
-              setDropTargetEntity(null);
+            const position = getEntityDropPosition(e);
+            const canDrop =
+              position === "inside"
+                ? canReparentEntity(world, hierarchy, child, entity)
+                : canReorderEntity(world, hierarchy, child, entity);
+            if (!canDrop) {
+              setDropTarget(null);
               return;
             }
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
-            setDropTargetEntity(entity);
+            setDropTarget({ entity, position });
             setRootDropActive(false);
           }}
           onDragLeave={(e) => {
@@ -506,20 +574,47 @@ export function SceneHierarchy() {
             if (related && e.currentTarget.contains(related)) {
               return;
             }
-            if (dropTargetEntity === entity) {
-              setDropTargetEntity(null);
+            if (dropTarget?.entity === entity) {
+              setDropTarget(null);
             }
           }}
           onDrop={(e) => {
             const child = draggedEntityFromEvent(e);
             e.stopPropagation();
-            if (child !== null && canReparentEntity(world, hierarchy, child, entity)) {
+            const position =
+              dropTarget?.entity === entity
+                ? dropTarget.position
+                : getEntityDropPosition(e);
+            if (
+              child !== null &&
+              position === "inside" &&
+              canReparentEntity(world, hierarchy, child, entity)
+            ) {
               e.preventDefault();
               handleReparentEntity(child, entity);
+            } else if (
+              child !== null &&
+              position !== "inside" &&
+              canReorderEntity(world, hierarchy, child, entity)
+            ) {
+              e.preventDefault();
+              handleReorderEntity(child, entity, position);
             }
             clearDragState();
           }}
         >
+          {activeDropPosition === "before" && (
+            <div
+              className="pointer-events-none absolute right-2 top-0 h-px bg-accent"
+              style={{ left: `${8 + depth * 14}px` }}
+            />
+          )}
+          {activeDropPosition === "after" && (
+            <div
+              className="pointer-events-none absolute right-2 bottom-0 h-px bg-accent"
+              style={{ left: `${8 + depth * 14}px` }}
+            />
+          )}
           {/* Depth guide line */}
           {depth > 0 && (
             <div
