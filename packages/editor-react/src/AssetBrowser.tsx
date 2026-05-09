@@ -37,10 +37,13 @@ import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
 import { findAssetUsageNames } from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
+  getDiagnosticsForAssetUris,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
 import { useAssetInspector } from "./AssetInspectorContext";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
+
+export { getDiagnosticsForAssetUris } from "./AssetDiagnosticsBadge";
 
 export type FolderOption = {
   path: string;
@@ -131,24 +134,6 @@ function getAssetUrisForFile(
   return Array.from(
     new Set([path, getStableUriForFile(assetManifestStore, path)])
   );
-}
-
-export function getDiagnosticsForAssetUris(
-  diagnostics: readonly AssetDiagnostic[],
-  uris: readonly string[],
-  sub?: string
-): AssetDiagnostic[] {
-  const candidates = new Set(uris);
-  return diagnostics.filter((diagnostic) => {
-    if (
-      !candidates.has(diagnostic.uri) &&
-      !candidates.has(diagnostic.resolvedUri)
-    ) {
-      return false;
-    }
-
-    return sub === undefined || (diagnostic.sub ?? "") === sub;
-  });
 }
 
 function createGltfSubAssetItems(

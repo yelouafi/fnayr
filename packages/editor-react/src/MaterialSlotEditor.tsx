@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, FilePlus2, X } from "lucide-react";
 import {
   MaterialGraph,
@@ -16,10 +16,20 @@ import {
 import { createMaterialAssetFile } from "@fnayr/editor-assets";
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
+  useAllAssetDiagnostics,
   useAssetManifestStore,
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
+import {
+  AssetStatusBadge,
+  assetDiagnosticErrors,
+  assetDiagnosticsTitle,
+  canInspectAssetPath,
+  getAssetReferenceUris,
+  getDiagnosticsForAssetReference,
+  getWorstDiagnosticStatus,
+} from "./AssetDiagnosticsBadge";
 
 type MaterialSlotEditorProps = {
   testId: string;
@@ -139,6 +149,7 @@ export function MaterialSlotEditor({
 }: MaterialSlotEditorProps) {
   const assetManifestStore = useAssetManifestStore();
   const projectFolder = useProjectFolder();
+  const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const { openMaterialAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
@@ -150,9 +161,22 @@ export function MaterialSlotEditor({
     value?.kind === "material" && typeof value.uri === "string"
       ? value.uri
       : "";
+  const previousMaterialAssetUriRef = useRef(materialAssetUri);
   const materialAssetPath = materialAssetUri
     ? assetManifestStore.resolveCatalogUri(materialAssetUri)
     : "";
+  const canOpenAssignedMaterial = canInspectAssetPath(materialAssetPath);
+  const materialDiagnostics = useMemo(
+    () =>
+      getDiagnosticsForAssetReference(
+        allAssetDiagnostics,
+        assetManifestStore,
+        materialAssetUri
+      ),
+    [allAssetDiagnostics, assetManifestStore, materialAssetUri]
+  );
+  const materialStatus = getWorstDiagnosticStatus(materialDiagnostics);
+  const diagnosticErrors = assetDiagnosticErrors(materialDiagnostics);
   const summary = hasValue && value
     ? describeMaterialGraph(value, assetManifestStore)
     : emptyLabel;
@@ -162,6 +186,22 @@ export function MaterialSlotEditor({
     label.trim().toLowerCase() === "material"
       ? "Material"
       : `${label.trim() || "Material"} Material`;
+
+  function reloadMaterialReference(nextUri: string): void {
+    reloadAsset(
+      "material",
+      getAssetReferenceUris(assetManifestStore, nextUri)
+    );
+  }
+
+  useEffect(() => {
+    const previousUri = previousMaterialAssetUriRef.current;
+    previousMaterialAssetUriRef.current = materialAssetUri;
+    if (!materialAssetUri || materialAssetUri === previousUri) {
+      return;
+    }
+    reloadMaterialReference(materialAssetUri);
+  }, [assetManifestStore, materialAssetUri, reloadAsset]);
 
   function clearSlot(): void {
     onChange(undefined);
@@ -218,7 +258,7 @@ export function MaterialSlotEditor({
   }
 
   async function openAssignedMaterial(): Promise<void> {
-    if (!materialAssetPath) {
+    if (!canOpenAssignedMaterial) {
       return;
     }
     await openMaterialAsset(materialAssetPath);
@@ -286,12 +326,20 @@ export function MaterialSlotEditor({
         >
           {summary}
         </span>
+        {materialStatus && (
+          <AssetStatusBadge
+            status={materialStatus}
+            testId={`${testId}-status`}
+            title={assetDiagnosticsTitle(materialDiagnostics)}
+            className="shrink-0"
+          />
+        )}
         {idLabel && (
           <span className="shrink-0 font-mono text-label text-muted">
             {idLabel}
           </span>
         )}
-        {materialAssetPath && (
+        {canOpenAssignedMaterial && (
           <button
             type="button"
             data-testid={`${testId}-open`}
@@ -351,6 +399,11 @@ export function MaterialSlotEditor({
         {typeWarning && (
           <div className="mt-1 text-label text-amber-400">{typeWarning}</div>
         )}
+        {diagnosticErrors.map((error) => (
+          <div key={error} className="mt-1 text-label text-danger">
+            {error}
+          </div>
+        ))}
       </div>
     </div>
   );

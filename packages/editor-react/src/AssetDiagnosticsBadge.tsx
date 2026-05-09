@@ -2,6 +2,7 @@ import { AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
 import type {
   AssetDiagnostic,
   AssetDiagnosticStatus,
+  AssetManifestStore,
 } from "@fnayr/editor-assets";
 
 export const assetDiagnosticStatusOrder: Record<AssetDiagnosticStatus, number> =
@@ -49,6 +50,101 @@ export function getWorstDiagnosticStatus(
       (left, right) =>
         assetDiagnosticStatusOrder[left] - assetDiagnosticStatusOrder[right]
     )[0];
+}
+
+export function getAssetReferenceUris(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): string[] {
+  if (!uri) {
+    return [];
+  }
+
+  const resolvedUri = assetManifestStore.resolveCatalogUri(uri);
+  const catalogEntry = uri.startsWith("asset:")
+    ? assetManifestStore.getEntry(uri.slice("asset:".length))
+    : assetManifestStore.getEntryByUri(resolvedUri) ??
+      assetManifestStore.getEntryByUri(uri);
+  const stableUri = catalogEntry
+    ? assetManifestStore.stableUriForEntry(catalogEntry)
+    : "";
+
+  return Array.from(new Set([uri, resolvedUri, stableUri].filter(Boolean)));
+}
+
+export function canInspectAssetPath(path: string): boolean {
+  return (
+    path.length > 0 &&
+    !path.startsWith("asset:") &&
+    !path.startsWith("http://") &&
+    !path.startsWith("https://")
+  );
+}
+
+export function getDiagnosticsForAssetUris(
+  diagnostics: readonly AssetDiagnostic[],
+  uris: readonly string[],
+  sub?: string
+): AssetDiagnostic[] {
+  const candidates = new Set(uris.filter(Boolean));
+  if (candidates.size === 0) {
+    return [];
+  }
+
+  return diagnostics.filter((diagnostic) => {
+    if (
+      !candidates.has(diagnostic.uri) &&
+      !candidates.has(diagnostic.resolvedUri)
+    ) {
+      return false;
+    }
+
+    return sub === undefined || (diagnostic.sub ?? "") === sub;
+  });
+}
+
+export function getDiagnosticsForAssetReference(
+  diagnostics: readonly AssetDiagnostic[],
+  assetManifestStore: AssetManifestStore,
+  uri: string,
+  sub?: string
+): AssetDiagnostic[] {
+  return getDiagnosticsForAssetUris(
+    diagnostics,
+    getAssetReferenceUris(assetManifestStore, uri),
+    sub
+  );
+}
+
+export function assetDiagnosticsTitle(
+  diagnostics: readonly AssetDiagnostic[]
+): string {
+  if (diagnostics.length === 0) {
+    return "";
+  }
+
+  const errors = diagnostics
+    .map((diagnostic) => diagnostic.error)
+    .filter((error): error is string => Boolean(error));
+  if (errors.length > 0) {
+    return Array.from(new Set(errors)).join("\n");
+  }
+
+  return `${diagnostics.length} runtime asset${
+    diagnostics.length === 1 ? "" : "s"
+  }`;
+}
+
+export function assetDiagnosticErrors(
+  diagnostics: readonly AssetDiagnostic[]
+): string[] {
+  return Array.from(
+    new Set(
+      diagnostics
+        .map((diagnostic) => diagnostic.error)
+        .filter((error): error is string => Boolean(error))
+    )
+  );
 }
 
 export function AssetDiagnosticIcon({

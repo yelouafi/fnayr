@@ -1,11 +1,15 @@
-import { useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, FolderOpen } from "lucide-react";
 import type { ObjectSchema, SchemaLike } from "@fnayr/ecs";
 import { SchemaField } from "./SchemaField";
 import {
+  useAllAssetDiagnostics,
   useAssetManifestStore,
   useProjectFolder,
+  useReloadAsset,
   useThumbnailCache,
 } from "../EditorReactContext";
+import { useAssetInspector } from "../AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
   type AssetType,
@@ -17,6 +21,15 @@ import {
   isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
+import {
+  AssetStatusBadge,
+  assetDiagnosticErrors,
+  assetDiagnosticsTitle,
+  canInspectAssetPath,
+  getAssetReferenceUris,
+  getDiagnosticsForAssetReference,
+  getWorstDiagnosticStatus,
+} from "../AssetDiagnosticsBadge";
 
 type Props = {
   value: Record<string, unknown>;
@@ -32,17 +45,76 @@ const acceptByType: Record<string, string> = {
   audioClip: "audio/*",
 };
 
+function isKnownAssetType(value: unknown): value is AssetType {
+  return (
+    value === "texture" ||
+    value === "glb" ||
+    value === "material" ||
+    value === "videoClip" ||
+    value === "audioClip"
+  );
+}
+
+function assetTypeForReference(
+  schemaType: string | undefined,
+  uri: string
+): AssetType | null {
+  if (isKnownAssetType(schemaType)) {
+    return schemaType;
+  }
+  return inferAssetType(uri);
+}
+
 export function AssetRefField({ value, schema, onChange }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const manualUriEditRef = useRef(false);
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const allAssetDiagnostics = useAllAssetDiagnostics();
+  const reloadAsset = useReloadAsset();
+  const { inspectFileAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
   const assetType = value.type as string | undefined;
   const accept = assetType ? acceptByType[assetType] : undefined;
+  const uri = (value.uri as string) ?? "";
+  const sub = typeof value.sub === "string" ? value.sub : undefined;
+  const assetPath = uri ? assetManifestStore.resolveCatalogUri(uri) : "";
+  const inspectorAssetType = assetTypeForReference(assetType, assetPath || uri);
+  const canOpenAssignedAsset = canInspectAssetPath(assetPath);
+  const assetDiagnostics = useMemo(
+    () =>
+      getDiagnosticsForAssetReference(
+        allAssetDiagnostics,
+        assetManifestStore,
+        uri,
+        sub
+      ),
+    [allAssetDiagnostics, assetManifestStore, sub, uri]
+  );
+  const assetStatus = getWorstDiagnosticStatus(assetDiagnostics);
+  const diagnosticErrors = assetDiagnosticErrors(assetDiagnostics);
+  const previousUriRef = useRef(uri);
+
+  function reloadAssetReference(nextUri: string): void {
+    const type = assetTypeForReference(assetType, nextUri);
+    if (!type) {
+      return;
+    }
+    reloadAsset(type, getAssetReferenceUris(assetManifestStore, nextUri));
+  }
+
+  useEffect(() => {
+    const previousUri = previousUriRef.current;
+    previousUriRef.current = uri;
+    if (!uri || uri === previousUri || manualUriEditRef.current) {
+      return;
+    }
+    reloadAssetReference(uri);
+  }, [assetManifestStore, assetType, reloadAsset, uri]);
 
   function checkTypeWarningForType(inferred: AssetType | string | null): boolean {
     if (!assetType) return false;
@@ -104,6 +176,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
     try {
       const uri = await importFileToCatalog(file);
+      manualUriEditRef.current = false;
       onChange({ ...value, uri });
     } catch (err) {
       console.warn("Failed to import file:", err);
@@ -138,6 +211,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           setTypeWarning("Missing asset URI");
           return;
         }
+        manualUriEditRef.current = false;
         onChange({
           ...value,
           uri,
@@ -158,6 +232,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
       try {
         const uri = await importFileToCatalog(file);
+        manualUriEditRef.current = false;
         onChange({ ...value, uri });
       } catch (err) {
         console.warn("Failed to import dropped file:", err);
@@ -171,6 +246,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
   const importExternalUrl = async (url: string) => {
     if (!isExternalUrl(url) || !projectFolder.isOpen) return;
+    manualUriEditRef.current = false;
     setImporting(true);
     try {
       const res = await fetch(url);
@@ -190,7 +266,22 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     }
   };
 
-  const uri = (value.uri as string) ?? "";
+  function commitUri(nextUri: string): void {
+    manualUriEditRef.current = false;
+    if (isExternalUrl(nextUri)) {
+      void importExternalUrl(nextUri);
+      return;
+    }
+    reloadAssetReference(nextUri);
+  }
+
+  async function openAssignedAsset(): Promise<void> {
+    if (!canOpenAssignedAsset) {
+      return;
+    }
+    await inspectFileAsset(assetPath, inspectorAssetType);
+  }
+
   const thumbnailUri = assetManifestStore.resolveCatalogUri(uri);
   const thumb =
     thumbnailUri && projectFolder.isOpen
@@ -204,6 +295,13 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         <div className="text-muted text-label mb-0.5 font-medium flex items-center gap-2">
           <span>uri</span>
           {thumb && <img src={thumb} alt="" className="w-8 h-8 object-contain rounded border border-subtle" />}
+          {assetStatus && (
+            <AssetStatusBadge
+              status={assetStatus}
+              testId={`asset-ref-status-${assetType ?? "unknown"}`}
+              title={assetDiagnosticsTitle(assetDiagnostics)}
+            />
+          )}
         </div>
         <div
           data-testid={`asset-ref-dropzone-${assetType ?? "unknown"}`}
@@ -218,21 +316,35 @@ export function AssetRefField({ value, schema, onChange }: Props) {
             value={uri}
             disabled={importing}
             onChange={(e) => {
+              manualUriEditRef.current = true;
               setTypeWarning(null);
               onChange({ ...value, uri: e.target.value });
             }}
-            onBlur={() => importExternalUrl(uri)}
+            onBlur={() => commitUri(uri)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") importExternalUrl(uri);
+              if (e.key === "Enter") commitUri(uri);
             }}
             className="bg-input border border-subtle rounded px-1.5 py-1 w-full text-primary outline-none focus:border-focus hover:border-border min-w-0 text-body"
           />
+          {canOpenAssignedAsset && (
+            <button
+              type="button"
+              aria-label="Open assigned asset"
+              title="Open assigned asset"
+              onClick={openAssignedAsset}
+              className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle bg-surface text-muted hover:bg-surface-hover hover:text-primary"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="bg-surface border border-subtle rounded px-2 py-1 text-secondary hover:text-primary hover:bg-surface-hover shrink-0 text-label font-medium cursor-pointer"
+            aria-label="Browse asset"
+            title="Browse asset"
+            className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle bg-surface text-muted hover:bg-surface-hover hover:text-primary"
           >
-            Browse
+            <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <input
             ref={fileInputRef}
@@ -248,6 +360,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         {typeWarning && (
           <div className="text-amber-400 text-label mt-1">{typeWarning}</div>
         )}
+        {diagnosticErrors.map((error) => (
+          <div key={error} className="text-danger text-label mt-1">
+            {error}
+          </div>
+        ))}
       </div>
 
       {/* Remaining fields (skip literal types and hidden fields, same as ObjectField) */}

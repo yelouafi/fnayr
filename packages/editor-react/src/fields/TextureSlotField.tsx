@@ -1,10 +1,13 @@
-import { useRef, useState } from "react";
-import { ImageIcon, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ExternalLink, ImageIcon, Trash2 } from "lucide-react";
 import {
+  useAllAssetDiagnostics,
   useAssetManifestStore,
   useProjectFolder,
+  useReloadAsset,
   useThumbnailCache,
 } from "../EditorReactContext";
+import { useAssetInspector } from "../AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
   draggedAssetPayloadFromDataTransfer,
@@ -15,6 +18,15 @@ import {
   isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
+import {
+  AssetStatusBadge,
+  assetDiagnosticErrors,
+  assetDiagnosticsTitle,
+  canInspectAssetPath,
+  getAssetReferenceUris,
+  getDiagnosticsForAssetReference,
+  getWorstDiagnosticStatus,
+} from "../AssetDiagnosticsBadge";
 
 export type TextureRef = {
   kind: "asset";
@@ -38,17 +50,35 @@ export function TextureSlotField({ value, onChange }: Props) {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const allAssetDiagnostics = useAllAssetDiagnostics();
+  const reloadAsset = useReloadAsset();
+  const { inspectFileAsset } = useAssetInspector();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
 
   const uri = value?.uri ?? "";
+  const sub = value?.sub;
   const filled = uri.length > 0;
   const thumbnailUri = filled ? assetManifestStore.resolveCatalogUri(uri) : "";
+  const canOpenAssignedTexture = canInspectAssetPath(thumbnailUri);
   const thumb =
     filled && projectFolder.isOpen
       ? thumbnailCache.getThumbnail(thumbnailUri)
       : null;
+  const textureDiagnostics = useMemo(
+    () =>
+      getDiagnosticsForAssetReference(
+        allAssetDiagnostics,
+        assetManifestStore,
+        uri,
+        sub
+      ),
+    [allAssetDiagnostics, assetManifestStore, sub, uri]
+  );
+  const textureStatus = getWorstDiagnosticStatus(textureDiagnostics);
+  const diagnosticErrors = assetDiagnosticErrors(textureDiagnostics);
+  const previousUriRef = useRef(uri);
 
   const catalogEntry = filled
     ? uri.startsWith("asset:")
@@ -57,6 +87,19 @@ export function TextureSlotField({ value, onChange }: Props) {
         assetManifestStore.getEntryByUri(uri)
     : null;
   const label = catalogEntry?.label ?? catalogEntry?.id ?? uri;
+
+  function reloadTextureReference(nextUri: string): void {
+    reloadAsset("texture", getAssetReferenceUris(assetManifestStore, nextUri));
+  }
+
+  useEffect(() => {
+    const previousUri = previousUriRef.current;
+    previousUriRef.current = uri;
+    if (!uri || uri === previousUri) {
+      return;
+    }
+    reloadTextureReference(uri);
+  }, [assetManifestStore, reloadAsset, uri]);
 
   function checkTypeWarning(inferred: string | null): boolean {
     if (!isTypeCompatible("texture", inferred)) {
@@ -157,6 +200,16 @@ export function TextureSlotField({ value, onChange }: Props) {
     fileInputRef.current?.click();
   };
 
+  async function openAssignedTexture(
+    event: React.MouseEvent<HTMLButtonElement>
+  ): Promise<void> {
+    event.stopPropagation();
+    if (!canOpenAssignedTexture) {
+      return;
+    }
+    await inspectFileAsset(thumbnailUri, "texture");
+  }
+
   return (
     <div className="flex flex-col gap-1">
       <div
@@ -205,6 +258,27 @@ export function TextureSlotField({ value, onChange }: Props) {
           {filled ? label : importing ? "Importing…" : "Drop texture or click"}
         </span>
 
+        {textureStatus && (
+          <AssetStatusBadge
+            status={textureStatus}
+            testId="asset-ref-status-texture"
+            title={assetDiagnosticsTitle(textureDiagnostics)}
+            className="shrink-0"
+          />
+        )}
+
+        {filled && canOpenAssignedTexture && (
+          <button
+            type="button"
+            aria-label="Open texture asset"
+            title="Open texture asset"
+            onClick={openAssignedTexture}
+            className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 focus:opacity-100 shrink-0 cursor-pointer"
+          >
+            <ExternalLink size={10} strokeWidth={2} aria-hidden="true" />
+          </button>
+        )}
+
         {filled && (
           <button
             type="button"
@@ -233,6 +307,11 @@ export function TextureSlotField({ value, onChange }: Props) {
       {typeWarning && (
         <div className="text-amber-400 text-label">{typeWarning}</div>
       )}
+      {diagnosticErrors.map((error) => (
+        <div key={error} className="text-danger text-label">
+          {error}
+        </div>
+      ))}
     </div>
   );
 }
