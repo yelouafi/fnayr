@@ -30,6 +30,7 @@ import {
   useThumbnailCache,
 } from "./EditorReactContext";
 import {
+  createChildEntityCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
   createEntityCommand,
@@ -53,13 +54,15 @@ export type SceneEntityPreset = {
 
 const iconProps = { size: 12, strokeWidth: 2 };
 
+export const EMPTY_SCENE_ENTITY_PRESET: SceneEntityPreset = {
+  label: "Empty",
+  name: "Entity",
+  icon: <Layers {...iconProps} />,
+  components: () => ({}),
+};
+
 export const SCENE_ENTITY_PRESETS: SceneEntityPreset[] = [
-  {
-    label: "Empty",
-    name: "Entity",
-    icon: <Layers {...iconProps} />,
-    components: () => ({}),
-  },
+  EMPTY_SCENE_ENTITY_PRESET,
   {
     label: "Cube",
     name: "Cube",
@@ -138,6 +141,13 @@ export function getEntityDisplayName(
 export function getDuplicateEntityName(name: string): string {
   const base = name.trim() || "Entity";
   return `${base} Copy`;
+}
+
+export function getDuplicateEntityParent(
+  hierarchy: Hierarchy<any>,
+  entity: number
+): number | undefined {
+  return hierarchy.getParent(entity);
 }
 
 export function canReparentEntity(
@@ -249,6 +259,15 @@ export function SceneHierarchy() {
     world,
   ]);
 
+  function childEntityComponents(): Record<string, unknown> {
+    const material = getEditorMaterialGraph(
+      assetManifestStore,
+      "default",
+      projectFolder.isOpen
+    );
+    return createSceneEntityComponents(EMPTY_SCENE_ENTITY_PRESET, material);
+  }
+
   async function handleDeleteEntity(entity: number) {
     const snapshots = await captureEntityEditorGeneratedMaterialAssets({
       world,
@@ -289,6 +308,7 @@ export function SceneHierarchy() {
     const label = getEntityDisplayName(world, entity);
     const command = createDuplicateEntityTreeCommand(world, hierarchy, entity, {
       label: `Duplicate ${label}`,
+      parent: getDuplicateEntityParent(hierarchy, entity),
       mapComponent: ({ depth, type, data }) => {
         if (
           depth === 0 &&
@@ -318,6 +338,29 @@ export function SceneHierarchy() {
         const duplicate = command.getRootEntity();
         if (duplicate !== null) {
           store.selectEntity(duplicate);
+        }
+      },
+      undo: command.undo,
+    });
+    closeAssetInspector();
+  }
+
+  function handleCreateChildEntity(parent: number) {
+    const command = createChildEntityCommand(world, hierarchy, parent, {
+      label: "Create Child Entity",
+      components: childEntityComponents(),
+    });
+    if (!command) {
+      return;
+    }
+
+    commandStack.execute({
+      label: command.label,
+      execute: () => {
+        command.execute();
+        const child = command.getEntity();
+        if (child !== null) {
+          store.selectEntity(child);
         }
       },
       undo: command.undo,
@@ -510,6 +553,16 @@ export function SceneHierarchy() {
               </span>
             </button>
           )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCreateChildEntity(entity);
+            }}
+            className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
+            title="Create child entity"
+          >
+            <Plus size={11} strokeWidth={1.75} />
+          </button>
           <button
             onClick={(e) => {
               e.stopPropagation();

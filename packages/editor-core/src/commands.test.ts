@@ -3,6 +3,7 @@ import { createWorld, Hierarchy } from "@fnayr/ecs";
 import { EditorStore } from "./store";
 import {
   EditorCommandStack,
+  createChildEntityCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
   createEntityCommand,
@@ -246,6 +247,60 @@ describe("EditorCommandStack", () => {
     unsubscribe();
   });
 
+  it("preserves world transform when reparenting transform entities", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const oldParent = world.createEntity();
+    const newParent = world.createEntity();
+    const child = world.createEntity();
+    world.setComponent(oldParent, "Transform3D", {
+      position: [10, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(newParent, "Transform3D", {
+      position: [-5, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(child, "Transform3D", {
+      position: [2, 3, 4],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    hierarchy.setParent(child, oldParent);
+    commandStack.markClean();
+
+    commandStack.execute(
+      createReparentEntityCommand(world, hierarchy, child, newParent)
+    );
+
+    expect(hierarchy.getParent(child)).toBe(newParent);
+    expect(world.getComponent(child, "Transform3D")?.position).toEqual([
+      17, 3, 4,
+    ]);
+
+    commandStack.undo();
+    expect(hierarchy.getParent(child)).toBe(oldParent);
+    expect(world.getComponent(child, "Transform3D")?.position).toEqual([
+      2, 3, 4,
+    ]);
+
+    commandStack.execute(
+      createReparentEntityCommand(
+        world,
+        hierarchy,
+        child,
+        undefined,
+        "Move Child to Root"
+      )
+    );
+
+    expect(hierarchy.getParent(child)).toBeUndefined();
+    expect(world.getComponent(child, "Transform3D")?.position).toEqual([
+      12, 3, 4,
+    ]);
+  });
+
   it("duplicates entity trees with cloned components and hierarchy", () => {
     const { world, hierarchy, commandStack } = createHarness();
     const targetParent = world.createEntity();
@@ -317,5 +372,55 @@ describe("EditorCommandStack", () => {
     expect(world.getComponent(redoneParent!, "Meta")).toEqual({
       name: "Parent Copy",
     });
+  });
+
+  it("undoes and redoes child entity creation", () => {
+    const { world, hierarchy, commandStack } = createHarness();
+    const parent = world.createEntity();
+    world.setComponent(parent, "Meta", { name: "Parent" });
+    commandStack.markClean();
+
+    const command = createChildEntityCommand(world, hierarchy, parent, {
+      label: "Create Child",
+      components: {
+        Meta: { name: "Child" },
+        Transform3D: {
+          position: [0, 0, 0],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 1, 1],
+        },
+      },
+    });
+    expect(command).not.toBeNull();
+
+    commandStack.execute(command);
+    const child = command!.getEntity();
+    expect(child).not.toBeNull();
+    expect(world.getComponent(child!, "Meta")).toEqual({ name: "Child" });
+    expect(hierarchy.getParent(child!)).toBe(parent);
+
+    commandStack.undo();
+    expect(world.isAlive(child!)).toBe(false);
+
+    commandStack.redo();
+    const redoneChild = command!.getEntity();
+    expect(redoneChild).not.toBeNull();
+    expect(world.isAlive(redoneChild!)).toBe(true);
+    expect(world.getComponent(redoneChild!, "Meta")).toEqual({
+      name: "Child",
+    });
+    expect(hierarchy.getParent(redoneChild!)).toBe(parent);
+  });
+
+  it("does not create a child command for a dead parent", () => {
+    const { world, hierarchy } = createHarness();
+    const parent = world.createEntity();
+    world.destroyEntity(parent);
+
+    expect(
+      createChildEntityCommand(world, hierarchy, parent, {
+        components: { Meta: { name: "Child" } },
+      })
+    ).toBeNull();
   });
 });
