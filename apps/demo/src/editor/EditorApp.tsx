@@ -8,15 +8,15 @@ import {
   ToolbarLeftGroup,
   ToolbarRightGroup,
 } from "./Toolbar";
-import { EntityTree } from "./EntityTree";
-import { Inspector } from "./Inspector";
 import { AssetBrowser } from "./AssetBrowser";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
 import { useEditor, useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
 import {
   AssetInspectorProvider,
+  EntityInspector,
   EditorReactProvider,
+  SceneHierarchy,
   type EditorReactContextValue,
 } from "@fnayr/editor-react";
 
@@ -194,10 +194,10 @@ export function EditorApp() {
               className="w-sidebar shrink-0 flex flex-col bg-panel min-h-0"
             >
               <div className="shrink overflow-y-auto border-b border-subtle" style={{ maxHeight: "40%" }}>
-                <EntityTree />
+                <SceneHierarchy />
               </div>
               <div className="flex-1 overflow-y-auto min-h-0">
-                <Inspector />
+                <EntityInspector />
               </div>
             </div>
           </div>
