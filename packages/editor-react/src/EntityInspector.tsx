@@ -10,13 +10,19 @@ import {
   useAssetManifestStore,
   useAssetDiagnosticsStore,
   useEditorCommandStack,
+  useEditorHierarchy,
   useEditorStore,
   useEditorWorld,
   useProjectFolder,
   useSelectedEntity,
 } from "./EditorReactContext";
 import { getDefault } from "@fnayr/ecs";
-import type { SchemaLike, TaggedUnionSchema } from "@fnayr/ecs";
+import type {
+  EcsWorld,
+  Hierarchy,
+  SchemaLike,
+  TaggedUnionSchema,
+} from "@fnayr/ecs";
 import type {
   MeshRendererData,
   ModelRendererData,
@@ -39,11 +45,16 @@ import {
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
   cloneTransform3D,
+  getWorldTransform3D,
+  identityTransform3D,
   isTransform3DLike,
+  localTransformForWorldTransform3D,
+  type Transform3DLike,
 } from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 
 type ComponentKey = string;
+export type TransformInspectorSpace = "local" | "world";
 type ComponentValueSnapshot =
   | { exists: true; data: unknown }
   | { exists: false };
@@ -66,6 +77,53 @@ function cloneInspectorValue<T>(value: T): T {
     return structuredClone(value);
   }
   return JSON.parse(JSON.stringify(value)) as T;
+}
+
+export function getTransformInspectorValue({
+  world,
+  hierarchy,
+  entity,
+  value,
+  space,
+}: {
+  world: EcsWorld<any>;
+  hierarchy: Hierarchy<any>;
+  entity: number;
+  value: unknown;
+  space: TransformInspectorSpace;
+}): unknown {
+  if (space !== "world" || !isTransform3DLike(value)) {
+    return value;
+  }
+  return getWorldTransform3D(world, hierarchy, entity);
+}
+
+export function getLocalTransformFromInspectorValue({
+  world,
+  hierarchy,
+  entity,
+  value,
+  space,
+}: {
+  world: EcsWorld<any>;
+  hierarchy: Hierarchy<any>;
+  entity: number;
+  value: unknown;
+  space: TransformInspectorSpace;
+}): unknown {
+  if (space !== "world" || !isTransform3DLike(value)) {
+    return value;
+  }
+
+  const parent = hierarchy.getParent(entity);
+  const parentWorld =
+    parent === undefined || !world.isAlive(parent)
+      ? cloneTransform3D(identityTransform3D)
+      : getWorldTransform3D(world, hierarchy, parent);
+  return localTransformForWorldTransform3D(
+    parentWorld,
+    cloneTransform3D(value) as Transform3DLike
+  );
 }
 
 function AssetDiagnosticSummary({
@@ -222,6 +280,7 @@ export function getComponentDefaultValue({
 
 export function EntityInspector() {
   const world = useEditorWorld();
+  const hierarchy = useEditorHierarchy();
   const store = useEditorStore();
   const commandStack = useEditorCommandStack();
   const assetDiagnostics = useAssetDiagnosticsStore();
@@ -236,6 +295,8 @@ export function EntityInspector() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     getInitialCollapsedComponents(world.registry)
   );
+  const [transformSpace, setTransformSpace] =
+    useState<TransformInspectorSpace>("local");
 
   useEffect(
     () => () => {
@@ -400,6 +461,7 @@ export function EntityInspector() {
         const schema = world.registry[type] as SchemaLike;
         const data = world.getComponent(selectedEntity, type);
         const isCollapsed = collapsed[type];
+        const isTransform3D = type === "Transform3D";
         const componentDiagnostics = diagnostics.filter(
           (diagnostic) => diagnostic.componentType === type
         );
@@ -423,6 +485,17 @@ export function EntityInspector() {
               type,
               newValue as never
             )
+          );
+        };
+        const handleTransformInspectorChange = (newValue: unknown) => {
+          handleComponentChange(
+            getLocalTransformFromInspectorValue({
+              world,
+              hierarchy,
+              entity: selectedEntity,
+              value: newValue,
+              space: transformSpace,
+            })
           );
         };
 
@@ -469,17 +542,49 @@ export function EntityInspector() {
                     diagnostics={componentDiagnostics}
                     onChange={handleComponentChange as (value: ModelRendererData) => void}
                   />
+                ) : isTransform3D && isTransform3DLike(data) ? (
+                  <div className="flex flex-col gap-2">
+                    <div className="inline-grid w-fit grid-cols-2 overflow-hidden rounded border border-subtle">
+                      {(["local", "world"] as const).map((space) => (
+                        <button
+                          key={space}
+                          type="button"
+                          onClick={() => setTransformSpace(space)}
+                          className={`px-2 py-1 text-label capitalize ${
+                            transformSpace === space
+                              ? "bg-selected text-primary"
+                              : "text-muted hover:bg-surface hover:text-secondary"
+                          }`}
+                        >
+                          {space}
+                        </button>
+                      ))}
+                    </div>
+                    <SchemaField
+                      value={getTransformInspectorValue({
+                        world,
+                        hierarchy,
+                        entity: selectedEntity,
+                        value: data,
+                        space: transformSpace,
+                      })}
+                      schema={schema}
+                      onDragStart={() => beginComponentDragEdit(type)}
+                      onDragEnd={() => commitComponentDragEdit(type)}
+                      onChange={handleTransformInspectorChange}
+                    />
+                  </div>
                 ) : (
                   <SchemaField
                     value={data}
                     schema={schema}
                     onDragStart={
-                      type === "Transform3D"
+                      isTransform3D
                         ? () => beginComponentDragEdit(type)
                         : undefined
                     }
                     onDragEnd={
-                      type === "Transform3D"
+                      isTransform3D
                         ? () => commitComponentDragEdit(type)
                         : undefined
                     }

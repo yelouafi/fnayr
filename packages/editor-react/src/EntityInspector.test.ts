@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
-import { s } from "@fnayr/ecs";
+import { createWorld, Hierarchy, s } from "@fnayr/ecs";
 import { MeshRenderer } from "@fnayr/three-engine";
 import type { MeshRendererData } from "@fnayr/three-engine";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   getComponentDefaultValue,
   getInitialCollapsedComponents,
+  getLocalTransformFromInspectorValue,
+  getTransformInspectorValue,
 } from "./EntityInspector";
 
 function makeAssetManifestStore(): AssetManifestStore {
@@ -20,6 +22,14 @@ function makeAssetManifestStore(): AssetManifestStore {
 }
 
 describe("EntityInspector helpers", () => {
+  const registry = {
+    Transform3D: s.object({
+      position: s.tuple([s.number(), s.number(), s.number()]),
+      rotation: s.tuple([s.number(), s.number(), s.number(), s.number()]),
+      scale: s.tuple([s.number(), s.number(), s.number()]),
+    }),
+  } as const;
+
   it("keeps Transform3D expanded and other components collapsed initially", () => {
     expect(
       getInitialCollapsedComponents({
@@ -76,6 +86,66 @@ describe("EntityInspector helpers", () => {
     ).toEqual({
       kind: "directional",
       intensity: 2,
+    });
+  });
+
+  it("maps Transform3D inspector values between local and world space", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const childLocal = {
+      position: [3, 4, 5] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [0.5, 2, 3] as [number, number, number],
+    };
+    world.setComponent(parent, "Transform3D", {
+      position: [10, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [2, 1, 1],
+    });
+    world.setComponent(child, "Transform3D", childLocal);
+    hierarchy.setParent(child, parent);
+
+    expect(
+      getTransformInspectorValue({
+        world,
+        hierarchy,
+        entity: child,
+        value: childLocal,
+        space: "local",
+      })
+    ).toEqual(childLocal);
+    expect(
+      getTransformInspectorValue({
+        world,
+        hierarchy,
+        entity: child,
+        value: childLocal,
+        space: "world",
+      })
+    ).toEqual({
+      position: [16, 4, 5],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 2, 3],
+    });
+
+    expect(
+      getLocalTransformFromInspectorValue({
+        world,
+        hierarchy,
+        entity: child,
+        value: {
+          position: [20, 4, 5],
+          rotation: [0, 0, 0, 1],
+          scale: [1, 2, 3],
+        },
+        space: "world",
+      })
+    ).toEqual({
+      position: [5, 4, 5],
+      rotation: [0, 0, 0, 1],
+      scale: [0.5, 2, 3],
     });
   });
 });
