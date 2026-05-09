@@ -9,7 +9,8 @@
     "./commands": "./src/commands.ts",
     "./scene-controller": "./src/scene-controller.ts",
     "./scene-persistence": "./src/scene-persistence.ts",
-    "./store": "./src/store.ts"
+    "./store": "./src/store.ts",
+    "./transforms": "./src/transforms.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

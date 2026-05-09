@@ -9,6 +9,8 @@ export type DraggableNumberProps = {
   schema: NumberSchema;
   label: string;
   onChange: (v: number) => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
   speed?: number;
 };
 
@@ -19,7 +21,9 @@ function clampToSchema(v: number, schema: NumberSchema): number {
 }
 
 function format(v: number) {
-  return Number.isInteger(v) ? v.toString() : parseFloat(v.toFixed(3)).toString();
+  return Number.isInteger(v)
+    ? v.toString()
+    : parseFloat(v.toFixed(3)).toString();
 }
 
 const LABEL_COLORS: Record<string, string> = {
@@ -29,7 +33,15 @@ const LABEL_COLORS: Record<string, string> = {
   W: "text-purple-400/80",
 };
 
-export function DraggableNumber({ value, schema, label, onChange, speed = DRAG_SPEED }: DraggableNumberProps) {
+export function DraggableNumber({
+  value,
+  schema,
+  label,
+  onChange,
+  onDragStart,
+  onDragEnd,
+  speed = DRAG_SPEED,
+}: DraggableNumberProps) {
   const [editing, setEditing] = useState(false);
   const [editText, setEditText] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -77,6 +89,7 @@ export function DraggableNumber({ value, schema, label, onChange, speed = DRAG_S
 
     if (!ds.dragging && dist >= DRAG_THRESHOLD) {
       ds.dragging = true;
+      onDragStart?.();
     }
 
     if (ds.dragging) {
@@ -84,8 +97,11 @@ export function DraggableNumber({ value, schema, label, onChange, speed = DRAG_S
       const delta = (dx + dy) * speed;
       const step = schema.integer ? 1 : speed;
       const rawVal = ds.startValue + delta;
-      const snapped = schema.integer ? Math.round(rawVal) : Math.round(rawVal / step) * step;
-      onChange(clampToSchema(snapped, schema));
+      const snapped = schema.integer
+        ? Math.round(rawVal)
+        : Math.round(rawVal / step) * step;
+      const next = clampToSchema(snapped, schema);
+      onChange(next);
     }
   };
 
@@ -94,10 +110,21 @@ export function DraggableNumber({ value, schema, label, onChange, speed = DRAG_S
     dragState.current = null;
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
 
-    if (ds && !ds.dragging) {
+    if (ds?.dragging) {
+      onDragEnd?.();
+    } else if (ds) {
       // It was a click — enter edit mode
       setEditText(format(value));
       setEditing(true);
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
+    const ds = dragState.current;
+    dragState.current = null;
+    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    if (ds?.dragging) {
+      onDragEnd?.();
     }
   };
 
@@ -134,6 +161,7 @@ export function DraggableNumber({ value, schema, label, onChange, speed = DRAG_S
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();

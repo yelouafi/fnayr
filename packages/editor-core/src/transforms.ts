@@ -7,8 +7,8 @@ import type {
 
 type ComponentKey<R extends ComponentRegistry> = ComponentType<R>;
 
-type Vec3Data = [number, number, number];
-type QuatData = [number, number, number, number];
+export type Vec3Data = [number, number, number];
+export type QuatData = [number, number, number, number];
 
 export type Transform3DLike = {
   position: Vec3Data;
@@ -23,7 +23,7 @@ export type Transform3DSnapshot<R extends ComponentRegistry> = {
 };
 
 const EPSILON = 1e-8;
-const identityTransform: Transform3DLike = {
+export const identityTransform3D: Transform3DLike = {
   position: [0, 0, 0],
   rotation: [0, 0, 0, 1],
   scale: [1, 1, 1],
@@ -61,7 +61,7 @@ function isQuat(
   );
 }
 
-function isTransform3DLike(value: unknown): value is {
+export function isTransform3DLike(value: unknown): value is {
   position: readonly [number, number, number];
   rotation: readonly [number, number, number, number];
   scale: readonly [number, number, number];
@@ -87,7 +87,7 @@ function cloneQuat(
   return [value[0], value[1], value[2], value[3]];
 }
 
-function cloneTransform3D(value: {
+export function cloneTransform3D(value: {
   position: readonly [number, number, number];
   rotation: readonly [number, number, number, number];
   scale: readonly [number, number, number];
@@ -180,7 +180,7 @@ function rotateVec3(q: QuatData, v: Vec3Data): Vec3Data {
   ];
 }
 
-function composeTransform(
+export function composeTransform3D(
   parent: Transform3DLike,
   local: Transform3DLike
 ): Transform3DLike {
@@ -194,7 +194,7 @@ function composeTransform(
   };
 }
 
-function localTransformForWorld(
+export function localTransformForWorldTransform3D(
   parentWorld: Transform3DLike,
   childWorld: Transform3DLike
 ): Transform3DLike {
@@ -213,7 +213,7 @@ function localTransformForWorld(
   };
 }
 
-function getTransformComponentType<R extends ComponentRegistry>(
+export function getTransform3DComponentType<R extends ComponentRegistry>(
   world: EcsWorld<R>
 ): ComponentKey<R> | null {
   return Object.prototype.hasOwnProperty.call(world.registry, "Transform3D")
@@ -221,11 +221,11 @@ function getTransformComponentType<R extends ComponentRegistry>(
     : null;
 }
 
-function getLocalTransform<R extends ComponentRegistry>(
+export function getLocalTransform3D<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   entity: number
 ): Transform3DLike | null {
-  const type = getTransformComponentType(world);
+  const type = getTransform3DComponentType(world);
   if (!type || !world.hasComponent(entity, type)) {
     return null;
   }
@@ -233,18 +233,21 @@ function getLocalTransform<R extends ComponentRegistry>(
   return isTransform3DLike(value) ? cloneTransform3D(value) : null;
 }
 
-function getWorldTransform<R extends ComponentRegistry>(
+export function getWorldTransform3D<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   entity: number
 ): Transform3DLike {
   const local =
-    getLocalTransform(world, entity) ?? cloneTransform3D(identityTransform);
+    getLocalTransform3D(world, entity) ?? cloneTransform3D(identityTransform3D);
   const parent = hierarchy.getParent(entity);
   if (parent === undefined || !world.isAlive(parent)) {
     return local;
   }
-  return composeTransform(getWorldTransform(world, hierarchy, parent), local);
+  return composeTransform3D(
+    getWorldTransform3D(world, hierarchy, parent),
+    local
+  );
 }
 
 export function createPreserveWorldTransformSnapshot<
@@ -255,7 +258,7 @@ export function createPreserveWorldTransformSnapshot<
   entity: number,
   nextParent: number | undefined
 ): Transform3DSnapshot<R> | null {
-  const type = getTransformComponentType(world);
+  const type = getTransform3DComponentType(world);
   if (!type || !world.hasComponent(entity, type)) {
     return null;
   }
@@ -265,11 +268,11 @@ export function createPreserveWorldTransformSnapshot<
     return null;
   }
 
-  const childWorld = getWorldTransform(world, hierarchy, entity);
+  const childWorld = getWorldTransform3D(world, hierarchy, entity);
   const parentWorld =
     nextParent === undefined
-      ? cloneTransform3D(identityTransform)
-      : getWorldTransform(world, hierarchy, nextParent);
-  const next = localTransformForWorld(parentWorld, childWorld);
+      ? cloneTransform3D(identityTransform3D)
+      : getWorldTransform3D(world, hierarchy, nextParent);
+  const next = localTransformForWorldTransform3D(parentWorld, childWorld);
   return { type, previous, next };
 }

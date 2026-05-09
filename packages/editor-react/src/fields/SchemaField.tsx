@@ -53,15 +53,25 @@ type Props = {
   value: unknown;
   schema: SchemaLike;
   onChange: (value: unknown) => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 };
 
-export function SchemaField({ value, schema, onChange }: Props) {
+export function SchemaField({
+  value,
+  schema,
+  onChange,
+  onDragStart,
+  onDragEnd,
+}: Props) {
   switch (schema.type) {
     case "number":
       return (
         <NumberField
           value={value as number}
           schema={schema as NumberSchema}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
           onChange={onChange}
         />
       );
@@ -118,6 +128,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
           <Vec3Field
             value={value as [number, number, number]}
             schema={tupleSchema}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
             onChange={onChange as (v: [number, number, number]) => void}
           />
         );
@@ -132,6 +144,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
           return (
             <EulerField
               value={value as [number, number, number, number]}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
               onChange={
                 onChange as (v: [number, number, number, number]) => void
               }
@@ -142,6 +156,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
           <Vec4Field
             value={value as [number, number, number, number]}
             schema={tupleSchema}
+            onDragStart={onDragStart}
+            onDragEnd={onDragEnd}
             onChange={
               onChange as (v: [number, number, number, number]) => void
             }
@@ -161,6 +177,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
               <SchemaField
                 value={arr[i]}
                 schema={itemSchema}
+                onDragStart={onDragStart}
+                onDragEnd={onDragEnd}
                 onChange={(v) => {
                   const next = [...arr];
                   next[i] = v;
@@ -188,6 +206,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
         <ObjectField
           value={value as Record<string, unknown>}
           schema={objSchema}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
           onChange={onChange as (v: Record<string, unknown>) => void}
         />
       );
@@ -233,6 +253,8 @@ export function SchemaField({ value, schema, onChange }: Props) {
             <SchemaField
               value={value}
               schema={optSchema.inner}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
               onChange={onChange}
             />
           )}

@@ -5,9 +5,17 @@ type Props = {
   value: Record<string, unknown>;
   schema: ObjectSchema;
   onChange: (value: Record<string, unknown>) => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 };
 
-export function ObjectField({ value, schema, onChange }: Props) {
+export function ObjectField({
+  value,
+  schema,
+  onChange,
+  onDragStart,
+  onDragEnd,
+}: Props) {
   return (
     <div className="flex flex-col gap-2">
       {Object.entries(schema.properties)
@@ -18,6 +26,8 @@ export function ObjectField({ value, schema, onChange }: Props) {
             <SchemaField
               value={value[key]}
               schema={propSchema as SchemaLike}
+              onDragStart={onDragStart}
+              onDragEnd={onDragEnd}
               onChange={(v) => onChange({ ...value, [key]: v })}
             />
           </div>

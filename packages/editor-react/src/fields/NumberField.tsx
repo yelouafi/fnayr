@@ -9,6 +9,8 @@ type Props = {
   value: number;
   schema: NumberSchema;
   onChange: (value: number) => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 };
 
 function clampToSchema(v: number, schema: NumberSchema): number {
@@ -18,10 +20,19 @@ function clampToSchema(v: number, schema: NumberSchema): number {
 }
 
 function format(v: number) {
-  return Number.isInteger(v) ? v.toString() : parseFloat(v.toFixed(3)).toString();
+  return Number.isInteger(v)
+    ? v.toString()
+    : parseFloat(v.toFixed(3)).toString();
 }
 
-export function NumberField({ label, value, schema, onChange }: Props) {
+export function NumberField({
+  label,
+  value,
+  schema,
+  onChange,
+  onDragStart,
+  onDragEnd,
+}: Props) {
   const hasRange = schema.min !== undefined && schema.max !== undefined;
   const step = schema.integer ? 1 : hasRange ? 0.01 : 0.1;
 
@@ -66,7 +77,10 @@ export function NumberField({ label, value, schema, onChange }: Props) {
     const dx = e.clientX - ds.startX;
     const dy = -(e.clientY - ds.startY);
     const dist = Math.sqrt(dx * dx + dy * dy);
-    if (!ds.dragging && dist >= DRAG_THRESHOLD) ds.dragging = true;
+    if (!ds.dragging && dist >= DRAG_THRESHOLD) {
+      ds.dragging = true;
+      onDragStart?.();
+    }
     if (ds.dragging) {
       const delta = (dx + dy) * DRAG_SPEED;
       const s = schema.integer ? 1 : DRAG_SPEED;
@@ -80,9 +94,20 @@ export function NumberField({ label, value, schema, onChange }: Props) {
     const ds = dragState.current;
     dragState.current = null;
     (e.target as HTMLElement).releasePointerCapture(e.pointerId);
-    if (ds && !ds.dragging) {
+    if (ds?.dragging) {
+      onDragEnd?.();
+    } else if (ds) {
       setEditText(format(value));
       setEditing(true);
+    }
+  };
+
+  const handlePointerCancel = (e: React.PointerEvent) => {
+    const ds = dragState.current;
+    dragState.current = null;
+    (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+    if (ds?.dragging) {
+      onDragEnd?.();
     }
   };
 
@@ -125,6 +150,7 @@ export function NumberField({ label, value, schema, onChange }: Props) {
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerCancel}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.preventDefault();

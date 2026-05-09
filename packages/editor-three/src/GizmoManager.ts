@@ -11,7 +11,10 @@ import type {
 } from "@fnayr/three-engine";
 import type { EditorStore } from "@fnayr/editor-core";
 import type { EditorCommandStack } from "@fnayr/editor-core";
-import { createSetComponentSnapshotCommand } from "@fnayr/editor-core";
+import {
+  cloneTransform3D,
+  createSetComponentSnapshotCommand,
+} from "@fnayr/editor-core";
 import { EDITOR_LAYER } from "./editorConstants";
 
 const TRANSFORM_3D = "Transform3D";
@@ -37,14 +40,6 @@ function objectTransformData(object: THREE.Object3D): Transform3DData {
     position: [position.x, position.y, position.z],
     rotation: [quaternion.x, quaternion.y, quaternion.z, quaternion.w],
     scale: [scale.x, scale.y, scale.z],
-  };
-}
-
-function cloneTransformData(data: Transform3DData): Transform3DData {
-  return {
-    position: [...data.position],
-    rotation: [...data.rotation],
-    scale: [...data.scale],
   };
 }
 
@@ -263,7 +258,7 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
       transform: transform
         ? {
             exists: true,
-            data: cloneTransformData(transform),
+            data: cloneTransform3D(transform) as Transform3DData,
           }
         : { exists: false },
       mode: this.controls.getMode(),

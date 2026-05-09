@@ -1,4 +1,4 @@
-import { type ChangeEvent, useEffect, useState } from "react";
+import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   X,
   ChevronRight,
@@ -37,10 +37,36 @@ import { SchemaField } from "./fields/SchemaField";
 import {
   createRemoveComponentCommand,
   createSetComponentCommand,
+  createSetComponentSnapshotCommand,
+  cloneTransform3D,
+  isTransform3DLike,
 } from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
 
 type ComponentKey = string;
+type ComponentValueSnapshot =
+  | { exists: true; data: unknown }
+  | { exists: false };
+
+type ComponentDragEdit = {
+  entity: number;
+  type: ComponentKey;
+  previous: ComponentValueSnapshot;
+  cleanup: () => void;
+};
+
+function cloneInspectorValue<T>(value: T): T {
+  if (isTransform3DLike(value)) {
+    return cloneTransform3D(value) as T;
+  }
+  if (value === undefined || value === null) {
+    return value;
+  }
+  if (typeof structuredClone === "function") {
+    return structuredClone(value);
+  }
+  return JSON.parse(JSON.stringify(value)) as T;
+}
 
 function AssetDiagnosticSummary({
   diagnostics,
@@ -204,10 +230,19 @@ export function EntityInspector() {
   const selectedEntity = useSelectedEntity();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
+  const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
   const selectedComponentType =
     selectedEntity === null ? null : store.getSelectedComponentType();
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     getInitialCollapsedComponents(world.registry)
+  );
+
+  useEffect(
+    () => () => {
+      componentDragEditRef.current?.cleanup();
+      componentDragEditRef.current = null;
+    },
+    []
   );
 
   useEffect(() => {
@@ -298,6 +333,61 @@ export function EntityInspector() {
     );
   }
 
+  function snapshotComponentValue(
+    entity: number,
+    type: ComponentKey
+  ): ComponentValueSnapshot {
+    if (!world.isAlive(entity) || !world.hasComponent(entity, type)) {
+      return { exists: false };
+    }
+    return {
+      exists: true,
+      data: cloneInspectorValue(world.getComponent(entity, type)),
+    };
+  }
+
+  function beginComponentDragEdit(type: ComponentKey) {
+    if (selectedEntity === null || type !== "Transform3D") {
+      return;
+    }
+    componentDragEditRef.current?.cleanup();
+    const commit = () => commitComponentDragEdit(type);
+    window.addEventListener("pointerup", commit, { once: true });
+    window.addEventListener("pointercancel", commit, { once: true });
+    componentDragEditRef.current = {
+      entity: selectedEntity,
+      type,
+      previous: snapshotComponentValue(selectedEntity, type),
+      cleanup: () => {
+        window.removeEventListener("pointerup", commit);
+        window.removeEventListener("pointercancel", commit);
+      },
+    };
+  }
+
+  function commitComponentDragEdit(type: ComponentKey) {
+    const edit = componentDragEditRef.current;
+    if (!edit || edit.type !== type) {
+      return;
+    }
+    edit.cleanup();
+    componentDragEditRef.current = null;
+    if (!world.isAlive(edit.entity)) {
+      return;
+    }
+
+    commandStack.execute(
+      createSetComponentSnapshotCommand(
+        world,
+        edit.entity,
+        edit.type,
+        edit.previous as never,
+        snapshotComponentValue(edit.entity, edit.type) as never,
+        "Edit Transform"
+      )
+    );
+  }
+
   return (
     <div>
       {/* Panel header */}
@@ -314,6 +404,18 @@ export function EntityInspector() {
           (diagnostic) => diagnostic.componentType === type
         );
         const handleComponentChange = (newValue: unknown) => {
+          const activeEdit = componentDragEditRef.current;
+          if (
+            activeEdit &&
+            activeEdit.entity === selectedEntity &&
+            activeEdit.type === type
+          ) {
+            store.runWithoutDirty(() => {
+              world.setComponent(selectedEntity, type, newValue as never);
+            });
+            return;
+          }
+
           commandStack.execute(
             createSetComponentCommand(
               world,
@@ -371,6 +473,16 @@ export function EntityInspector() {
                   <SchemaField
                     value={data}
                     schema={schema}
+                    onDragStart={
+                      type === "Transform3D"
+                        ? () => beginComponentDragEdit(type)
+                        : undefined
+                    }
+                    onDragEnd={
+                      type === "Transform3D"
+                        ? () => commitComponentDragEdit(type)
+                        : undefined
+                    }
                     onChange={handleComponentChange}
                   />
                 )}

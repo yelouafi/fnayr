@@ -58,9 +58,16 @@ const degreeSchema: NumberSchema = { type: "number", finite: true };
 type Props = {
   value: Quat;
   onChange: (v: Quat) => void;
+  onDragStart?: () => void;
+  onDragEnd?: () => void;
 };
 
-export function EulerField({ value, onChange }: Props) {
+export function EulerField({
+  value,
+  onChange,
+  onDragStart,
+  onDragEnd,
+}: Props) {
   const euler = quatToEulerDeg(value);
 
   return (
@@ -72,6 +79,8 @@ export function EulerField({ value, onChange }: Props) {
           value={euler[i]}
           schema={degreeSchema}
           speed={0.5}
+          onDragStart={onDragStart}
+          onDragEnd={onDragEnd}
           onChange={(v) => {
             const next: Euler = [...euler];
             next[i] = v;

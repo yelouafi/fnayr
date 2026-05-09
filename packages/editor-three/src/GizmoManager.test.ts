@@ -12,7 +12,9 @@ import { GizmoManager } from "./GizmoManager";
 
 type GizmoInternals = {
   controls: {
+    dispatchEvent(event: { type: string; value?: boolean }): void;
     getMode(): string;
+    object: THREE.Object3D | undefined;
     getRaycaster(): THREE.Raycaster;
     rotationSnap: number | null;
     scaleSnap: number | null;
@@ -133,6 +135,52 @@ describe("GizmoManager", () => {
     expect(listener).toHaveBeenCalledTimes(6);
 
     unsubscribe();
+    disposeHarness(harness);
+  });
+
+  it("previews drag changes without dirtying and commits one undo command", () => {
+    const harness = createHarness();
+    const { binding, commandStack, controls, gizmo, store, world } = harness;
+    const entity = world.createEntity();
+    const object = new THREE.Object3D();
+    world.setComponent(entity, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    binding.set(entity, object);
+    store.selectEntity(entity);
+    commandStack.markClean();
+
+    expect(gizmo.attachedEntity).toBe(entity);
+    expect(controls.object).toBe(object);
+
+    controls.dispatchEvent({ type: "dragging-changed", value: true });
+    object.position.set(1, 2, 3);
+    controls.dispatchEvent({ type: "objectChange" });
+
+    expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
+      1, 2, 3,
+    ]);
+    expect(store.isSceneDirty()).toBe(false);
+    expect(commandStack.getState().canUndo).toBe(false);
+
+    object.position.set(4, 5, 6);
+    controls.dispatchEvent({ type: "objectChange" });
+    controls.dispatchEvent({ type: "dragging-changed", value: false });
+
+    expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
+      4, 5, 6,
+    ]);
+    expect(store.isSceneDirty()).toBe(true);
+    expect(commandStack.getState().undoLabel).toBe("Move Entity");
+
+    commandStack.undo();
+    expect(world.getComponent(entity, "Transform3D")?.position).toEqual([
+      0, 0, 0,
+    ]);
+    expect(store.isSceneDirty()).toBe(false);
+
     disposeHarness(harness);
   });
 });
