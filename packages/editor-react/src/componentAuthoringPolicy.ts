@@ -35,6 +35,23 @@ export type ComponentAddOptionGroup = {
   options: ComponentAddOption[];
 };
 
+export type ComponentAuthoringDiagnosticCode =
+  | "active-camera-without-camera"
+  | "exclusive-components"
+  | "missing-required-component"
+  | "multiple-active-cameras";
+
+export type ComponentAuthoringDiagnostic = {
+  id: string;
+  code: ComponentAuthoringDiagnosticCode;
+  severity: "warning";
+  entity: number | null;
+  entities: number[];
+  componentTypes: string[];
+  message: string;
+  repairLabel: string;
+};
+
 const groupOrder = new Map([
   ["Core", 0],
   ["Rendering", 1],
@@ -129,6 +146,7 @@ const cameraComponentTypes = new Set([
   "PerspectiveCamera",
   "OrthographicCamera",
 ]);
+const requiredComponentTypes = ["Meta"];
 
 function defaultPolicy(type: string): ComponentAuthoringPolicy {
   return {
@@ -204,6 +222,17 @@ function getExistingComponentTypes<R extends ComponentRegistry>(
   );
 }
 
+function sortComponentTypesByPolicy(types: readonly string[]): string[] {
+  return [...types].sort((left, right) => {
+    const leftPolicy = getComponentAuthoringPolicy(left);
+    const rightPolicy = getComponentAuthoringPolicy(right);
+    return (
+      leftPolicy.order - rightPolicy.order ||
+      leftPolicy.label.localeCompare(rightPolicy.label)
+    );
+  });
+}
+
 function isCameraComponentType(type: string): boolean {
   return cameraComponentTypes.has(type);
 }
@@ -260,6 +289,21 @@ function getActiveCameraEntities<R extends ComponentRegistry>(
       entity !== excludeEntity &&
       world.hasComponent(entity, activeCameraType)
   );
+}
+
+function createEntityDiagnostic(input: {
+  code: ComponentAuthoringDiagnosticCode;
+  entity: number;
+  id: string;
+  componentTypes: string[];
+  message: string;
+  repairLabel: string;
+}): ComponentAuthoringDiagnostic {
+  return {
+    ...input,
+    severity: "warning",
+    entities: [input.entity],
+  };
 }
 
 function createRemoveComponentCommandByType<R extends ComponentRegistry>(
@@ -374,6 +418,213 @@ export function createRemoveComponentAuthoringCommand<
   commands.push(createRemoveComponentCommandByType(world, entity, type));
 
   return createCompositeCommand(label, commands);
+}
+
+export function getComponentAuthoringDiagnostics<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): ComponentAuthoringDiagnostic[] {
+  const diagnostics: ComponentAuthoringDiagnostic[] = [];
+
+  for (const entity of world.entities()) {
+    const componentTypes = getExistingComponentTypes(world, entity);
+
+    for (const requiredType of requiredComponentTypes) {
+      if (
+        hasRegistryComponent(world.registry, requiredType) &&
+        !world.hasComponent(entity, requiredType)
+      ) {
+        diagnostics.push(
+          createEntityDiagnostic({
+            code: "missing-required-component",
+            entity,
+            id: `entity:${entity}:missing:${requiredType}`,
+            componentTypes: [requiredType],
+            message: `Missing ${getComponentAuthoringPolicy(requiredType).label}.`,
+            repairLabel: `Add ${getComponentAuthoringPolicy(requiredType).label}`,
+          })
+        );
+      }
+    }
+
+    const exclusiveGroups = new Map<string, string[]>();
+    for (const type of componentTypes) {
+      const policy = getComponentAuthoringPolicy(type);
+      if (!policy.exclusiveGroup) {
+        continue;
+      }
+
+      const group = exclusiveGroups.get(policy.exclusiveGroup) ?? [];
+      group.push(type);
+      exclusiveGroups.set(policy.exclusiveGroup, group);
+    }
+
+    for (const [exclusiveGroup, types] of exclusiveGroups) {
+      if (types.length <= 1) {
+        continue;
+      }
+
+      const sortedTypes = sortComponentTypesByPolicy(types);
+      const keepType = sortedTypes[0]!;
+      diagnostics.push(
+        createEntityDiagnostic({
+          code: "exclusive-components",
+          entity,
+          id: `entity:${entity}:exclusive:${exclusiveGroup}`,
+          componentTypes: sortedTypes,
+          message: `${sortedTypes
+            .map((type) => getComponentAuthoringPolicy(type).label)
+            .join(" and ")} cannot be combined.`,
+          repairLabel: `Keep ${getComponentAuthoringPolicy(keepType).label}`,
+        })
+      );
+    }
+
+    if (
+      hasRegistryComponent(world.registry, activeCameraType) &&
+      world.hasComponent(entity, activeCameraType) &&
+      !hasCameraComponent(world, entity)
+    ) {
+      diagnostics.push(
+        createEntityDiagnostic({
+          code: "active-camera-without-camera",
+          entity,
+          id: `entity:${entity}:active-camera-without-camera`,
+          componentTypes: [activeCameraType],
+          message: "Active Camera needs a camera component.",
+          repairLabel: hasRegistryComponent(world.registry, defaultCameraType)
+            ? "Add Perspective Camera"
+            : "Remove Active Camera",
+        })
+      );
+    }
+  }
+
+  const activeCameraEntities = getActiveCameraEntities(world);
+  if (activeCameraEntities.length > 1) {
+    diagnostics.push({
+      code: "multiple-active-cameras",
+      componentTypes: [activeCameraType],
+      entity: null,
+      entities: activeCameraEntities,
+      id: `scene:multiple-active-cameras:${activeCameraEntities.join(",")}`,
+      message: "Only one entity can be the active camera.",
+      repairLabel: `Keep #${activeCameraEntities[0]} active`,
+      severity: "warning",
+    });
+  }
+
+  return diagnostics;
+}
+
+export function getEntityComponentAuthoringDiagnostics<
+  R extends ComponentRegistry,
+>(world: EcsWorld<R>, entity: number): ComponentAuthoringDiagnostic[] {
+  return getComponentAuthoringDiagnostics(world).filter((diagnostic) =>
+    diagnostic.entities.includes(entity)
+  );
+}
+
+export function createComponentAuthoringRepairCommand<
+  R extends ComponentRegistry,
+>(
+  world: EcsWorld<R>,
+  diagnostic: ComponentAuthoringDiagnostic
+): EditorCommand | null {
+  if (diagnostic.code === "missing-required-component") {
+    const entity = diagnostic.entity;
+    const type = diagnostic.componentTypes[0];
+    if (
+      entity === null ||
+      type === undefined ||
+      !world.isAlive(entity) ||
+      !hasRegistryComponent(world.registry, type) ||
+      world.hasComponent(entity, type)
+    ) {
+      return null;
+    }
+
+    return createSetComponentCommandByType(
+      world,
+      entity,
+      type,
+      getComponentDefaultData(world, type),
+      diagnostic.repairLabel
+    );
+  }
+
+  if (diagnostic.code === "exclusive-components") {
+    const entity = diagnostic.entity;
+    if (entity === null || !world.isAlive(entity)) {
+      return null;
+    }
+
+    const currentTypes = sortComponentTypesByPolicy(
+      diagnostic.componentTypes.filter(
+        (type) =>
+          hasRegistryComponent(world.registry, type) &&
+          world.hasComponent(entity, type)
+      )
+    );
+    if (currentTypes.length <= 1) {
+      return null;
+    }
+
+    const [_keepType, ...removeTypes] = currentTypes;
+    return createCompositeCommand(
+      diagnostic.repairLabel,
+      removeTypes.map((type) =>
+        hasRegistryComponent(world.registry, type)
+          ? createRemoveComponentCommandByType(world, entity, type)
+          : null
+      )
+    );
+  }
+
+  if (diagnostic.code === "active-camera-without-camera") {
+    const entity = diagnostic.entity;
+    if (
+      entity === null ||
+      !world.isAlive(entity) ||
+      !hasRegistryComponent(world.registry, activeCameraType) ||
+      !world.hasComponent(entity, activeCameraType) ||
+      hasCameraComponent(world, entity)
+    ) {
+      return null;
+    }
+
+    if (hasRegistryComponent(world.registry, defaultCameraType)) {
+      return createSetComponentCommandByType(
+        world,
+        entity,
+        defaultCameraType,
+        getComponentDefaultData(world, defaultCameraType),
+        diagnostic.repairLabel
+      );
+    }
+
+    return createRemoveComponentCommandByType(world, entity, activeCameraType);
+  }
+
+  if (diagnostic.code === "multiple-active-cameras") {
+    const activeEntities = getActiveCameraEntities(world);
+    const keepEntity = activeEntities[0];
+    if (keepEntity === undefined || activeEntities.length <= 1) {
+      return null;
+    }
+
+    return createCompositeCommand(
+      diagnostic.repairLabel,
+      activeEntities
+        .slice(1)
+        .map((entity) =>
+          hasRegistryComponent(world.registry, activeCameraType)
+            ? createRemoveComponentCommandByType(world, entity, activeCameraType)
+            : null
+        )
+    );
+  }
+
+  return null;
 }
 
 function optionsForType({

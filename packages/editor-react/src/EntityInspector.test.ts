@@ -12,9 +12,12 @@ import {
 import {
   canAddComponentType,
   createAddComponentAuthoringCommand,
+  createComponentAuthoringRepairCommand,
   createRemoveComponentAuthoringCommand,
   getComponentAddOptionGroups,
+  getComponentAuthoringDiagnostics,
   getComponentAuthoringPolicy,
+  getEntityComponentAuthoringDiagnostics,
   isComponentRemovable,
 } from "./componentAuthoringPolicy";
 
@@ -338,5 +341,94 @@ describe("component authoring policy", () => {
     expect(
       createRemoveComponentAuthoringCommand(world, entity, "Transform3D")
     ).toBeNull();
+  });
+
+  it("diagnoses missing required components and repairs them", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+
+    const [diagnostic] = getEntityComponentAuthoringDiagnostics(world, entity);
+    expect(diagnostic).toMatchObject({
+      code: "missing-required-component",
+      componentTypes: ["Meta"],
+    });
+
+    const command = createComponentAuthoringRepairCommand(world, diagnostic!);
+    command?.execute();
+
+    expect(world.getComponent(entity, "Meta")).toEqual({ name: "" });
+    expect(getEntityComponentAuthoringDiagnostics(world, entity)).toEqual([]);
+
+    command?.undo();
+    expect(world.hasComponent(entity, "Meta")).toBe(false);
+  });
+
+  it("diagnoses exclusive component conflicts and repairs them deterministically", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Entity" });
+    world.setComponent(entity, "ModelRenderer", {});
+    world.setComponent(entity, "MeshRenderer", {});
+
+    const diagnostic = getEntityComponentAuthoringDiagnostics(world, entity).find(
+      (item) => item.code === "exclusive-components"
+    );
+    expect(diagnostic?.componentTypes).toEqual([
+      "MeshRenderer",
+      "ModelRenderer",
+    ]);
+
+    const command = createComponentAuthoringRepairCommand(world, diagnostic!);
+    command?.execute();
+
+    expect(world.hasComponent(entity, "MeshRenderer")).toBe(true);
+    expect(world.hasComponent(entity, "ModelRenderer")).toBe(false);
+  });
+
+  it("diagnoses ActiveCamera without a camera and repairs it with a default camera", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Camera" });
+    world.setComponent(entity, "ActiveCamera");
+
+    const diagnostic = getEntityComponentAuthoringDiagnostics(world, entity).find(
+      (item) => item.code === "active-camera-without-camera"
+    );
+
+    const command = createComponentAuthoringRepairCommand(world, diagnostic!);
+    command?.execute();
+
+    expect(world.getComponent(entity, "PerspectiveCamera")).toEqual({
+      fov: 60,
+    });
+    expect(getEntityComponentAuthoringDiagnostics(world, entity)).toEqual([]);
+  });
+
+  it("diagnoses multiple active cameras and repairs by keeping the first active entity", () => {
+    const world = createWorld(registry);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    world.setComponent(first, "Meta", { name: "First" });
+    world.setComponent(second, "Meta", { name: "Second" });
+    world.setComponent(first, "PerspectiveCamera", { fov: 70 });
+    world.setComponent(second, "PerspectiveCamera", { fov: 80 });
+    world.setComponent(first, "ActiveCamera");
+    world.setComponent(second, "ActiveCamera");
+
+    const diagnostic = getComponentAuthoringDiagnostics(world).find(
+      (item) => item.code === "multiple-active-cameras"
+    );
+    expect(diagnostic?.entities).toEqual([first, second]);
+    expect(getEntityComponentAuthoringDiagnostics(world, second)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ code: "multiple-active-cameras" }),
+      ])
+    );
+
+    const command = createComponentAuthoringRepairCommand(world, diagnostic!);
+    command?.execute();
+
+    expect(world.hasComponent(first, "ActiveCamera")).toBe(true);
+    expect(world.hasComponent(second, "ActiveCamera")).toBe(false);
   });
 });

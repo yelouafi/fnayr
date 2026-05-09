@@ -1,5 +1,6 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   X,
   ChevronRight,
   ChevronDown,
@@ -43,9 +44,12 @@ import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
   canAddComponentType,
   createAddComponentAuthoringCommand,
+  createComponentAuthoringRepairCommand,
   createRemoveComponentAuthoringCommand,
+  getEntityComponentAuthoringDiagnostics,
   getComponentAddOptionGroups,
   getComponentAuthoringPolicy,
+  type ComponentAuthoringDiagnostic,
 } from "./componentAuthoringPolicy";
 import { SchemaField } from "./fields/SchemaField";
 import {
@@ -225,6 +229,49 @@ function AssetDiagnosticsPanel({
   );
 }
 
+function ComponentAuthoringDiagnosticsPanel({
+  diagnostics,
+  onRepair,
+}: {
+  diagnostics: ComponentAuthoringDiagnostic[];
+  onRepair: (diagnostic: ComponentAuthoringDiagnostic) => void;
+}) {
+  if (diagnostics.length === 0) {
+    return null;
+  }
+
+  return (
+    <div
+      data-testid="component-authoring-diagnostics"
+      className="border-b border-subtle bg-accent-dim/40 px-3 py-2"
+    >
+      <div className="flex flex-col gap-1.5">
+        {diagnostics.map((diagnostic) => (
+          <div
+            key={diagnostic.id}
+            className="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-2 text-label"
+          >
+            <div className="flex min-w-0 items-start gap-1.5 text-accent">
+              <AlertTriangle size={12} strokeWidth={2} className="mt-0.5 shrink-0" />
+              <span className="min-w-0 text-secondary">
+                {diagnostic.message}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onRepair(diagnostic)}
+              className="rounded border border-subtle px-1.5 py-0.5 text-label text-secondary hover:bg-surface hover:text-primary"
+              title={diagnostic.repairLabel}
+            >
+              Repair
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function EmptyInspector({ label }: { label: string }) {
   return (
     <div className="h-full min-h-0 flex flex-col">
@@ -347,6 +394,10 @@ export function EntityInspector() {
     world.registry,
     componentTypes
   );
+  const authoringDiagnostics = getEntityComponentAuthoringDiagnostics(
+    world,
+    selectedEntity
+  );
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
     const raw = e.target.value;
@@ -408,6 +459,14 @@ export function EntityInspector() {
   function handleRemoveComponent(type: ComponentKey) {
     commandStack.execute(
       createRemoveComponentAuthoringCommand(world, selectedEntity!, type)
+    );
+  }
+
+  function handleRepairAuthoringDiagnostic(
+    diagnostic: ComponentAuthoringDiagnostic
+  ) {
+    commandStack.execute(
+      createComponentAuthoringRepairCommand(world, diagnostic)
     );
   }
 
@@ -478,6 +537,11 @@ export function EntityInspector() {
           </span>
         )}
       </div>
+
+      <ComponentAuthoringDiagnosticsPanel
+        diagnostics={authoringDiagnostics}
+        onRepair={handleRepairAuthoringDiagnostic}
+      />
 
       {componentTypes.map((type) => {
         const schema = world.registry[type] as SchemaLike;
