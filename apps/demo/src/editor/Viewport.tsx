@@ -114,7 +114,11 @@ export function Viewport({ session }: Props) {
         const dy = e.clientY - pointerDownPos.y;
         if (dx * dx + dy * dy < 25) {
           const entity = pickEntity(e, canvas, session.camera, session.binding);
-          session.store.selectEntity(entity);
+          if (entity !== null && (e.metaKey || e.ctrlKey || e.shiftKey)) {
+            session.store.toggleEntitySelection(entity);
+          } else {
+            session.store.selectEntity(entity);
+          }
           closeAssetInspector();
         }
       }

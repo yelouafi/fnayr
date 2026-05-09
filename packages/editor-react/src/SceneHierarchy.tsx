@@ -3,6 +3,7 @@ import {
   useRef,
   useEffect,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
 import {
@@ -26,11 +27,13 @@ import {
   useEditorWorld,
   useEntities,
   useProjectFolder,
+  useSelectedEntities,
   useSelectedEntity,
   useThumbnailCache,
 } from "./EditorReactContext";
 import {
   createChildEntityCommand,
+  createCompositeCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
   createEntityCommand,
@@ -134,6 +137,63 @@ export function getRootEntities(
   return [...hierarchy.getRoots()];
 }
 
+export function getHierarchyEntityOrder(hierarchy: Hierarchy<any>): number[] {
+  const ordered: number[] = [];
+  function visit(entity: number): void {
+    ordered.push(entity);
+    for (const child of hierarchy.getChildren(entity)) {
+      visit(child);
+    }
+  }
+  for (const root of hierarchy.getRoots()) {
+    visit(root);
+  }
+  return ordered;
+}
+
+export function getHierarchyEntityRange(
+  hierarchy: Hierarchy<any>,
+  anchor: number,
+  target: number
+): number[] {
+  const ordered = getHierarchyEntityOrder(hierarchy);
+  const anchorIndex = ordered.indexOf(anchor);
+  const targetIndex = ordered.indexOf(target);
+  if (anchorIndex === -1 || targetIndex === -1) {
+    return [target];
+  }
+  const start = Math.min(anchorIndex, targetIndex);
+  const end = Math.max(anchorIndex, targetIndex);
+  return ordered.slice(start, end + 1);
+}
+
+export function getTopLevelEntities(
+  hierarchy: Hierarchy<any>,
+  entities: readonly number[]
+): number[] {
+  const selected = new Set(entities);
+  return entities.filter((entity) => {
+    let parent = hierarchy.getParent(entity);
+    while (parent !== undefined) {
+      if (selected.has(parent)) {
+        return false;
+      }
+      parent = hierarchy.getParent(parent);
+    }
+    return true;
+  });
+}
+
+function orderEntitiesByHierarchy(
+  hierarchy: Hierarchy<any>,
+  entities: readonly number[]
+): number[] {
+  const selected = new Set(entities);
+  return getHierarchyEntityOrder(hierarchy).filter((entity) =>
+    selected.has(entity)
+  );
+}
+
 export function getEntityDisplayName(
   world: EcsWorld<any>,
   entity: number
@@ -218,6 +278,11 @@ export function SceneHierarchy() {
   const assetManifestStore = useAssetManifestStore();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
+  const selectedEntities = useSelectedEntities();
+  const selectedEntitySet = useMemo(
+    () => new Set(selectedEntities),
+    [selectedEntities]
+  );
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
@@ -291,15 +356,51 @@ export function SceneHierarchy() {
     return createSceneEntityComponents(EMPTY_SCENE_ENTITY_PRESET, material);
   }
 
-  async function handleDeleteEntity(entity: number) {
-    const snapshots = await captureEntityEditorGeneratedMaterialAssets({
-      world,
+  function actionEntities(entity: number): number[] {
+    const entities =
+      selectedEntitySet.has(entity) && selectedEntities.length > 1
+        ? selectedEntities
+        : [entity];
+    return getTopLevelEntities(
       hierarchy,
-      projectFolder,
-      assetManifestStore,
-      entity,
-    });
-    const command = createDestroyEntityCommand(world, hierarchy, entity);
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((selected) => world.isAlive(selected));
+  }
+
+  async function handleDeleteEntities(entities: readonly number[]) {
+    const targets = getTopLevelEntities(
+      hierarchy,
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((entity) => world.isAlive(entity));
+    if (targets.length === 0) {
+      return;
+    }
+
+    const snapshots = Array.from(
+      new Map(
+        (
+          await Promise.all(
+            targets.map((entity) =>
+              captureEntityEditorGeneratedMaterialAssets({
+                world,
+                hierarchy,
+                projectFolder,
+                assetManifestStore,
+                entity,
+              })
+            )
+          )
+        )
+          .flat()
+          .map((snapshot) => [snapshot.path, snapshot] as const)
+      ).values()
+    );
+    const command = createCompositeCommand(
+      targets.length === 1 ? "Delete Entity" : "Delete Entities",
+      targets.map((entity) =>
+        createDestroyEntityCommand(world, hierarchy, entity)
+      )
+    );
     if (!command) {
       return;
     }
@@ -327,43 +428,63 @@ export function SceneHierarchy() {
     });
   }
 
-  function handleDuplicateEntity(entity: number) {
-    const label = getEntityDisplayName(world, entity);
-    const command = createDuplicateEntityTreeCommand(world, hierarchy, entity, {
-      label: `Duplicate ${label}`,
-      parent: getDuplicateEntityParent(hierarchy, entity),
-      mapComponent: ({ depth, type, data }) => {
-        if (
-          depth === 0 &&
-          type === "Meta" &&
-          typeof data === "object" &&
-          data !== null
-        ) {
-          const meta = data as { name?: unknown };
-          return {
-            ...meta,
-            name: getDuplicateEntityName(
-              typeof meta.name === "string" ? meta.name : label
-            ),
-          };
-        }
-        return data;
-      },
-    });
-    if (!command) {
+  function handleDuplicateEntities(entities: readonly number[]) {
+    const sources = getTopLevelEntities(
+      hierarchy,
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((entity) => world.isAlive(entity));
+    if (sources.length === 0) {
+      return;
+    }
+
+    const commands = sources
+      .map((entity) => {
+        const label = getEntityDisplayName(world, entity);
+        return createDuplicateEntityTreeCommand(world, hierarchy, entity, {
+          label: `Duplicate ${label}`,
+          parent: getDuplicateEntityParent(hierarchy, entity),
+          mapComponent: ({ depth, type, data }) => {
+            if (
+              depth === 0 &&
+              type === "Meta" &&
+              typeof data === "object" &&
+              data !== null
+            ) {
+              const meta = data as { name?: unknown };
+              return {
+                ...meta,
+                name: getDuplicateEntityName(
+                  typeof meta.name === "string" ? meta.name : label
+                ),
+              };
+            }
+            return data;
+          },
+        });
+      })
+      .filter((command) => command != null);
+
+    if (commands.length === 0) {
       return;
     }
 
     commandStack.execute({
-      label: command.label,
+      label:
+        commands.length === 1 ? commands[0]!.label : "Duplicate Entities",
       execute: () => {
-        command.execute();
-        const duplicate = command.getRootEntity();
-        if (duplicate !== null) {
-          store.selectEntity(duplicate);
+        for (const command of commands) {
+          command.execute();
+        }
+        const duplicates = commands
+          .map((command) => command.getRootEntity())
+          .filter((entity): entity is number => entity !== null);
+        store.selectEntities(duplicates);
+      },
+      undo: () => {
+        for (let index = commands.length - 1; index >= 0; index--) {
+          commands[index]!.undo();
         }
       },
-      undo: command.undo,
     });
     closeAssetInspector();
   }
@@ -391,39 +512,63 @@ export function SceneHierarchy() {
     closeAssetInspector();
   }
 
-  function handleReparentEntity(entity: number, parent: number | undefined) {
-    const command = createReparentEntityCommand(
-      world,
+  function handleReparentEntities(
+    entities: readonly number[],
+    parent: number | undefined
+  ) {
+    const targets = getTopLevelEntities(
       hierarchy,
-      entity,
-      parent
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((entity) => world.isAlive(entity));
+    const command = createCompositeCommand(
+      parent === undefined
+        ? targets.length === 1
+          ? "Move Entity to Root"
+          : "Move Entities to Root"
+        : targets.length === 1
+          ? "Reparent Entity"
+          : "Reparent Entities",
+      targets.map((entity) =>
+        createReparentEntityCommand(world, hierarchy, entity, parent)
+      )
     );
     if (!command) {
       return;
     }
     if (commandStack.execute(command)) {
-      store.selectEntity(entity);
+      store.selectEntities(targets);
       closeAssetInspector();
     }
   }
 
-  function handleReorderEntity(
-    entity: number,
+  function handleReorderEntities(
+    entities: readonly number[],
     target: number,
     placement: EntityReorderPlacement
   ) {
-    const command = createReorderEntityCommand(
-      world,
+    const orderedTargets = getTopLevelEntities(
       hierarchy,
-      entity,
-      target,
-      placement
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((entity) => world.isAlive(entity) && entity !== target);
+    const executionTargets =
+      placement === "after" ? [...orderedTargets].reverse() : orderedTargets;
+    const command = createCompositeCommand(
+      orderedTargets.length === 1
+        ? placement === "before"
+          ? "Move Entity Before"
+          : "Move Entity After"
+        : placement === "before"
+          ? "Move Entities Before"
+          : "Move Entities After",
+      executionTargets.map((entity) =>
+        createReorderEntityCommand(world, hierarchy, entity, target, placement)
+      )
     );
     if (!command) {
       return;
     }
     if (commandStack.execute(command)) {
-      store.selectEntity(entity);
+      store.selectEntities(orderedTargets);
       closeAssetInspector();
     }
   }
@@ -435,6 +580,14 @@ export function SceneHierarchy() {
     const raw = e.dataTransfer.getData("application/x-fnayr-entity");
     const parsed = Number(raw);
     return Number.isInteger(parsed) ? parsed : null;
+  }
+
+  function draggedEntitiesFromEvent(e: React.DragEvent): number[] {
+    const entity = draggedEntityFromEvent(e);
+    if (entity === null) {
+      return [];
+    }
+    return actionEntities(entity);
   }
 
   function clearDragState() {
@@ -456,10 +609,12 @@ export function SceneHierarchy() {
   }
 
   function handleRootDragOver(e: React.DragEvent) {
-    const entity = draggedEntityFromEvent(e);
+    const entities = draggedEntitiesFromEvent(e);
     if (
-      entity === null ||
-      !canReparentEntity(world, hierarchy, entity, undefined)
+      entities.length === 0 ||
+      !entities.every((entity) =>
+        canReparentEntity(world, hierarchy, entity, undefined)
+      )
     ) {
       return;
     }
@@ -470,13 +625,15 @@ export function SceneHierarchy() {
   }
 
   function handleRootDrop(e: React.DragEvent) {
-    const entity = draggedEntityFromEvent(e);
+    const entities = draggedEntitiesFromEvent(e);
     if (
-      entity !== null &&
-      canReparentEntity(world, hierarchy, entity, undefined)
+      entities.length > 0 &&
+      entities.every((entity) =>
+        canReparentEntity(world, hierarchy, entity, undefined)
+      )
     ) {
       e.preventDefault();
-      handleReparentEntity(entity, undefined);
+      handleReparentEntities(entities, undefined);
     }
     clearDragState();
   }
@@ -513,9 +670,25 @@ export function SceneHierarchy() {
     setRenamingEntity(null);
   }
 
+  function selectEntityFromInteraction(
+    entity: number,
+    event: React.MouseEvent
+  ) {
+    if (event.shiftKey && selectedEntity !== null) {
+      store.selectEntities(
+        getHierarchyEntityRange(hierarchy, selectedEntity, entity)
+      );
+    } else if (event.metaKey || event.ctrlKey) {
+      store.toggleEntitySelection(entity);
+    } else {
+      store.selectEntity(entity);
+    }
+    closeAssetInspector();
+  }
+
   function renderEntity(entity: number, depth: number) {
     const children = hierarchy.getChildren(entity);
-    const isSelected = entity === selectedEntity;
+    const isSelected = selectedEntitySet.has(entity);
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
     const activeDropPosition =
@@ -550,16 +723,23 @@ export function SceneHierarchy() {
           }}
           onDragEnd={clearDragState}
           onDragOver={(e) => {
-            const child = draggedEntityFromEvent(e);
-            if (child === null) {
+            const draggedEntities = draggedEntitiesFromEvent(e);
+            if (
+              draggedEntities.length === 0 ||
+              draggedEntities.includes(entity)
+            ) {
               return;
             }
             e.stopPropagation();
             const position = getEntityDropPosition(e);
             const canDrop =
               position === "inside"
-                ? canReparentEntity(world, hierarchy, child, entity)
-                : canReorderEntity(world, hierarchy, child, entity);
+                ? draggedEntities.every((child) =>
+                    canReparentEntity(world, hierarchy, child, entity)
+                  )
+                : draggedEntities.every((child) =>
+                    canReorderEntity(world, hierarchy, child, entity)
+                  );
             if (!canDrop) {
               setDropTarget(null);
               return;
@@ -579,26 +759,32 @@ export function SceneHierarchy() {
             }
           }}
           onDrop={(e) => {
-            const child = draggedEntityFromEvent(e);
+            const draggedEntities = draggedEntitiesFromEvent(e);
             e.stopPropagation();
             const position =
               dropTarget?.entity === entity
                 ? dropTarget.position
                 : getEntityDropPosition(e);
             if (
-              child !== null &&
+              draggedEntities.length > 0 &&
               position === "inside" &&
-              canReparentEntity(world, hierarchy, child, entity)
+              !draggedEntities.includes(entity) &&
+              draggedEntities.every((child) =>
+                canReparentEntity(world, hierarchy, child, entity)
+              )
             ) {
               e.preventDefault();
-              handleReparentEntity(child, entity);
+              handleReparentEntities(draggedEntities, entity);
             } else if (
-              child !== null &&
+              draggedEntities.length > 0 &&
               position !== "inside" &&
-              canReorderEntity(world, hierarchy, child, entity)
+              !draggedEntities.includes(entity) &&
+              draggedEntities.every((child) =>
+                canReorderEntity(world, hierarchy, child, entity)
+              )
             ) {
               e.preventDefault();
-              handleReorderEntity(child, entity, position);
+              handleReorderEntities(draggedEntities, entity, position);
             }
             clearDragState();
           }}
@@ -636,9 +822,8 @@ export function SceneHierarchy() {
             />
           ) : (
             <button
-              onClick={() => {
-                store.selectEntity(entity);
-                closeAssetInspector();
+              onClick={(event) => {
+                selectEntityFromInteraction(entity, event);
               }}
               onDoubleClick={() => startRename(entity, label)}
               className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
@@ -661,10 +846,14 @@ export function SceneHierarchy() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              handleDuplicateEntity(entity);
+              handleDuplicateEntities(actionEntities(entity));
             }}
             className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
-            title="Duplicate entity tree"
+            title={
+              selectedEntitySet.has(entity) && selectedEntities.length > 1
+                ? "Duplicate selected entity trees"
+                : "Duplicate entity tree"
+            }
           >
             <Copy size={11} strokeWidth={1.75} />
           </button>
@@ -672,10 +861,14 @@ export function SceneHierarchy() {
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                handleReparentEntity(entity, undefined);
+                handleReparentEntities(actionEntities(entity), undefined);
               }}
               className="text-muted hover:text-primary opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
-              title="Move to root"
+              title={
+                selectedEntitySet.has(entity) && selectedEntities.length > 1
+                  ? "Move selected entities to root"
+                  : "Move to root"
+              }
             >
               <Unlink size={11} strokeWidth={1.75} />
             </button>
@@ -683,10 +876,14 @@ export function SceneHierarchy() {
           <button
             onClick={(e) => {
               e.stopPropagation();
-              void handleDeleteEntity(entity);
+              void handleDeleteEntities(actionEntities(entity));
             }}
             className="text-muted hover:text-danger opacity-0 group-hover:opacity-100 cursor-pointer shrink-0"
-            title="Delete entity"
+            title={
+              selectedEntitySet.has(entity) && selectedEntities.length > 1
+                ? "Delete selected entities"
+                : "Delete entity"
+            }
           >
             <Trash2 size={11} strokeWidth={1.75} />
           </button>

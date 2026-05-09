@@ -14,6 +14,7 @@ import {
   useEditorStore,
   useEditorWorld,
   useProjectFolder,
+  useSelectedEntities,
   useSelectedEntity,
 } from "./EditorReactContext";
 import { getDefault } from "@fnayr/ecs";
@@ -287,6 +288,7 @@ export function EntityInspector() {
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
   const selectedEntity = useSelectedEntity();
+  const selectedEntities = useSelectedEntities();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
   const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
@@ -455,6 +457,11 @@ export function EntityInspector() {
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center gap-2">
         <span>Inspector</span>
         <span className="text-header font-mono text-muted/60 font-normal normal-case tracking-normal">#{selectedEntity}</span>
+        {selectedEntities.length > 1 && (
+          <span className="ml-auto text-header text-muted/60 font-normal normal-case tracking-normal">
+            {selectedEntities.length} selected
+          </span>
+        )}
       </div>
 
       {componentTypes.map((type) => {

@@ -82,6 +82,12 @@ export function useSelectedEntity(): number | null {
   return store.getSelectedEntity();
 }
 
+export function useSelectedEntities(): readonly number[] {
+  const { store } = useEditorReact();
+  useSyncExternalStore(store.subscribeSelection, store.getSelectionSnapshot);
+  return store.getSelectedEntities();
+}
+
 export function useThumbnailCache(): ThumbnailCache {
   const { thumbnailCache } = useEditorReact();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);

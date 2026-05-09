@@ -38,6 +38,16 @@ export type ComponentValueSnapshot<
   | { exists: true; data: ComponentData<R, K> }
   | { exists: false };
 
+export type ComponentSnapshotEdit<
+  R extends ComponentRegistry,
+  K extends ComponentKey<R> = ComponentKey<R>,
+> = {
+  entity: number;
+  type: K;
+  previous: ComponentValueSnapshot<R, K>;
+  next: ComponentValueSnapshot<R, K>;
+};
+
 type EntitySnapshot<R extends ComponentRegistry> = {
   entity: number;
   parent: number | undefined;
@@ -314,6 +324,38 @@ export class EditorCommandStack<R extends ComponentRegistry> {
   }
 }
 
+export function createCompositeCommand(
+  label: string,
+  commands: readonly (EditorCommand | null | undefined)[]
+): EditorCommand | null {
+  const activeCommands = commands.filter(
+    (command): command is EditorCommand => command != null
+  );
+  if (activeCommands.length === 0) {
+    return null;
+  }
+  if (activeCommands.length === 1) {
+    return {
+      label,
+      execute: activeCommands[0]!.execute,
+      undo: activeCommands[0]!.undo,
+    };
+  }
+  return {
+    label,
+    execute: () => {
+      for (const command of activeCommands) {
+        command.execute();
+      }
+    },
+    undo: () => {
+      for (let index = activeCommands.length - 1; index >= 0; index--) {
+        activeCommands[index]!.undo();
+      }
+    },
+  };
+}
+
 export function createSetComponentCommand<
   R extends ComponentRegistry,
   K extends ComponentKey<R>,
@@ -403,6 +445,28 @@ export function createSetComponentSnapshotCommand<
     execute: () => applySnapshot(nextSnapshot),
     undo: () => applySnapshot(previousSnapshot),
   };
+}
+
+export function createSetComponentSnapshotsCommand<
+  R extends ComponentRegistry,
+>(
+  world: EcsWorld<R>,
+  edits: readonly ComponentSnapshotEdit<R>[],
+  label = "Edit Components"
+): EditorCommand | null {
+  return createCompositeCommand(
+    label,
+    edits.map((edit) =>
+      createSetComponentSnapshotCommand(
+        world,
+        edit.entity,
+        edit.type,
+        edit.previous,
+        edit.next,
+        label
+      )
+    )
+  );
 }
 
 export function createRemoveComponentCommand<

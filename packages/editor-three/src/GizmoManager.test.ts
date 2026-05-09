@@ -183,4 +183,60 @@ describe("GizmoManager", () => {
 
     disposeHarness(harness);
   });
+
+  it("moves multiple selected entities from a shared pivot in one command", () => {
+    const harness = createHarness();
+    const { binding, commandStack, controls, gizmo, store, world } = harness;
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const firstObject = new THREE.Object3D();
+    const secondObject = new THREE.Object3D();
+    firstObject.position.set(0, 0, 0);
+    secondObject.position.set(10, 0, 0);
+    world.setComponent(first, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(second, "Transform3D", {
+      position: [10, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    binding.set(first, firstObject);
+    binding.set(second, secondObject);
+    store.selectEntities([first, second]);
+    commandStack.markClean();
+
+    expect(gizmo.attachedEntities).toEqual([first, second]);
+    expect(controls.object).not.toBe(firstObject);
+    expect(controls.object).not.toBe(secondObject);
+
+    controls.dispatchEvent({ type: "dragging-changed", value: true });
+    controls.object!.position.x += 2;
+    controls.dispatchEvent({ type: "objectChange" });
+
+    expect(world.getComponent(first, "Transform3D")?.position).toEqual([
+      2, 0, 0,
+    ]);
+    expect(world.getComponent(second, "Transform3D")?.position).toEqual([
+      12, 0, 0,
+    ]);
+    expect(store.isSceneDirty()).toBe(false);
+
+    controls.dispatchEvent({ type: "dragging-changed", value: false });
+
+    expect(commandStack.getState().undoLabel).toBe("Move Entities");
+    expect(store.isSceneDirty()).toBe(true);
+
+    commandStack.undo();
+    expect(world.getComponent(first, "Transform3D")?.position).toEqual([
+      0, 0, 0,
+    ]);
+    expect(world.getComponent(second, "Transform3D")?.position).toEqual([
+      10, 0, 0,
+    ]);
+
+    disposeHarness(harness);
+  });
 });

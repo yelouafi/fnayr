@@ -3,6 +3,7 @@ import { createWorld, Hierarchy } from "@fnayr/ecs";
 import { EditorStore } from "./store";
 import {
   EditorCommandStack,
+  createCompositeCommand,
   createChildEntityCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
@@ -12,6 +13,7 @@ import {
   createRemoveComponentCommand,
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
+  createSetComponentSnapshotsCommand,
 } from "./commands";
 import { testRegistry } from "./test-registry.test-utils";
 
@@ -141,6 +143,80 @@ describe("EditorCommandStack", () => {
     commandStack.redo();
     expect(world.getComponent(entity, "Transform3D")).toEqual(after);
     expect(store.isSceneDirty()).toBe(true);
+  });
+
+  it("groups multiple component snapshot edits into one undo step", () => {
+    const { world, commandStack } = createHarness();
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const firstBefore = {
+      position: [0, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+    };
+    const secondBefore = {
+      position: [10, 0, 0] as [number, number, number],
+      rotation: [0, 0, 0, 1] as [number, number, number, number],
+      scale: [1, 1, 1] as [number, number, number],
+    };
+    const firstAfter = { ...firstBefore, position: [1, 0, 0] as [number, number, number] };
+    const secondAfter = { ...secondBefore, position: [11, 0, 0] as [number, number, number] };
+    world.setComponent(first, "Transform3D", firstBefore);
+    world.setComponent(second, "Transform3D", secondBefore);
+    commandStack.markClean();
+
+    commandStack.execute(
+      createSetComponentSnapshotsCommand(
+        world,
+        [
+          {
+            entity: first,
+            type: "Transform3D",
+            previous: { exists: true, data: firstBefore },
+            next: { exists: true, data: firstAfter },
+          },
+          {
+            entity: second,
+            type: "Transform3D",
+            previous: { exists: true, data: secondBefore },
+            next: { exists: true, data: secondAfter },
+          },
+        ],
+        "Move Entities"
+      )
+    );
+
+    expect(commandStack.getState().undoLabel).toBe("Move Entities");
+    expect(world.getComponent(first, "Transform3D")?.position).toEqual([1, 0, 0]);
+    expect(world.getComponent(second, "Transform3D")?.position).toEqual([11, 0, 0]);
+
+    commandStack.undo();
+    expect(world.getComponent(first, "Transform3D")?.position).toEqual([0, 0, 0]);
+    expect(world.getComponent(second, "Transform3D")?.position).toEqual([10, 0, 0]);
+  });
+
+  it("composes multiple commands into one undo step", () => {
+    const { world, commandStack } = createHarness();
+    const first = world.createEntity();
+    const second = world.createEntity();
+    world.setComponent(first, "Meta", { name: "First" });
+    world.setComponent(second, "Meta", { name: "Second" });
+    commandStack.markClean();
+
+    commandStack.execute(
+      createCompositeCommand("Rename Entities", [
+        createSetComponentCommand(world, first, "Meta", { name: "A" }),
+        createSetComponentCommand(world, second, "Meta", { name: "B" }),
+      ])
+    );
+
+    expect(commandStack.getState().undoLabel).toBe("Rename Entities");
+    expect(world.getComponent(first, "Meta")).toEqual({ name: "A" });
+    expect(world.getComponent(second, "Meta")).toEqual({ name: "B" });
+
+    commandStack.undo();
+    expect(world.getComponent(first, "Meta")).toEqual({ name: "First" });
+    expect(world.getComponent(second, "Meta")).toEqual({ name: "Second" });
   });
 
   it("undoes and redoes entity creation", () => {

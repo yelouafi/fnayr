@@ -14,6 +14,7 @@ import type { EditorCommandStack } from "@fnayr/editor-core";
 import {
   cloneTransform3D,
   createSetComponentSnapshotCommand,
+  createSetComponentSnapshotsCommand,
 } from "@fnayr/editor-core";
 import { EDITOR_LAYER } from "./editorConstants";
 
@@ -33,6 +34,21 @@ export type TransformToolState = {
 type TransformSnapshot =
   | { exists: true; data: Transform3DData }
   | { exists: false };
+type TransformDragItem = {
+  entity: number;
+  transform: TransformSnapshot;
+  worldMatrix: THREE.Matrix4;
+};
+
+const tempGroupCenter = new THREE.Vector3();
+const tempGroupPosition = new THREE.Vector3();
+const tempDeltaMatrix = new THREE.Matrix4();
+const tempInverseMatrix = new THREE.Matrix4();
+const tempLocalMatrix = new THREE.Matrix4();
+const tempNextWorldMatrix = new THREE.Matrix4();
+const tempPosition = new THREE.Vector3();
+const tempQuaternion = new THREE.Quaternion();
+const tempScale = new THREE.Vector3();
 
 function objectTransformData(object: THREE.Object3D): Transform3DData {
   const { position, quaternion, scale } = object;
@@ -43,16 +59,17 @@ function objectTransformData(object: THREE.Object3D): Transform3DData {
   };
 }
 
-function modeCommandLabel(mode: string): string {
+function modeCommandLabel(mode: string, count = 1): string {
+  const noun = count === 1 ? "Entity" : "Entities";
   switch (mode) {
     case "translate":
-      return "Move Entity";
+      return `Move ${noun}`;
     case "rotate":
-      return "Rotate Entity";
+      return `Rotate ${noun}`;
     case "scale":
-      return "Scale Entity";
+      return `Scale ${noun}`;
     default:
-      return "Transform Entity";
+      return `Transform ${noun}`;
   }
 }
 
@@ -63,7 +80,9 @@ function transformComponentType<R extends ComponentRegistry>(): ComponentType<R>
 export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   private controls: TransformControls;
   private _attachedEntity: number | null = null;
+  private _attachedEntities: number[] = [];
   private _dragging = false;
+  private readonly groupPivot = new THREE.Object3D();
   private toolStateVersion = 0;
   private readonly toolStateListeners = new Set<() => void>();
   private toolState: TransformToolState = {
@@ -77,8 +96,8 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   };
   private dragStart:
     | {
-        entity: number;
-        transform: TransformSnapshot;
+        items: TransformDragItem[];
+        pivotWorldMatrix: THREE.Matrix4 | null;
         mode: string;
       }
     | null = null;
@@ -96,6 +115,10 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
     domElement: HTMLElement
   ) {
     this.controls = new TransformControls(camera, domElement);
+    this.groupPivot.name = "FnayrEditorSelectionPivot";
+    this.groupPivot.userData.editorOnly = true;
+    this.groupPivot.visible = false;
+    binding.scene.add(this.groupPivot);
     this.controls.setSize(0.75);
     this.controls.getRaycaster().layers.enable(EDITOR_LAYER);
     const helper = this.controls.getHelper();
@@ -118,6 +141,10 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
     });
 
     this.controls.addEventListener("objectChange", () => {
+      if (this._attachedEntities.length > 1) {
+        this.applyGroupTransformPreview();
+        return;
+      }
       if (this._attachedEntity == null) return;
       const obj = this.controls.object;
       if (!obj) return;
@@ -141,6 +168,10 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
 
   get attachedEntity(): number | null {
     return this._attachedEntity;
+  }
+
+  get attachedEntities(): readonly number[] {
+    return this._attachedEntities;
   }
 
   getToolState(): TransformToolState {
@@ -206,6 +237,7 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
     this.controls.detach();
     const helper = this.controls.getHelper();
     helper.removeFromParent();
+    this.groupPivot.removeFromParent();
     this.controls.dispose();
   }
 
@@ -213,7 +245,19 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   tick(): void {
     if (this._attachedEntity == null) {
       // An entity may be selected but not yet attached (e.g. async model load).
-      if (this.store.getSelectedEntity() != null) {
+      if (this.store.getSelectedEntities().length > 0) {
+        this.syncToSelection();
+      }
+      return;
+    }
+    if (this._dragging) {
+      return;
+    }
+    if (this._attachedEntities.length > 1) {
+      if (
+        this._attachedEntities.some((entity) => !this.binding.get(entity)) ||
+        !this.updateGroupPivot(this._attachedEntities)
+      ) {
         this.syncToSelection();
       }
       return;
@@ -224,43 +268,83 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   }
 
   private syncToSelection(): void {
-    const entity = this.store.getSelectedEntity();
-    if (entity == null) {
-      this.controls.detach();
-      this._attachedEntity = null;
+    if (this._dragging) {
       return;
     }
 
+    const entities = this.store
+      .getSelectedEntities()
+      .filter((entity) => this.world.isAlive(entity) && this.binding.get(entity));
+
+    if (entities.length === 0) {
+      this.controls.detach();
+      this._attachedEntity = null;
+      this._attachedEntities = [];
+      return;
+    }
+
+    if (entities.length > 1) {
+      if (!this.updateGroupPivot(entities)) {
+        this.controls.detach();
+        this._attachedEntity = null;
+        this._attachedEntities = [];
+        return;
+      }
+      this.controls.attach(this.groupPivot);
+      this._attachedEntity = this.store.getSelectedEntity();
+      this._attachedEntities = entities;
+      return;
+    }
+
+    const entity = entities[0]!;
     const obj = this.binding.get(entity);
     if (!obj) {
       this.controls.detach();
       this._attachedEntity = null;
+      this._attachedEntities = [];
       return;
     }
 
     this.controls.attach(obj);
     this._attachedEntity = entity;
+    this._attachedEntities = [entity];
   }
 
   private beginTransformDrag(): void {
-    if (
-      this._attachedEntity == null ||
-      !this.world.isAlive(this._attachedEntity)
-    ) {
+    const items = this._attachedEntities
+      .filter((entity) => this.world.isAlive(entity))
+      .map((entity) => {
+        const object = this.binding.get(entity);
+        if (!object) {
+          return null;
+        }
+        object.updateWorldMatrix(true, true);
+        const transform = this.getTransformComponent(entity);
+        return {
+          entity,
+          transform: transform
+            ? {
+                exists: true,
+                data: cloneTransform3D(transform) as Transform3DData,
+              }
+            : { exists: false },
+          worldMatrix: object.matrixWorld.clone(),
+        } satisfies TransformDragItem;
+      })
+      .filter((item): item is TransformDragItem => item !== null);
+
+    if (items.length === 0) {
       this.dragStart = null;
       return;
     }
 
-    const entity = this._attachedEntity;
-    const transform = this.getTransformComponent(entity);
+    if (items.length > 1) {
+      this.groupPivot.updateWorldMatrix(true, false);
+    }
     this.dragStart = {
-      entity,
-      transform: transform
-        ? {
-            exists: true,
-            data: cloneTransform3D(transform) as Transform3DData,
-          }
-        : { exists: false },
+      items,
+      pivotWorldMatrix:
+        items.length > 1 ? this.groupPivot.matrixWorld.clone() : null,
       mode: this.controls.getMode(),
     };
   }
@@ -269,30 +353,125 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
     const dragStart = this.dragStart;
     this.dragStart = null;
 
-    if (!dragStart || !this.world.isAlive(dragStart.entity)) {
+    if (!dragStart) {
       return;
     }
 
-    const object = this.binding.get(dragStart.entity);
-    const nextTransform = object
-      ? objectTransformData(object)
-      : this.hasTransformComponent(dragStart.entity)
-        ? this.getTransformComponent(dragStart.entity)
-        : null;
-    if (!nextTransform) {
+    const edits = dragStart.items
+      .map((item) => {
+        if (!this.world.isAlive(item.entity)) {
+          return null;
+        }
+        const object = this.binding.get(item.entity);
+        const nextTransform = object
+          ? objectTransformData(object)
+          : this.hasTransformComponent(item.entity)
+            ? this.getTransformComponent(item.entity)
+            : null;
+        if (!nextTransform) {
+          return null;
+        }
+        return {
+          entity: item.entity,
+          type: TRANSFORM_3D,
+          previous: item.transform,
+          next: { exists: true, data: nextTransform } as const,
+        };
+      })
+      .filter((edit): edit is NonNullable<typeof edit> => edit !== null);
+
+    if (edits.length === 0) {
       return;
     }
 
+    const label = modeCommandLabel(dragStart.mode, edits.length);
     this.commandStack.execute(
-      createSetComponentSnapshotCommand(
-        this.world as EcsWorld<any>,
-        dragStart.entity,
-        TRANSFORM_3D,
-        dragStart.transform,
-        { exists: true, data: nextTransform },
-        modeCommandLabel(dragStart.mode)
-      )
+      edits.length === 1
+        ? createSetComponentSnapshotCommand(
+            this.world as EcsWorld<any>,
+            edits[0]!.entity,
+            TRANSFORM_3D,
+            edits[0]!.previous,
+            edits[0]!.next,
+            label
+          )
+        : createSetComponentSnapshotsCommand(
+            this.world as EcsWorld<any>,
+            edits,
+            label
+          )
     );
+  }
+
+  private updateGroupPivot(entities: readonly number[]): boolean {
+    tempGroupCenter.set(0, 0, 0);
+    let count = 0;
+    for (const entity of entities) {
+      const object = this.binding.get(entity);
+      if (!object) {
+        continue;
+      }
+      object.updateWorldMatrix(true, false);
+      tempGroupPosition.setFromMatrixPosition(object.matrixWorld);
+      tempGroupCenter.add(tempGroupPosition);
+      count++;
+    }
+    if (count === 0) {
+      return false;
+    }
+    tempGroupCenter.multiplyScalar(1 / count);
+    this.groupPivot.position.copy(tempGroupCenter);
+    this.groupPivot.quaternion.identity();
+    this.groupPivot.scale.set(1, 1, 1);
+    this.groupPivot.updateMatrixWorld(true);
+    return true;
+  }
+
+  private applyGroupTransformPreview(): void {
+    const dragStart = this.dragStart;
+    if (!dragStart || !dragStart.pivotWorldMatrix) {
+      return;
+    }
+
+    this.groupPivot.updateWorldMatrix(true, false);
+    tempDeltaMatrix.multiplyMatrices(
+      this.groupPivot.matrixWorld,
+      tempInverseMatrix.copy(dragStart.pivotWorldMatrix).invert()
+    );
+
+    this.store.runWithoutDirty(() => {
+      for (const item of dragStart.items) {
+        if (!this.world.isAlive(item.entity)) {
+          continue;
+        }
+        const object = this.binding.get(item.entity);
+        if (!object) {
+          continue;
+        }
+
+        tempNextWorldMatrix.multiplyMatrices(
+          tempDeltaMatrix,
+          item.worldMatrix
+        );
+
+        if (object.parent) {
+          object.parent.updateWorldMatrix(true, false);
+          tempLocalMatrix.multiplyMatrices(
+            tempInverseMatrix.copy(object.parent.matrixWorld).invert(),
+            tempNextWorldMatrix
+          );
+        } else {
+          tempLocalMatrix.copy(tempNextWorldMatrix);
+        }
+
+        tempLocalMatrix.decompose(tempPosition, tempQuaternion, tempScale);
+        object.position.copy(tempPosition);
+        object.quaternion.copy(tempQuaternion);
+        object.scale.copy(tempScale);
+        object.updateMatrixWorld(true);
+        this.setTransformComponent(item.entity, objectTransformData(object));
+      }
+    });
   }
 
   private getTransformComponent(entity: number): Transform3DData | undefined {

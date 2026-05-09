@@ -89,6 +89,38 @@ describe("EditorStore scene dirty state", () => {
     store.dispose();
   });
 
+  it("tracks multi-selection with a primary entity", () => {
+    const world = createWorld(testRegistry);
+    const store = new EditorStore(world);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const third = world.createEntity();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeSelection(listener);
+
+    store.selectEntities([first, second, first]);
+    expect(store.getSelectedEntities()).toEqual([first, second]);
+    expect(store.getSelectedEntity()).toBe(second);
+    expect(store.isEntitySelected(first)).toBe(true);
+
+    store.addEntityToSelection(third);
+    expect(store.getSelectedEntities()).toEqual([first, second, third]);
+    expect(store.getSelectedEntity()).toBe(third);
+
+    store.toggleEntitySelection(second);
+    expect(store.getSelectedEntities()).toEqual([first, third]);
+    expect(store.getSelectedEntity()).toBe(third);
+
+    world.destroyEntity(third);
+    expect(store.getSelectedEntities()).toEqual([first]);
+    expect(store.getSelectedEntity()).toBe(first);
+    expect(store.isSceneDirty()).toBe(true);
+    expect(listener).toHaveBeenCalled();
+
+    unsubscribe();
+    store.dispose();
+  });
+
   it("suppresses load/setup mutations and clears dirty when scene metadata is set", () => {
     const world = createWorld(testRegistry);
     const store = new EditorStore(world);

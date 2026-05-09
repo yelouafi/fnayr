@@ -10,7 +10,10 @@ import {
   getDuplicateEntityParent,
   getDuplicateEntityName,
   getEntityDisplayName,
+  getHierarchyEntityOrder,
+  getHierarchyEntityRange,
   getRootEntities,
+  getTopLevelEntities,
 } from "./SceneHierarchy";
 
 const registry = {
@@ -108,5 +111,36 @@ describe("SceneHierarchy helpers", () => {
     expect(getDuplicateEntityParent(hierarchy, parent)).toBeUndefined();
     expect(getDuplicateEntityName("Player")).toBe("Player Copy");
     expect(getDuplicateEntityName("")).toBe("Entity Copy");
+  });
+
+  it("derives hierarchy ranges and top-level selected entities", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const grandchild = world.createEntity();
+    const sibling = world.createEntity();
+    const root = world.createEntity();
+    hierarchy.setParent(child, parent);
+    hierarchy.setParent(grandchild, child);
+    hierarchy.setParent(sibling, parent);
+
+    expect(getHierarchyEntityOrder(hierarchy)).toEqual([
+      parent,
+      child,
+      grandchild,
+      sibling,
+      root,
+    ]);
+    expect(getHierarchyEntityRange(hierarchy, child, root)).toEqual([
+      child,
+      grandchild,
+      sibling,
+      root,
+    ]);
+    expect(getTopLevelEntities(hierarchy, [parent, child, root])).toEqual([
+      parent,
+      root,
+    ]);
   });
 });

@@ -138,6 +138,40 @@ describe("SelectionBounds", () => {
     store.dispose();
   });
 
+  it("draws one world-space aggregate bound for multi-selection", () => {
+    const world = createWorld(threeEngineRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new SelectionBounds(binding, store);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const firstMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial()
+    );
+    const secondMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial()
+    );
+    firstMesh.position.x = -2;
+    secondMesh.position.x = 3;
+    binding.set(first, firstMesh);
+    binding.set(second, secondMesh);
+    binding.scene.add(firstMesh, secondMesh);
+
+    store.selectEntities([first, second]);
+    bounds.tick();
+
+    const helpers = selectionHelpers(binding.scene);
+    expect(helpers).toHaveLength(1);
+    expect(helpers[0].parent).toBe(binding.scene);
+    expect(helpers[0].position.x).toBeCloseTo(0.5);
+    expect(helpers[0].scale.x).toBeCloseTo(6);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
   it("ignores editor-only and invisible descendant geometry", () => {
     const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);

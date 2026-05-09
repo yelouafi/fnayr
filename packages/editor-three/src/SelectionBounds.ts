@@ -149,6 +149,7 @@ function disposeHelper(helper: THREE.LineSegments): void {
 export class SelectionBounds<R extends ComponentRegistry> {
   private helper: THREE.LineSegments | null = null;
   private helperObject: THREE.Object3D | null = null;
+  private helperMode: "local" | "world" | null = null;
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -160,10 +161,16 @@ export class SelectionBounds<R extends ComponentRegistry> {
   }
 
   tick(): void {
-    const selected = this.store.getSelectedEntity();
-    const selectedObject =
-      selected === null ? undefined : this.binding.get(selected);
-    if (!selectedObject || selectedObject !== this.helperObject) {
+    const selectedObjects = this.getSelectedObjects();
+    if (selectedObjects.length !== 1) {
+      this.syncToSelection();
+      return;
+    }
+    const selectedObject = selectedObjects[0]!;
+    if (
+      selectedObject !== this.helperObject ||
+      this.helperMode !== "local"
+    ) {
       this.syncToSelection();
       return;
     }
@@ -177,24 +184,49 @@ export class SelectionBounds<R extends ComponentRegistry> {
   }
 
   private syncToSelection(): void {
-    const selected = this.store.getSelectedEntity();
-    const selectedObject =
-      selected === null ? undefined : this.binding.get(selected);
+    const selectedObjects = this.getSelectedObjects();
 
-    if (
-      !selectedObject ||
-      !computeRenderableLocalBounds(selectedObject, tempBox)
-    ) {
+    if (selectedObjects.length === 0) {
       this.clearHelper();
       return;
     }
 
-    if (selectedObject === this.helperObject && this.helper) {
+    if (selectedObjects.length > 1) {
+      if (!this.computeAggregateWorldBounds(selectedObjects, tempBox)) {
+        this.clearHelper();
+        return;
+      }
+
+      if (this.helper && this.helperMode === "world") {
+        this.updateWorldHelper(selectedObjects);
+        return;
+      }
+
+      this.clearHelper();
+      this.helperMode = "world";
+      this.helper = createHelper();
+      this.binding.scene.add(this.helper);
+      this.updateWorldHelper(selectedObjects);
+      return;
+    }
+
+    const selectedObject = selectedObjects[0]!;
+    if (!computeRenderableLocalBounds(selectedObject, tempBox)) {
+      this.clearHelper();
+      return;
+    }
+
+    if (
+      selectedObject === this.helperObject &&
+      this.helper &&
+      this.helperMode === "local"
+    ) {
       this.updateHelper();
       return;
     }
 
     this.clearHelper();
+    this.helperMode = "local";
     this.helperObject = selectedObject;
     this.helper = createHelper();
     selectedObject.add(this.helper);
@@ -222,11 +254,54 @@ export class SelectionBounds<R extends ComponentRegistry> {
     this.helper.visible = true;
   }
 
+  private updateWorldHelper(objects: readonly THREE.Object3D[]): void {
+    if (!this.helper) {
+      return;
+    }
+
+    if (!this.computeAggregateWorldBounds(objects, tempBox)) {
+      this.clearHelper();
+      return;
+    }
+
+    tempBox.getCenter(tempCenter);
+    tempBox.getSize(tempSize);
+    this.helper.position.copy(tempCenter);
+    this.helper.quaternion.identity();
+    this.helper.scale.set(
+      Math.max(tempSize.x, 0.0001),
+      Math.max(tempSize.y, 0.0001),
+      Math.max(tempSize.z, 0.0001)
+    );
+    this.helper.visible = true;
+  }
+
   private clearHelper(): void {
     if (this.helper) {
       disposeHelper(this.helper);
     }
     this.helper = null;
     this.helperObject = null;
+    this.helperMode = null;
+  }
+
+  private getSelectedObjects(): THREE.Object3D[] {
+    return this.store
+      .getSelectedEntities()
+      .map((entity) => this.binding.get(entity))
+      .filter((object): object is THREE.Object3D => object != null);
+  }
+
+  private computeAggregateWorldBounds(
+    objects: readonly THREE.Object3D[],
+    target: THREE.Box3
+  ): boolean {
+    target.makeEmpty();
+    for (const object of objects) {
+      if (computeRenderableWorldBounds(object, tempLocalBox)) {
+        target.union(tempLocalBox);
+      }
+    }
+    return hasFiniteBox(target);
   }
 }
