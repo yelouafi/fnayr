@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { createWorld, Hierarchy, s } from "@fnayr/ecs";
+import type { MaterialGraphData } from "@fnayr/three-engine";
+import {
+  SCENE_ENTITY_PRESETS,
+  createSceneEntityComponents,
+  getEntityDisplayName,
+  getRootEntities,
+} from "./SceneHierarchy";
+
+const registry = {
+  Meta: s.object({
+    name: s.string({ default: "" }),
+  }),
+  Transform3D: s.object({
+    position: s.tuple([s.number(), s.number(), s.number()]),
+    rotation: s.tuple([s.number(), s.number(), s.number(), s.number()]),
+    scale: s.tuple([s.number(), s.number(), s.number()]),
+  }),
+} as const;
+
+describe("SceneHierarchy helpers", () => {
+  it("derives root entities and display names from the world hierarchy", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const root = world.createEntity();
+    world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(root, "Meta", { name: "Root" });
+    hierarchy.setParent(child, parent);
+
+    expect(getRootEntities(world, hierarchy)).toEqual([parent, root]);
+    expect(getEntityDisplayName(world, parent)).toBe("Parent");
+    expect(getEntityDisplayName(world, child)).toBe("Entity");
+  });
+
+  it("creates preset entity component payloads with shared transform defaults", () => {
+    const material: MaterialGraphData = {
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-default",
+    };
+    const cube = SCENE_ENTITY_PRESETS.find((preset) => preset.label === "Cube");
+    const model = SCENE_ENTITY_PRESETS.find(
+      (preset) => preset.label === "Model"
+    );
+
+    expect(cube).toBeDefined();
+    expect(model).toBeDefined();
+    expect(createSceneEntityComponents(cube!, material)).toMatchObject({
+      Meta: { name: "Cube" },
+      Transform3D: {
+        position: [0, 0, 0],
+        rotation: [0, 0, 0, 1],
+        scale: [1, 1, 1],
+      },
+      MeshRenderer: {
+        geometry: { kind: "box", width: 1, height: 1, depth: 1 },
+        material,
+        castShadow: false,
+        receiveShadow: false,
+      },
+    });
+    expect(createSceneEntityComponents(model!, material)).toMatchObject({
+      Meta: { name: "Model" },
+      ModelRenderer: {
+        asset: { kind: "asset", type: "glb", uri: "" },
+      },
+    });
+  });
+});

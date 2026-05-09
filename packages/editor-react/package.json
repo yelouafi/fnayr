@@ -10,9 +10,11 @@
     "./AssetInspector": "./src/AssetInspector.tsx",
     "./AssetInspectorContext": "./src/AssetInspectorContext.tsx",
     "./EditorReactContext": "./src/EditorReactContext.tsx",
+    "./EntityInspector": "./src/EntityInspector.tsx",
     "./MaterialSlotEditor": "./src/MaterialSlotEditor.tsx",
     "./MeshRendererInspector": "./src/MeshRendererInspector.tsx",
     "./ModelRendererInspector": "./src/ModelRendererInspector.tsx",
+    "./SceneHierarchy": "./src/SceneHierarchy.tsx",
     "./fields/SchemaField": "./src/fields/SchemaField.tsx"
   },
   "types": "./src/index.ts",

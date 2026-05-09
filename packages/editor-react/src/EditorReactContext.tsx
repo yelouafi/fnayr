@@ -4,8 +4,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import type { EcsWorld } from "@fnayr/ecs";
-import type { EditorStore } from "@fnayr/editor-core";
+import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
+import type { EditorCommandStack, EditorStore } from "@fnayr/editor-core";
 import type {
   AssetDiagnosticsStore,
   AssetManifestStore,
@@ -15,7 +15,9 @@ import type {
 
 export type EditorReactContextValue = {
   world: EcsWorld<any>;
+  hierarchy: Hierarchy<any>;
   store: EditorStore<any>;
+  commandStack: EditorCommandStack<any>;
   projectFolder: ProjectFolder;
   thumbnailCache: ThumbnailCache;
   assetManifestStore: AssetManifestStore;
@@ -57,13 +59,27 @@ export function useEditorWorld(): EcsWorld<any> {
   return useEditorReact().world;
 }
 
+export function useEditorHierarchy(): Hierarchy<any> {
+  return useEditorReact().hierarchy;
+}
+
 export function useEditorStore(): EditorStore<any> {
   return useEditorReact().store;
+}
+
+export function useEditorCommandStack(): EditorCommandStack<any> {
+  return useEditorReact().commandStack;
 }
 
 export function useEntities(): number {
   const { store } = useEditorReact();
   return useSyncExternalStore(store.subscribeEntities, store.getEntitySnapshot);
+}
+
+export function useSelectedEntity(): number | null {
+  const { store } = useEditorReact();
+  useSyncExternalStore(store.subscribeSelection, store.getSelectionSnapshot);
+  return store.getSelectedEntity();
 }
 
 export function useThumbnailCache(): ThumbnailCache {
@@ -85,11 +101,21 @@ export function useReloadAsset(): (type: string, uris: string[]) => void {
   return useEditorReact().reloadAsset;
 }
 
-export function useAllAssetDiagnostics() {
+export function useAssetDiagnosticsStore(): AssetDiagnosticsStore {
   const { assetDiagnostics } = useEditorReact();
   useSyncExternalStore(
     assetDiagnostics.subscribe,
     assetDiagnostics.getSnapshot
   );
+  return assetDiagnostics;
+}
+
+export function useAssetDiagnostics(entity: number | null) {
+  const assetDiagnostics = useAssetDiagnosticsStore();
+  return entity === null ? [] : assetDiagnostics.getEntityDiagnostics(entity);
+}
+
+export function useAllAssetDiagnostics() {
+  const assetDiagnostics = useAssetDiagnosticsStore();
   return assetDiagnostics.getAllDiagnostics();
 }

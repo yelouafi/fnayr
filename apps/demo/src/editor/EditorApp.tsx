@@ -35,6 +35,8 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
   const {
     assetDiagnostics,
     assetManifestStore,
+    commandStack,
+    hierarchy,
     projectFolder,
     reloadAsset,
     store,
@@ -45,6 +47,8 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
     () => ({
       assetDiagnostics,
       assetManifestStore,
+      commandStack,
+      hierarchy,
       projectFolder,
       reloadAsset,
       store,
@@ -54,6 +58,8 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
     [
       assetDiagnostics,
       assetManifestStore,
+      commandStack,
+      hierarchy,
       projectFolder,
       reloadAsset,
       store,
