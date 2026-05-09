@@ -42,13 +42,13 @@ import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
   canAddComponentType,
+  createAddComponentAuthoringCommand,
+  createRemoveComponentAuthoringCommand,
   getComponentAddOptionGroups,
   getComponentAuthoringPolicy,
-  isComponentRemovable,
 } from "./componentAuthoringPolicy";
 import { SchemaField } from "./fields/SchemaField";
 import {
-  createRemoveComponentCommand,
   createSetComponentCommand,
   createSetComponentSnapshotCommand,
   cloneTransform3D,
@@ -367,7 +367,7 @@ export function EntityInspector() {
         assetManifestStore,
         projectFolderOpen: projectFolder.isOpen,
       });
-      const command = createSetComponentCommand(
+      const command = createAddComponentAuthoringCommand(
         world,
         selectedEntity!,
         type,
@@ -392,7 +392,7 @@ export function EntityInspector() {
         assetManifestStore,
         projectFolderOpen: projectFolder.isOpen,
       });
-      const command = createSetComponentCommand(
+      const command = createAddComponentAuthoringCommand(
         world,
         selectedEntity!,
         type,
@@ -406,12 +406,8 @@ export function EntityInspector() {
   }
 
   function handleRemoveComponent(type: ComponentKey) {
-    if (!isComponentRemovable(type)) {
-      return;
-    }
-
     commandStack.execute(
-      createRemoveComponentCommand(world, selectedEntity!, type)
+      createRemoveComponentAuthoringCommand(world, selectedEntity!, type)
     );
   }
 

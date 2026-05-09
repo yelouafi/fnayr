@@ -11,6 +11,8 @@ import {
 } from "./EntityInspector";
 import {
   canAddComponentType,
+  createAddComponentAuthoringCommand,
+  createRemoveComponentAuthoringCommand,
   getComponentAddOptionGroups,
   getComponentAuthoringPolicy,
   isComponentRemovable,
@@ -171,6 +173,7 @@ describe("component authoring policy", () => {
     PointLight: s.object({ intensity: s.number({ default: 1 }) }),
     PerspectiveCamera: s.object({ fov: s.number({ default: 60 }) }),
     OrthographicCamera: s.object({ zoom: s.number({ default: 1 }) }),
+    ActiveCamera: s.tag(),
     Spin: s.object({ speed: s.number({ default: 1 }) }),
     CustomGameplay: s.object({ enabled: s.boolean({ default: true }) }),
     LightMode: s.tagged("kind", {
@@ -256,5 +259,84 @@ describe("component authoring policy", () => {
     expect(canAddComponentType(registry, ["PerspectiveCamera"], "Spin")).toBe(
       true
     );
+  });
+
+  it("repairs exclusive peers when an add command is executed", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "MeshRenderer", {});
+
+    const command = createAddComponentAuthoringCommand(
+      world,
+      entity,
+      "ModelRenderer",
+      {}
+    );
+
+    command?.execute();
+    expect(world.hasComponent(entity, "MeshRenderer")).toBe(false);
+    expect(world.hasComponent(entity, "ModelRenderer")).toBe(true);
+
+    command?.undo();
+    expect(world.hasComponent(entity, "MeshRenderer")).toBe(true);
+    expect(world.hasComponent(entity, "ModelRenderer")).toBe(false);
+  });
+
+  it("adds a default perspective camera and clears other active cameras when adding ActiveCamera", () => {
+    const world = createWorld(registry);
+    const oldActive = world.createEntity();
+    const nextActive = world.createEntity();
+    world.setComponent(oldActive, "PerspectiveCamera", { fov: 75 });
+    world.setComponent(oldActive, "ActiveCamera");
+
+    const command = createAddComponentAuthoringCommand(
+      world,
+      nextActive,
+      "ActiveCamera",
+      true
+    );
+
+    command?.execute();
+    expect(world.hasComponent(oldActive, "ActiveCamera")).toBe(false);
+    expect(world.hasComponent(nextActive, "ActiveCamera")).toBe(true);
+    expect(world.getComponent(nextActive, "PerspectiveCamera")).toEqual({
+      fov: 60,
+    });
+
+    command?.undo();
+    expect(world.hasComponent(oldActive, "ActiveCamera")).toBe(true);
+    expect(world.hasComponent(nextActive, "ActiveCamera")).toBe(false);
+    expect(world.hasComponent(nextActive, "PerspectiveCamera")).toBe(false);
+  });
+
+  it("removes ActiveCamera when removing the last camera component", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "PerspectiveCamera", { fov: 80 });
+    world.setComponent(entity, "ActiveCamera");
+
+    const command = createRemoveComponentAuthoringCommand(
+      world,
+      entity,
+      "PerspectiveCamera"
+    );
+
+    command?.execute();
+    expect(world.hasComponent(entity, "PerspectiveCamera")).toBe(false);
+    expect(world.hasComponent(entity, "ActiveCamera")).toBe(false);
+
+    command?.undo();
+    expect(world.getComponent(entity, "PerspectiveCamera")).toEqual({ fov: 80 });
+    expect(world.hasComponent(entity, "ActiveCamera")).toBe(true);
+  });
+
+  it("rejects remove commands for non-removable core components", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Transform3D");
+
+    expect(
+      createRemoveComponentAuthoringCommand(world, entity, "Transform3D")
+    ).toBeNull();
   });
 });

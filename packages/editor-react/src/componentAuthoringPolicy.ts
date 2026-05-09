@@ -1,8 +1,17 @@
 import type {
   ComponentRegistry,
+  ComponentType,
+  EcsWorld,
   SchemaLike,
   TaggedUnionSchema,
 } from "@fnayr/ecs";
+import { getDefault } from "@fnayr/ecs";
+import {
+  createCompositeCommand,
+  createRemoveComponentCommand,
+  createSetComponentCommand,
+  type EditorCommand,
+} from "@fnayr/editor-core";
 
 export type ComponentAuthoringPolicy = {
   label: string;
@@ -114,6 +123,13 @@ const componentPolicies: Record<string, Partial<ComponentAuthoringPolicy>> = {
   },
 };
 
+const activeCameraType = "ActiveCamera";
+const defaultCameraType = "PerspectiveCamera";
+const cameraComponentTypes = new Set([
+  "PerspectiveCamera",
+  "OrthographicCamera",
+]);
+
 function defaultPolicy(type: string): ComponentAuthoringPolicy {
   return {
     label: type,
@@ -170,6 +186,194 @@ export function canAddComponentType<R extends ComponentRegistry>(
   }
 
   return true;
+}
+
+function hasRegistryComponent<R extends ComponentRegistry>(
+  registry: R,
+  type: string
+): type is ComponentType<R> {
+  return type in registry;
+}
+
+function getExistingComponentTypes<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): ComponentType<R>[] {
+  return (Object.keys(world.registry) as ComponentType<R>[]).filter((type) =>
+    world.hasComponent(entity, type)
+  );
+}
+
+function isCameraComponentType(type: string): boolean {
+  return cameraComponentTypes.has(type);
+}
+
+function hasCameraComponent<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  ignoreType?: string
+): boolean {
+  return Array.from(cameraComponentTypes).some((type) => {
+    if (type === ignoreType || !hasRegistryComponent(world.registry, type)) {
+      return false;
+    }
+
+    return world.hasComponent(entity, type);
+  });
+}
+
+function getComponentDefaultData<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  type: ComponentType<R>
+): unknown {
+  return getDefault(world.registry[type] as SchemaLike);
+}
+
+function getExclusivePeerTypes<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: string
+): ComponentType<R>[] {
+  const policy = getComponentAuthoringPolicy(type);
+  if (!policy.exclusiveGroup) {
+    return [];
+  }
+
+  return getExistingComponentTypes(world, entity).filter(
+    (existingType) =>
+      existingType !== type &&
+      getComponentAuthoringPolicy(existingType).exclusiveGroup ===
+        policy.exclusiveGroup
+  );
+}
+
+function getActiveCameraEntities<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  excludeEntity?: number
+): number[] {
+  if (!hasRegistryComponent(world.registry, activeCameraType)) {
+    return [];
+  }
+
+  return Array.from(world.entities()).filter(
+    (entity) =>
+      entity !== excludeEntity &&
+      world.hasComponent(entity, activeCameraType)
+  );
+}
+
+function createRemoveComponentCommandByType<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: ComponentType<R>
+): EditorCommand | null {
+  return createRemoveComponentCommand(world, entity, type);
+}
+
+function createSetComponentCommandByType<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: ComponentType<R>,
+  data: unknown,
+  label: string
+): EditorCommand | null {
+  return createSetComponentCommand(world, entity, type, data as never, label);
+}
+
+function canCreateAddComponentCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: string
+): type is ComponentType<R> {
+  return (
+    world.isAlive(entity) &&
+    hasRegistryComponent(world.registry, type) &&
+    !world.hasComponent(entity, type) &&
+    getComponentAuthoringPolicy(type).addable
+  );
+}
+
+export function createAddComponentAuthoringCommand<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: string,
+  data: unknown,
+  label = `Add ${type}`
+): EditorCommand | null {
+  if (!canCreateAddComponentCommand(world, entity, type)) {
+    return null;
+  }
+
+  const commands: (EditorCommand | null)[] = [];
+
+  for (const peerType of getExclusivePeerTypes(world, entity, type)) {
+    commands.push(createRemoveComponentCommandByType(world, entity, peerType));
+  }
+
+  if (
+    type === activeCameraType &&
+    !hasCameraComponent(world, entity) &&
+    hasRegistryComponent(world.registry, defaultCameraType)
+  ) {
+    commands.push(
+      createSetComponentCommandByType(
+        world,
+        entity,
+        defaultCameraType,
+        getComponentDefaultData(world, defaultCameraType),
+        `Add ${defaultCameraType}`
+      )
+    );
+  }
+
+  if (type === activeCameraType) {
+    for (const activeEntity of getActiveCameraEntities(world, entity)) {
+      commands.push(
+        createRemoveComponentCommandByType(world, activeEntity, type)
+      );
+    }
+  }
+
+  commands.push(
+    createSetComponentCommandByType(world, entity, type, data, label)
+  );
+
+  return createCompositeCommand(label, commands);
+}
+
+export function createRemoveComponentAuthoringCommand<
+  R extends ComponentRegistry,
+>(
+  world: EcsWorld<R>,
+  entity: number,
+  type: string,
+  label = `Remove ${type}`
+): EditorCommand | null {
+  if (
+    !world.isAlive(entity) ||
+    !hasRegistryComponent(world.registry, type) ||
+    !world.hasComponent(entity, type) ||
+    !isComponentRemovable(type)
+  ) {
+    return null;
+  }
+
+  const commands: (EditorCommand | null)[] = [];
+
+  if (
+    isCameraComponentType(type) &&
+    hasRegistryComponent(world.registry, activeCameraType) &&
+    world.hasComponent(entity, activeCameraType) &&
+    !hasCameraComponent(world, entity, type)
+  ) {
+    commands.push(
+      createRemoveComponentCommandByType(world, entity, activeCameraType)
+    );
+  }
+
+  commands.push(createRemoveComponentCommandByType(world, entity, type));
+
+  return createCompositeCommand(label, commands);
 }
 
 function optionsForType({
