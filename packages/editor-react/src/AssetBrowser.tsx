@@ -38,20 +38,22 @@ import type { TreeNode } from "@fnayr/editor-assets";
 import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
+  assetTypeForFile,
+  clearProjectAssetReferences,
+  deleteProjectAsset,
+  getAssetUrisForFile,
+  getStableUriForFile,
   inferAssetType,
   isTypeCompatible,
+  moveProjectAsset,
+  replaceProjectAssetReferences,
   type AssetType,
 } from "@fnayr/editor-assets";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
 import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
-import {
-  createClearAssetReferencesCommand,
-  createReplaceAssetReferencesCommand,
-  findAssetUsages,
-  type AssetUsage,
-} from "@fnayr/editor-core";
+import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
 import {
   AssetDiagnosticIcon,
   assetDiagnosticStatusClass,
@@ -189,23 +191,6 @@ export function virtualGltfFolderPath(path: string): string {
   return `${path}::contents`;
 }
 
-function getStableUriForFile(
-  assetManifestStore: AssetManifestStore,
-  path: string
-): string {
-  const entry = assetManifestStore.getEntryByUri(path);
-  return entry ? assetManifestStore.stableUriForEntry(entry) : path;
-}
-
-function getAssetUrisForFile(
-  assetManifestStore: AssetManifestStore,
-  path: string
-): string[] {
-  return Array.from(
-    new Set([path, getStableUriForFile(assetManifestStore, path)])
-  );
-}
-
 function fileNameForPath(path: string): string {
   return path.split("/").pop() ?? path;
 }
@@ -274,14 +259,6 @@ function treeContainsFile(nodes: readonly TreeNode[], path: string): boolean {
     }
   }
   return false;
-}
-
-function assetTypeForFile(
-  assetManifestStore: AssetManifestStore,
-  path: string
-): AssetType | null {
-  const entry = assetManifestStore.getEntryByUri(path);
-  return isAssetType(entry?.type) ? entry.type : inferAssetType(path);
 }
 
 function stableUriForPathIfCataloged(
@@ -1916,36 +1893,18 @@ export function AssetBrowser({
   }
 
   async function moveAssetFile(sourcePath: string, targetPath: string): Promise<void> {
-    const previousUris = getAssetUrisForFile(assetManifestStore, sourcePath);
-    const type = assetTypeForFile(assetManifestStore, sourcePath);
-    await projectFolder.renameFile(sourcePath, targetPath);
-    thumbnailCache.invalidate(sourcePath);
-    thumbnailCache.invalidate(targetPath);
-
-    const replacedEntries = assetManifestStore.getEntriesByUri(targetPath);
-    if (replacedEntries.length > 0) {
-      assetManifestStore.removeEntriesByUri(targetPath);
-    }
-    const renamedEntries = assetManifestStore.renameUri(sourcePath, targetPath);
-    if (renamedEntries.length > 0 || replacedEntries.length > 0) {
-      await assetManifestStore.save();
-    }
-
-    commandStack.execute(
-      createReplaceAssetReferencesCommand(
+    await moveProjectAsset(
+      {
         world,
-        { uris: [sourcePath] },
-        { uri: targetPath },
-        `Update ${fileNameForPath(sourcePath)} references`
-      )
+        projectFolder,
+        assetManifestStore,
+        thumbnailCache,
+        executeCommand: (command) => commandStack.execute(command),
+        reloadAsset,
+      },
+      sourcePath,
+      targetPath
     );
-
-    if (type) {
-      reloadAsset(type, [
-        ...previousUris,
-        ...getAssetUrisForFile(assetManifestStore, targetPath),
-      ]);
-    }
 
     await refresh();
     setSelectedFolderPath(folderPathForFile(targetPath));
@@ -2063,13 +2022,14 @@ export function AssetBrowser({
           throw new Error("Enter a replacement asset URI or path");
         }
 
-        const changed = commandStack.execute(
-          createReplaceAssetReferencesCommand(
+        const { changed } = replaceProjectAssetReferences(
+          {
             world,
-            { uris: assetActionContext.uris },
-            { uri: replacementUri },
-            `Replace ${fileNameForPath(assetAction.path)} references`
-          )
+            assetManifestStore,
+            executeCommand: (command) => commandStack.execute(command),
+          },
+          assetAction.path,
+          replacementUri
         );
         if (!changed) {
           throw new Error("No scene references changed");
@@ -2082,12 +2042,13 @@ export function AssetBrowser({
           assetActionContext.usages.length === 1 ? "" : "s"
         } to ${assetAction.path}`;
       } else if (assetAction.kind === "clear") {
-        const changed = commandStack.execute(
-          createClearAssetReferencesCommand(
+        const { changed } = clearProjectAssetReferences(
+          {
             world,
-            { uris: assetActionContext.uris },
-            `Clear ${fileNameForPath(assetAction.path)} references`
-          )
+            assetManifestStore,
+            executeCommand: (command) => commandStack.execute(command),
+          },
+          assetAction.path
         );
         if (!changed) {
           throw new Error("No scene references changed");
@@ -2096,15 +2057,16 @@ export function AssetBrowser({
           assetActionContext.usages.length === 1 ? "" : "s"
         } to ${assetAction.path}`;
       } else {
-        const catalogEntries = assetManifestStore.getEntriesByUri(
+        await deleteProjectAsset(
+          {
+            world,
+            projectFolder,
+            assetManifestStore,
+            thumbnailCache,
+            reloadAsset,
+          },
           assetAction.path
         );
-        await projectFolder.deleteFile(assetAction.path);
-        thumbnailCache.invalidate(assetAction.path);
-        if (catalogEntries.length > 0) {
-          assetManifestStore.removeEntriesByUri(assetAction.path);
-          await assetManifestStore.save();
-        }
         closeAssetInspectorForPath(assetAction.path);
         await refresh();
         statusMessage = `Deleted ${assetAction.path}`;
