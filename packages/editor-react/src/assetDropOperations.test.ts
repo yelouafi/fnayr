@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AssetManager } from "@fnayr/assets";
 import { createWorld, Hierarchy, s } from "@fnayr/ecs";
+import {
+  AssetManifestStore,
+  AssetUriResolver,
+  type ProjectFolder,
+} from "@fnayr/editor-assets";
 import {
   MeshRenderer,
   ModelRenderer,
@@ -30,6 +36,26 @@ const material: MaterialGraphData = {
   roughness: 0.5,
   metalness: 0,
 };
+
+function makeProjectFolder(): ProjectFolder {
+  return {
+    isOpen: true,
+    getFile: vi.fn(),
+    writeTextFile: vi.fn(),
+    createObjectURL: vi.fn((path: string) => `/api/assets/file/${path}`),
+    subscribe: vi.fn(() => () => {}),
+    getSnapshot: vi.fn(() => 0),
+  } as unknown as ProjectFolder;
+}
+
+function makeAssetManifestStore(): AssetManifestStore {
+  const folder = makeProjectFolder();
+  return new AssetManifestStore(
+    folder,
+    new AssetManager(),
+    new AssetUriResolver(folder)
+  );
+}
 
 function createHarness() {
   const world = createWorld(registry);
@@ -221,6 +247,181 @@ describe("asset drop operations", () => {
 
     command?.undo();
     expect(world.isAlive(entity!)).toBe(false);
+  });
+
+  it("creates GLB drops as an entity hierarchy when manifest metadata is available", () => {
+    const { world, hierarchy } = createHarness();
+    const assetManifestStore = makeAssetManifestStore();
+    assetManifestStore.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "models-robot",
+          type: "glb",
+          uri: "models/robot.glb",
+          label: "Robot",
+          tags: [],
+          dependencies: [],
+          meta: {
+            gltf: {
+              version: 1,
+              source: "glb",
+              asset: {},
+              defaultScene: 0,
+              counts: {
+                scene: 1,
+                node: 4,
+                mesh: 2,
+                material: 0,
+                animation: 0,
+                camera: 0,
+                skin: 0,
+                texture: 0,
+                image: 0,
+              },
+              subAssets: [
+                {
+                  id: "scene/Main",
+                  kind: "scene",
+                  index: 0,
+                  label: "Main",
+                  nodes: [0],
+                },
+                {
+                  id: "node/Root",
+                  kind: "node",
+                  index: 0,
+                  label: "Root",
+                  children: [1, 2],
+                  translation: [0, 1, 0],
+                },
+                {
+                  id: "node/Body",
+                  kind: "node",
+                  index: 1,
+                  label: "Body",
+                  mesh: 0,
+                  translation: [1, 0, 0],
+                },
+                {
+                  id: "node/WeaponMount",
+                  kind: "node",
+                  index: 2,
+                  label: "WeaponMount",
+                  children: [3],
+                },
+                {
+                  id: "node/Weapon",
+                  kind: "node",
+                  index: 3,
+                  label: "Weapon",
+                  mesh: 1,
+                  scale: [0.5, 0.5, 0.5],
+                },
+                {
+                  id: "mesh/BodyMesh",
+                  kind: "mesh",
+                  index: 0,
+                  label: "BodyMesh",
+                },
+                {
+                  id: "mesh/WeaponMesh",
+                  kind: "mesh",
+                  index: 1,
+                  label: "WeaponMesh",
+                },
+              ],
+            },
+          },
+        },
+        {
+          id: "models-robot-body-mesh",
+          type: "mesh",
+          uri: "models/robot.glb#mesh/BodyMesh",
+          sub: "mesh/BodyMesh",
+          label: "BodyMesh",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+        {
+          id: "models-robot-weapon-mesh",
+          type: "mesh",
+          uri: "models/robot.glb#mesh/WeaponMesh",
+          sub: "mesh/WeaponMesh",
+          label: "WeaponMesh",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+      ],
+    });
+    const parent = world.createEntity();
+    const operation = resolveAssetDropOperation(
+      world,
+      {
+        path: "models/robot.glb",
+        uri: "asset:models-robot",
+        label: "Robot",
+        type: "glb",
+      },
+      {
+        kind: "entity",
+        entity: parent,
+        fallbackParent: parent,
+        transform: { position: [1, 2, 3] },
+      }
+    );
+
+    const command = createAssetDropCommand(world, hierarchy, operation!, {
+      material,
+      registry,
+      assetManifestStore,
+    });
+    command?.execute();
+
+    const root = command?.getEntity();
+    expect(root).not.toBeNull();
+    expect(hierarchy.getParent(root!)).toBe(parent);
+    expect(world.getComponent(root!, "Meta")).toEqual({ name: "Robot" });
+    expect(world.getComponent(root!, "Transform3D")).toMatchObject({
+      position: [1, 2, 3],
+    });
+    expect(world.hasComponent(root!, "ModelRenderer")).toBe(false);
+
+    const [gltfRoot] = hierarchy.getChildren(root!);
+    expect(world.getComponent(gltfRoot!, "Meta")).toEqual({ name: "Root" });
+    expect(world.getComponent(gltfRoot!, "Transform3D")).toMatchObject({
+      position: [0, 1, 0],
+    });
+
+    const [body, weaponMount] = hierarchy.getChildren(gltfRoot!);
+    expect(world.getComponent(body!, "MeshRenderer")).toMatchObject({
+      geometry: {
+        kind: "asset",
+        type: "mesh",
+        uri: "asset:models-robot-body-mesh",
+        sub: "mesh/BodyMesh",
+      },
+      material,
+    });
+
+    const [weapon] = hierarchy.getChildren(weaponMount!);
+    expect(world.getComponent(weapon!, "Transform3D")).toMatchObject({
+      scale: [0.5, 0.5, 0.5],
+    });
+    expect(world.getComponent(weapon!, "MeshRenderer")).toMatchObject({
+      geometry: {
+        uri: "asset:models-robot-weapon-mesh",
+        sub: "mesh/WeaponMesh",
+      },
+    });
+
+    command?.undo();
+    expect(world.isAlive(root!)).toBe(false);
+    expect(world.isAlive(gltfRoot!)).toBe(false);
+    expect(world.isAlive(body!)).toBe(false);
+    expect(world.isAlive(weapon!)).toBe(false);
   });
 
   it("assigns renderer assets through undoable component edits", () => {

@@ -746,6 +746,7 @@ export function SceneHierarchy() {
       {
         material,
         registry: world.registry,
+        assetManifestStore,
         textureMaterial,
       },
     );

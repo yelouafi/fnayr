@@ -343,6 +343,7 @@ export function Viewport({ session }: Props) {
         {
           material,
           registry: world.registry,
+          assetManifestStore: session.assetManifestStore,
           textureMaterial,
         }
       );

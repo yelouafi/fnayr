@@ -146,6 +146,45 @@ describe("gltf manifest indexing", () => {
     ).toEqual(["node/Arm", "node/Arm-2", "node/2", "node/3"]);
   });
 
+  it("indexes node local transforms for hierarchy authoring", () => {
+    const index = indexGltfJson({
+      nodes: [
+        {
+          name: "Body",
+          translation: [1, 2, 3],
+          rotation: [0, 0.707, 0, 0.707],
+          scale: [2, 2, 2],
+        },
+        {
+          name: "MatrixNode",
+          matrix: [
+            2, 0, 0, 0,
+            0, 3, 0, 0,
+            0, 0, 4, 0,
+            5, 6, 7, 1,
+          ],
+        },
+      ],
+    });
+
+    expect(index.subAssets).toContainEqual(
+      expect.objectContaining({
+        id: "node/Body",
+        translation: [1, 2, 3],
+        rotation: [0, 0.707, 0, 0.707],
+        scale: [2, 2, 2],
+      })
+    );
+    expect(index.subAssets).toContainEqual(
+      expect.objectContaining({
+        id: "node/MatrixNode",
+        translation: [5, 6, 7],
+        rotation: [0, 0, 0, 1],
+        scale: [2, 3, 4],
+      })
+    );
+  });
+
   it("reads the JSON chunk from a GLB buffer", () => {
     expect(readGlbJson(createGlb(fixture))).toEqual(fixture);
   });

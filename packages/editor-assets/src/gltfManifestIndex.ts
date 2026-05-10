@@ -1,3 +1,5 @@
+import { Matrix4, Quaternion, Vector3 } from "three";
+
 export type GltfSubAssetKind =
   | "scene"
   | "node"
@@ -18,6 +20,9 @@ export type GltfSubAsset = {
   children?: number[];
   nodes?: number[];
   mesh?: number;
+  translation?: [number, number, number];
+  rotation?: [number, number, number, number];
+  scale?: [number, number, number];
   material?: number;
   materialIndices?: number[];
   camera?: number;
@@ -85,6 +90,29 @@ function asNumberArray(value: unknown): number[] | undefined {
     (item): item is number => typeof item === "number" && Number.isInteger(item)
   );
   return values.length > 0 ? values : undefined;
+}
+
+function isFiniteNumberTuple(value: unknown, length: number): value is number[] {
+  if (!Array.isArray(value) || value.length !== length) {
+    return false;
+  }
+  return value.every((item) => typeof item === "number" && Number.isFinite(item));
+}
+
+function asVec3(value: unknown): [number, number, number] | undefined {
+  return isFiniteNumberTuple(value, 3)
+    ? [value[0]!, value[1]!, value[2]!]
+    : undefined;
+}
+
+function asQuat(value: unknown): [number, number, number, number] | undefined {
+  return isFiniteNumberTuple(value, 4)
+    ? [value[0]!, value[1]!, value[2]!, value[3]!]
+    : undefined;
+}
+
+function asMat4(value: unknown): number[] | undefined {
+  return isFiniteNumberTuple(value, 16) ? value : undefined;
 }
 
 function asString(value: unknown): string | undefined {
@@ -191,6 +219,46 @@ function materialIndicesForMesh(mesh: unknown): number[] | undefined {
   return materials.length > 0 ? Array.from(new Set(materials)) : undefined;
 }
 
+function transformForNode(
+  record: Record<string, unknown>
+): Pick<GltfSubAsset, "translation" | "rotation" | "scale"> {
+  const matrix = asMat4(record.matrix);
+  const decomposed: Pick<GltfSubAsset, "translation" | "rotation" | "scale"> =
+    matrix
+      ? (() => {
+          const position = new Vector3();
+          const rotation = new Quaternion();
+          const scale = new Vector3();
+          new Matrix4().fromArray(matrix).decompose(position, rotation, scale);
+          return {
+            translation: [position.x, position.y, position.z] as [
+              number,
+              number,
+              number,
+            ],
+            rotation: [rotation.x, rotation.y, rotation.z, rotation.w] as [
+              number,
+              number,
+              number,
+              number,
+            ],
+            scale: [scale.x, scale.y, scale.z] as [number, number, number],
+          };
+        })()
+      : {};
+  const translation = asVec3(record.translation);
+  const rotation = asQuat(record.rotation);
+  const scale = asVec3(record.scale);
+  return {
+    ...(decomposed.translation ? { translation: decomposed.translation } : {}),
+    ...(decomposed.rotation ? { rotation: decomposed.rotation } : {}),
+    ...(decomposed.scale ? { scale: decomposed.scale } : {}),
+    ...(translation ? { translation } : {}),
+    ...(rotation ? { rotation } : {}),
+    ...(scale ? { scale } : {}),
+  };
+}
+
 export function indexGltfJson(
   input: unknown,
   source: "glb" | "gltf" = "gltf"
@@ -226,6 +294,7 @@ export function indexGltfJson(
       subAsset("node", index, node, subAssetIdRegistry, {
         children: asNumberArray(record.children),
         mesh: asNumber(record.mesh),
+        ...transformForNode(record),
         camera: asNumber(record.camera),
         skin: asNumber(record.skin),
       })

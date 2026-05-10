@@ -36,6 +36,7 @@ import {
   type EntityTemplateTransform,
   type ModelAssetTemplateInput,
 } from "./entityTemplates";
+import { createGltfEntityHierarchyCommand } from "./gltfEntityHierarchy";
 
 export type AssetDropTarget =
   | {
@@ -95,6 +96,12 @@ export type PreparedTextureDropMaterial = {
   material: MaterialGraphData;
   generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null;
 };
+
+export type AssetDropCommandContext<R extends ComponentRegistry> =
+  EntityTemplateContext<R> & {
+    assetManifestStore?: AssetManifestStore;
+    textureMaterial?: MaterialGraphData;
+  };
 
 const modelRendererType = "ModelRenderer";
 const meshRendererType = "MeshRenderer";
@@ -420,11 +427,29 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   operation: AssetDropOperation,
-  context: EntityTemplateContext<R> & {
-    textureMaterial?: MaterialGraphData;
-  }
+  context: AssetDropCommandContext<R>
 ): AssetDropCommand | null {
   if (operation.kind === "create-model-entity") {
+    if (context.assetManifestStore) {
+      const hierarchyCommand = createGltfEntityHierarchyCommand(
+        world,
+        hierarchy,
+        operation.model,
+        {
+          assetManifestStore: context.assetManifestStore,
+          material: context.material,
+          transform: operation.transform,
+        },
+        {
+          parent: operation.parent,
+          label: `Drop ${operation.model.name ?? "Model"}`,
+        }
+      );
+      if (hierarchyCommand) {
+        return hierarchyCommand;
+      }
+    }
+
     const command = createEntityTemplateCommand(
       world,
       hierarchy,
