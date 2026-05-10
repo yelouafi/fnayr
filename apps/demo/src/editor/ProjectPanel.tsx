@@ -7,9 +7,11 @@ import {
   type MouseEvent,
 } from "react";
 import {
+  AlertTriangle,
   Box,
   ChevronDown,
   ChevronRight,
+  CheckCircle2,
   Copy,
   FileIcon,
   FilePlus2,
@@ -17,6 +19,7 @@ import {
   Folder,
   FolderOpen,
   Image,
+  Loader2,
   Music,
   Pencil,
   RefreshCw,
@@ -30,12 +33,17 @@ import {
 } from "@fnayr/editor-assets";
 import { useAssetInspector } from "@fnayr/editor-react";
 import {
+  useAssetManifestStore,
   useEditor,
   useProjectLifecycleState,
   useProjectFolder,
   useSceneControllerState,
   useSceneDirty,
 } from "./useEditor";
+import {
+  projectLifecycleStatusLabel,
+  type ProjectLifecycleState,
+} from "./projectLifecycle";
 import { useSceneSaveActions } from "./unsavedSceneGuard";
 import {
   countAssetTreeFiles,
@@ -62,6 +70,49 @@ function projectFolderStatusLabel(status: string): string {
     default:
       return "Open Project Folder";
   }
+}
+
+function ProjectLifecycleStatusRow({
+  state,
+}: {
+  state: ProjectLifecycleState;
+}) {
+  const statusLabel = projectLifecycleStatusLabel(state);
+  if (!statusLabel) {
+    return null;
+  }
+
+  const tone = state.lastError
+    ? "error"
+    : state.phase === "idle"
+      ? "success"
+      : "working";
+  const Icon =
+    tone === "error"
+      ? AlertTriangle
+      : tone === "success"
+        ? CheckCircle2
+        : Loader2;
+  const className =
+    tone === "error"
+      ? "border-danger/30 bg-danger-dim text-danger"
+      : tone === "success"
+        ? "border-success/30 bg-success-dim text-success"
+        : "border-subtle bg-surface/50 text-secondary";
+
+  return (
+    <div
+      className={`flex items-center gap-2 border-b px-3 py-1.5 text-label ${className}`}
+      title={statusLabel}
+    >
+      <Icon
+        size={12}
+        strokeWidth={1.75}
+        className={`shrink-0 ${tone === "working" ? "animate-spin" : ""}`}
+      />
+      <span className="block min-w-0 flex-1 truncate">{statusLabel}</span>
+    </div>
+  );
 }
 
 function iconForAssetType(type: AssetType | null) {
@@ -347,6 +398,7 @@ function AssetTreeNode({
 export function ProjectPanel() {
   const { projectLifecycle, sceneController, store } = useEditor();
   const projectFolder = useProjectFolder();
+  const assetManifestStore = useAssetManifestStore();
   const projectLifecycleState = useProjectLifecycleState();
   const sceneState = useSceneControllerState();
   const sceneDirty = useSceneDirty();
@@ -430,7 +482,12 @@ export function ProjectPanel() {
   useEffect(() => {
     void refreshScenes();
     void refreshAssets();
-  }, [projectFolderVersion, refreshAssets, refreshScenes]);
+  }, [
+    projectFolderVersion,
+    projectLifecycleState.readyVersion,
+    refreshAssets,
+    refreshScenes,
+  ]);
 
   async function handleNewScene(): Promise<void> {
     if (!(await confirmSceneAction("creating a new scene"))) {
@@ -545,9 +602,7 @@ export function ProjectPanel() {
     ? (projectFolder.name ?? "Project")
     : "Project";
   const projectStatus = projectFolder.isOpen
-    ? projectLifecycleState.phase === "preparing"
-      ? "Preparing Project..."
-      : `${projectFolder.assetRootName ?? "assets"}/`
+    ? `${projectFolder.assetRootName ?? "assets"}/`
     : projectLifecycleState.phase === "opening"
       ? "Opening Project Folder..."
       : projectFolder.status === "closed" || projectFolder.status === "cancelled"
@@ -580,12 +635,25 @@ export function ProjectPanel() {
           <RefreshCw size={11} strokeWidth={2} />
         </button>
       </div>
-      {projectLifecycleState.lastError && (
-        <div
-          className="border-b border-danger/30 bg-danger-dim px-3 py-1.5 text-label text-danger"
-          title={projectLifecycleState.lastError}
-        >
-          <span className="block truncate">{projectLifecycleState.lastError}</span>
+      <ProjectLifecycleStatusRow state={projectLifecycleState} />
+      {projectFolder.isOpen && assetManifestStore.hasIssues && (
+        <div className="flex gap-2 border-b border-subtle px-3 py-2 text-label text-amber-300">
+          <AlertTriangle
+            size={12}
+            strokeWidth={1.75}
+            className="mt-0.5 shrink-0"
+          />
+          <div className="min-w-0">
+            {assetManifestStore.issues.slice(0, 2).map((issue) => (
+              <div
+                key={`${issue.path}:${issue.message}`}
+                className="truncate"
+                title={`${issue.path}: ${issue.message}`}
+              >
+                {issue.path}: {issue.message}
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

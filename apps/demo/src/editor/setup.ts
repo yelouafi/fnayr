@@ -287,12 +287,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     }
   }
 
-  async function prepareProjectAssetsForSession(): Promise<void> {
-    if (!projectFolder.isOpen) {
-      return;
-    }
-
-    await assetManifestStore.load();
+  async function prepareEditorMaterialsForSession(): Promise<void> {
     const materials = await ensureEditorMaterialAssets(
       projectFolder,
       assetManifestStore
@@ -308,7 +303,10 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
 
   const projectLifecycle = new ProjectLifecycleController({
     projectFolder,
-    prepareProject: prepareProjectAssetsForSession,
+    loadAssetManifest: async () => {
+      await assetManifestStore.load();
+    },
+    prepareEditorMaterials: prepareEditorMaterialsForSession,
     openLastScene: () => sceneController.openLastScene(),
   });
 
