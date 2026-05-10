@@ -51,6 +51,7 @@ export type AssetPickerOption = {
   label: string;
   path: string;
   stableUri: string;
+  sub?: string;
   selected: boolean;
 };
 
@@ -62,6 +63,7 @@ export type GltfSubAssetPickerOption = {
 };
 
 const acceptByType: Record<string, string> = {
+  mesh: ".glb,.gltf",
   texture: "image/*",
   glb: ".glb,.gltf",
   material: ".json",
@@ -71,6 +73,7 @@ const acceptByType: Record<string, string> = {
 
 function isKnownAssetType(value: unknown): value is AssetType {
   return (
+    value === "mesh" ||
     value === "texture" ||
     value === "glb" ||
     value === "material" ||
@@ -121,7 +124,8 @@ export function getAssetPickerOptions(
   assetManifestStore: AssetManifestStore,
   assetType: string | undefined,
   query = "",
-  selectedUri = ""
+  selectedUri = "",
+  selectedSub = ""
 ): AssetPickerOption[] {
   if (!assetType) {
     return [];
@@ -141,10 +145,12 @@ export function getAssetPickerOptions(
         label: entry.label,
         path: entry.uri,
         stableUri,
+        ...(entry.sub ? { sub: entry.sub } : {}),
         selected:
-          selectedUri === stableUri ||
-          selectedUri === entry.uri ||
-          selectedPath === entry.uri,
+          (selectedUri === stableUri ||
+            selectedUri === entry.uri ||
+            selectedPath === entry.uri) &&
+          (entry.sub ?? "") === selectedSub,
       };
     })
     .filter((option) => {
@@ -231,8 +237,14 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const [subPickerQuery, setSubPickerQuery] = useState("");
 
   const assetType = value.type as string | undefined;
-  const useAssetPicker = assetType === "glb";
-  const assetNoun = assetType === "glb" ? "model" : assetType ?? "asset";
+  const useAssetPicker = assetType === "glb" || assetType === "mesh";
+  const useSubPicker = assetType === "glb";
+  const assetNoun =
+    assetType === "glb"
+      ? "model"
+      : assetType === "mesh"
+        ? "mesh"
+        : assetType ?? "asset";
   const accept = assetType ? acceptByType[assetType] : undefined;
   const uri = (value.uri as string) ?? "";
   const sub = typeof value.sub === "string" ? value.sub : "";
@@ -264,13 +276,13 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const assetPickerOptions = useMemo(
     () =>
       useAssetPicker
-        ? getAssetPickerOptions(assetManifestStore, assetType, pickerQuery, uri)
+        ? getAssetPickerOptions(assetManifestStore, assetType, pickerQuery, uri, sub)
         : [],
-    [assetManifestStore, assetType, pickerQuery, uri, useAssetPicker]
+    [assetManifestStore, assetType, pickerQuery, sub, uri, useAssetPicker]
   );
   const subPickerOptions = useMemo(
     () =>
-      useAssetPicker
+      useSubPicker
         ? getGltfSubAssetPickerOptions(
             assetManifestStore,
             uri,
@@ -278,16 +290,16 @@ export function AssetRefField({ value, schema, onChange }: Props) {
             sub
           )
         : [],
-    [assetManifestStore, sub, subPickerQuery, uri, useAssetPicker]
+    [assetManifestStore, sub, subPickerQuery, uri, useSubPicker]
   );
   const selectedSubOption = useMemo(
     () =>
-      useAssetPicker
+      useSubPicker
         ? getGltfSubAssetPickerOptions(assetManifestStore, uri, "", sub).find(
             (option) => option.selected
           )
         : undefined,
-    [assetManifestStore, sub, uri, useAssetPicker]
+    [assetManifestStore, sub, uri, useSubPicker]
   );
   const subLabel = uri
     ? selectedSubOption?.label ?? "Missing part"
@@ -351,6 +363,28 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     return checkTypeWarningForType(inferAssetType(filename));
   }
 
+  function droppedAssetRef(payload: NonNullable<ReturnType<typeof draggedAssetPayloadFromDataTransfer>>): {
+    uri: string;
+    sub: string;
+  } {
+    let uri = draggedAssetPayloadUri(payload);
+    const payloadSub = payload.sub ?? "";
+
+    if (assetType === "mesh" && payload.path && payloadSub.startsWith("mesh/")) {
+      const meshEntry = assetManifestStore.getEntryByUri(
+        `${payload.path}#${payloadSub}`
+      );
+      if (meshEntry?.type === "mesh") {
+        uri = assetManifestStore.stableUriForEntry(meshEntry);
+      }
+    }
+
+    return {
+      uri,
+      sub: payloadSub,
+    };
+  }
+
   async function importFileToCatalog(file: File): Promise<string> {
     const relativePath = await projectFolder.importFile(file);
     const entry = await upsertImportedFileAsset(
@@ -404,10 +438,20 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
       const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
       if (payload) {
-        if (checkTypeWarningForType(draggedAssetPayloadType(payload))) {
+        if (
+          assetType
+            ? !isDraggedAssetPayloadCompatible(assetType, payload)
+            : checkTypeWarningForType(draggedAssetPayloadType(payload))
+        ) {
+          if (assetType) {
+            setTypeWarning(
+              `Expected ${assetType}, got ${draggedAssetPayloadType(payload)}`
+            );
+          }
           return;
         }
-        const uri = draggedAssetPayloadUri(payload);
+        setTypeWarning(null);
+        const { uri, sub } = droppedAssetRef(payload);
         if (!uri) {
           setTypeWarning("Missing asset URI");
           return;
@@ -416,7 +460,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         onChange({
           ...value,
           uri,
-          sub: payload.sub ?? "",
+          sub,
         });
         return;
       }
@@ -501,7 +545,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     onChange({
       ...value,
       uri: option.stableUri,
-      sub: "",
+      sub: option.sub ?? "",
     });
   }
 
@@ -673,34 +717,36 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           ))}
         </div>
 
-        <button
-          type="button"
-          data-testid={`asset-ref-sub-picker-button-${assetType}`}
-          disabled={!uri}
-          aria-label={`Select ${assetNoun} part`}
-          title={uri ? `Select ${assetNoun} part` : "Choose a model first"}
-          onClick={openSubPicker}
-          className={`flex h-7 items-center gap-2 rounded px-1.5 text-left text-body transition-colors ${
-            uri
-              ? "cursor-pointer text-secondary hover:bg-surface/60 hover:text-primary"
-              : "cursor-not-allowed text-muted/70"
-          }`}
-        >
-          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-subtle bg-surface">
-            <Box className="h-3 w-3 text-muted" aria-hidden="true" />
-          </span>
-          <span className="shrink-0 text-label font-medium text-muted">
-            part
-          </span>
-          <span
-            data-testid={`asset-ref-sub-label-${assetType}`}
-            className="min-w-0 flex-1 truncate"
-            title={subLabel}
+        {useSubPicker && (
+          <button
+            type="button"
+            data-testid={`asset-ref-sub-picker-button-${assetType}`}
+            disabled={!uri}
+            aria-label={`Select ${assetNoun} part`}
+            title={uri ? `Select ${assetNoun} part` : "Choose a model first"}
+            onClick={openSubPicker}
+            className={`flex h-7 items-center gap-2 rounded px-1.5 text-left text-body transition-colors ${
+              uri
+                ? "cursor-pointer text-secondary hover:bg-surface/60 hover:text-primary"
+                : "cursor-not-allowed text-muted/70"
+            }`}
           >
-            {subLabel}
-          </span>
-          <CircleDot className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
-        </button>
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-subtle bg-surface">
+              <Box className="h-3 w-3 text-muted" aria-hidden="true" />
+            </span>
+            <span className="shrink-0 text-label font-medium text-muted">
+              part
+            </span>
+            <span
+              data-testid={`asset-ref-sub-label-${assetType}`}
+              className="min-w-0 flex-1 truncate"
+              title={subLabel}
+            >
+              {subLabel}
+            </span>
+            <CircleDot className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+          </button>
+        )}
 
         {pickerOpen && (
           <div
@@ -802,7 +848,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           </div>
         )}
 
-        {subPickerOpen && (
+        {useSubPicker && subPickerOpen && (
           <div
             className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
             role="dialog"

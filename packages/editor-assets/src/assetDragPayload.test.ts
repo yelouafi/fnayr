@@ -151,5 +151,12 @@ describe("asset type drag MIME helpers", () => {
         path: "models/robot.glb",
       })
     ).toBe(false);
+    expect(
+      isDraggedAssetPayloadCompatible("mesh", {
+        path: "models/robot.glb",
+        type: "glb",
+        sub: "mesh/RobotMesh",
+      })
+    ).toBe(true);
   });
 });

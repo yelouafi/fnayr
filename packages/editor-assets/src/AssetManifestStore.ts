@@ -21,6 +21,7 @@ export const DEFAULT_ASSET_MANIFEST_SCHEME = "asset";
 export type ImportedAssetCatalogInput = {
   uri: string;
   type: string;
+  sub?: string;
   label?: string;
   tags?: string[];
   thumbnail?: string;
@@ -180,6 +181,7 @@ export class AssetManifestStore {
           ...existing,
           type: input.type,
           uri: input.uri,
+          ...(input.sub !== undefined ? { sub: input.sub } : {}),
           label: input.label ?? existing.label,
           tags: input.tags ?? existing.tags,
           meta: { ...existing.meta, ...(input.meta ?? {}) },
@@ -188,6 +190,7 @@ export class AssetManifestStore {
           id: this.createUniqueId(input.uri),
           type: input.type,
           uri: input.uri,
+          ...(input.sub !== undefined ? { sub: input.sub } : {}),
           label: input.label ?? labelFromPath(input.uri),
           tags: input.tags ?? [],
           dependencies: [],

@@ -73,25 +73,57 @@ export const Transform3D = defineSchema(
   })
 );
 
+const BoxGeometry = s.object({
+  kind: s.literal("box"),
+  width: s.number({ finite: true, default: 1 }),
+  height: s.number({ finite: true, default: 1 }),
+  depth: s.number({ finite: true, default: 1 }),
+});
+
+const SphereGeometry = s.object({
+  kind: s.literal("sphere"),
+  radius: s.number({ finite: true, default: 0.5 }),
+  widthSegments: s.number({ integer: true, default: 32 }),
+  heightSegments: s.number({ integer: true, default: 16 }),
+});
+
+const PlaneGeometry = s.object({
+  kind: s.literal("plane"),
+  width: s.number({ finite: true, default: 1 }),
+  height: s.number({ finite: true, default: 1 }),
+});
+
+export const MeshAssetRef = defineSchema({
+  ...s.object({
+    kind: s.literal("asset"),
+    type: s.literal("mesh"),
+    uri: s.string(),
+    sub: {
+      ...s.optional(s.string()),
+      meta: { hidden: true },
+    },
+    options: {
+      ...s.optional(s.object({}, { allowUnknown: true })),
+      meta: { hidden: true },
+    },
+  }),
+  meta: { kind: "assetRef" },
+});
+
 export const PrimitiveGeometry = defineSchema(
   s.tagged("kind", {
-    box: s.object({
-      kind: s.literal("box"),
-      width: s.number({ finite: true, default: 1 }),
-      height: s.number({ finite: true, default: 1 }),
-      depth: s.number({ finite: true, default: 1 }),
-    }),
-    sphere: s.object({
-      kind: s.literal("sphere"),
-      radius: s.number({ finite: true, default: 0.5 }),
-      widthSegments: s.number({ integer: true, default: 32 }),
-      heightSegments: s.number({ integer: true, default: 16 }),
-    }),
-    plane: s.object({
-      kind: s.literal("plane"),
-      width: s.number({ finite: true, default: 1 }),
-      height: s.number({ finite: true, default: 1 }),
-    }),
+    box: BoxGeometry,
+    sphere: SphereGeometry,
+    plane: PlaneGeometry,
+  })
+);
+
+export const MeshGeometry = defineSchema(
+  s.tagged("kind", {
+    box: BoxGeometry,
+    sphere: SphereGeometry,
+    plane: PlaneGeometry,
+    asset: MeshAssetRef,
   })
 );
 
@@ -161,7 +193,7 @@ export const GlbAssetRef = defineSchema({
 
 export const MeshRenderer = defineSchema(
   s.object({
-    geometry: PrimitiveGeometry,
+    geometry: MeshGeometry,
     material: MaterialGraph,
     castShadow: s.boolean({ default: false }),
     receiveShadow: s.boolean({ default: false }),
@@ -304,7 +336,9 @@ export type TextureAssetRefData = InferSchema<typeof TextureAssetRef>;
 export type GlbAssetOptionsData = InferSchema<typeof GlbAssetOptions>;
 export type GlbAssetRefData = InferSchema<typeof GlbAssetRef>;
 export type Transform3DData = InferSchema<typeof Transform3D>;
+export type MeshAssetRefData = InferSchema<typeof MeshAssetRef>;
 export type PrimitiveGeometryData = InferSchema<typeof PrimitiveGeometry>;
+export type MeshGeometryData = InferSchema<typeof MeshGeometry>;
 export type StandardMaterialData = InferSchema<typeof StandardMaterial>;
 export type MaterialAssetRefData = InferSchema<typeof MaterialAssetRef>;
 export type MaterialGraphData = InferSchema<typeof MaterialGraph>;

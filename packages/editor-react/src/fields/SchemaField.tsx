@@ -24,6 +24,7 @@ import { AssetRefField } from "./AssetRefField";
 import { TextureSlotField, type TextureRef } from "./TextureSlotField";
 
 const assetRefLiteralTypes = new Set([
+  "mesh",
   "texture",
   "glb",
   "material",

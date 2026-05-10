@@ -17,6 +17,7 @@ import {
   createLightSyncSystem,
   createMaterialAssetDependencySystem,
   createMaterialHandler,
+  createMeshAssetHandler,
   createModelHandler,
   createModelMaterialOverrideDependencySystem,
   createModelMaterialOverrideHandler,
@@ -28,6 +29,7 @@ import {
   GltfAssetLoader,
   isMaterialAsset,
   MaterialAssetLoader,
+  MeshAssetLoader,
   normalizeRendererSettings,
   RenderRuntime as ThreeBinding,
   TextureAssetLoader,
@@ -142,6 +144,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   // Asset pipeline
   const assetManager = new AssetManager();
   assetManager.registerLoader("glb", new GltfAssetLoader());
+  assetManager.registerLoader("mesh", new MeshAssetLoader());
   assetManager.registerLoader("material", new MaterialAssetLoader());
   assetManager.registerLoader("texture", new TextureAssetLoader());
   const materialResolver: MaterialResolver = {
@@ -326,6 +329,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     }) as any
   );
   assetResolver.register(createModelMaterialOverrideTextureHandler() as any);
+  assetResolver.register(createMeshAssetHandler() as any);
   assetResolver.register(createMaterialHandler() as any);
   assetResolver.register(createTextureHandler() as any);
   const assetResolveSync = createAssetResolveSystem(assetManager, binding as any, slots, assetResolver as any);

@@ -18,7 +18,10 @@ import {
   applyGltfMaterialOverrides,
   applyGltfMaterialOverrideTexture,
   clearGltfMaterialOverrideTexture,
+  cloneGltfMeshGeometry,
+  createPrimitiveGeometry,
   instantiateGltfModel,
+  isMeshAssetGeometry,
   type GltfAsset,
   type TextureResolver,
 } from "./systems";
@@ -43,6 +46,34 @@ function getMesh<R extends ComponentRegistry>(
 ): THREE.Mesh | undefined {
   const obj = runtime.get(entity);
   return obj instanceof THREE.Mesh ? obj : undefined;
+}
+
+function getMeshRenderer<R extends ComponentRegistry>(
+  entity: number,
+  world: Parameters<AssetTypeHandler<R, RenderRuntime<R>>["onReady"]>[3]
+): MeshRendererData | undefined {
+  return world.getComponent(entity, "MeshRenderer" as any) as
+    | MeshRendererData
+    | undefined;
+}
+
+function clearMeshAssetGeometry<R extends ComponentRegistry>(
+  entity: number,
+  world: Parameters<AssetTypeHandler<R, RenderRuntime<R>>["onReady"]>[3],
+  runtime: RenderRuntime<R>
+): void {
+  const data = getMeshRenderer(entity, world);
+  if (!isMeshAssetGeometry(data?.geometry)) {
+    return;
+  }
+
+  const mesh = getMesh(entity, runtime);
+  if (!mesh) {
+    return;
+  }
+
+  mesh.geometry.dispose();
+  mesh.geometry = createPrimitiveGeometry();
 }
 
 function syncMaterialFields(
@@ -273,6 +304,42 @@ export function createModelMaterialOverrideTextureHandler<
         return;
       }
       clearGltfMaterialOverrideTexture(obj, slot.path[3], slot.path[4]);
+    },
+  };
+}
+
+export function createMeshAssetHandler<
+  R extends ComponentRegistry = ComponentRegistry,
+>(): AssetTypeHandler<R, RenderRuntime<R>> {
+  return {
+    componentType: "MeshRenderer",
+    slotFilter: (slot) => slot.type === "mesh" && slot.pathKey === "geometry",
+    onReady: (entity, asset, slot, world, runtime) => {
+      const data = getMeshRenderer(entity, world);
+      if (!isMeshAssetGeometry(data?.geometry)) {
+        return;
+      }
+
+      const mesh = getMesh(entity, runtime);
+      if (!mesh) {
+        return;
+      }
+
+      const geometry = cloneGltfMeshGeometry(asset as GltfAsset, slot.sub);
+      if (!geometry) {
+        console.warn(
+          slot.sub
+            ? `Mesh asset sub-object "${slot.sub}" not found for entity ${entity}.`
+            : `Mesh asset "${slot.uri}" has no mesh geometry for entity ${entity}.`
+        );
+        return;
+      }
+
+      mesh.geometry.dispose();
+      mesh.geometry = geometry;
+    },
+    onClear: (entity, world, runtime) => {
+      clearMeshAssetGeometry(entity, world, runtime);
     },
   };
 }

@@ -4,6 +4,7 @@ import { CommandBuffer, createWorld } from "@fnayr/ecs";
 import type { SlotEntry } from "@fnayr/assets";
 import {
   createMaterialHandler,
+  createMeshAssetHandler,
   createModelHandler,
   createModelMaterialOverrideHandler,
   createModelMaterialOverrideTextureHandler,
@@ -104,6 +105,119 @@ function createRenderedMesh(
 }
 
 describe("three-engine asset handlers", () => {
+  it("applies ready mesh assets to MeshRenderer geometry", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const renderSync = createPrimitiveRenderSystem(runtime);
+    const entity = world.createEntity();
+
+    world.beginFrame();
+    world.setComponent(entity, "MeshRenderer", {
+      geometry: {
+        kind: "asset",
+        type: "mesh",
+        uri: "asset:models-robot-mesh",
+        sub: "mesh/RobotMesh",
+      },
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+      },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    const commands = new CommandBuffer(world);
+    renderSync(world, 0, commands);
+    commands.flush();
+    world.endFrame();
+
+    const runtimeMesh = runtime.get(entity) as THREE.Mesh;
+    const placeholderGeometry = runtimeMesh.geometry;
+    const sourceGeometry = new THREE.SphereGeometry(2);
+    const source = new THREE.Group();
+    const sourceMesh = new THREE.Mesh(
+      sourceGeometry,
+      new THREE.MeshBasicMaterial()
+    );
+    sourceMesh.name = "RobotMesh";
+    source.add(sourceMesh);
+
+    createMeshAssetHandler<typeof threeEngineRegistry>().onReady(
+      entity,
+      { gltf: { scene: source } },
+      createSlot({
+        key: "mesh::asset:models-robot-mesh",
+        path: ["geometry"],
+        pathKey: "geometry",
+        type: "mesh",
+        uri: "asset:models-robot-mesh",
+        sub: "mesh/RobotMesh",
+      }),
+      world,
+      runtime
+    );
+
+    expect(runtimeMesh.geometry).not.toBe(placeholderGeometry);
+    expect(runtimeMesh.geometry).not.toBe(sourceGeometry);
+    expect(runtimeMesh.geometry.type).toBe("SphereGeometry");
+  });
+
+  it("keeps primitive geometry when a stale mesh asset slot clears after variant switch", () => {
+    const world = createWorld(threeEngineRegistry);
+    const runtime = new RenderRuntime(world);
+    const renderSync = createPrimitiveRenderSystem(runtime);
+    const entity = world.createEntity();
+
+    world.beginFrame();
+    world.setComponent(entity, "MeshRenderer", {
+      geometry: {
+        kind: "asset",
+        type: "mesh",
+        uri: "asset:models-robot-mesh",
+        sub: "mesh/RobotMesh",
+      },
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+      },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    let commands = new CommandBuffer(world);
+    renderSync(world, 0, commands);
+    commands.flush();
+    world.endFrame();
+
+    world.beginFrame();
+    const renderer = world.getMut(entity, "MeshRenderer")!;
+    renderer.geometry = { kind: "plane", width: 3, height: 4 };
+    commands = new CommandBuffer(world);
+    renderSync(world, 0, commands);
+    commands.flush();
+
+    createMeshAssetHandler<typeof threeEngineRegistry>().onClear?.(
+      entity,
+      world,
+      runtime,
+      createSlot({
+        key: "mesh::asset:models-robot-mesh",
+        path: ["geometry"],
+        pathKey: "geometry",
+        type: "mesh",
+        uri: "asset:models-robot-mesh",
+        sub: "mesh/RobotMesh",
+      })
+    );
+    world.endFrame();
+
+    const runtimeMesh = runtime.get(entity) as THREE.Mesh;
+    expect(runtimeMesh.geometry).toBeInstanceOf(THREE.PlaneGeometry);
+  });
+
   it("instantiates ready glTF assets into the render runtime", () => {
     const world = createWorld(threeEngineRegistry);
     const runtime = new RenderRuntime(world);

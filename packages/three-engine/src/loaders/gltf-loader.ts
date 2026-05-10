@@ -6,6 +6,7 @@ import type { AssetLoader } from "@fnayr/assets";
 import type { GltfAsset } from "../systems";
 
 export type { GltfAsset };
+export type MeshAsset = GltfAsset;
 
 export class GltfAssetLoader implements AssetLoader<GltfAsset> {
   private readonly loader: GLTFLoader;
@@ -50,6 +51,8 @@ export class GltfAssetLoader implements AssetLoader<GltfAsset> {
     });
   }
 }
+
+export class MeshAssetLoader extends GltfAssetLoader {}
 
 function disposeMaterialMaps(material: THREE.Material): void {
   const maybeTextured = material as THREE.Material & {

@@ -9,6 +9,7 @@ export const FNAYR_ASSET_TYPE_MIME_PREFIX =
   "application/x-fnayr-asset-type-";
 
 const assetTypeValues = [
+  "mesh",
   "texture",
   "glb",
   "material",
@@ -83,8 +84,15 @@ export function draggedAssetPayloadUri(
 
 export function isDraggedAssetPayloadCompatible(
   expected: AssetType | string,
-  payload: Pick<DraggedAssetPayload, "path" | "uri" | "type">
+  payload: Pick<DraggedAssetPayload, "path" | "uri" | "type" | "sub">
 ): boolean {
+  if (
+    expected === "mesh" &&
+    payload.sub?.startsWith("mesh/") &&
+    draggedAssetPayloadType(payload) === "glb"
+  ) {
+    return true;
+  }
   return isTypeCompatible(expected, draggedAssetPayloadType(payload));
 }
 

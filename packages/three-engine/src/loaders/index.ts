@@ -1,4 +1,9 @@
-export { GltfAssetLoader, type GltfAsset } from "./gltf-loader";
+export {
+  GltfAssetLoader,
+  MeshAssetLoader,
+  type GltfAsset,
+  type MeshAsset,
+} from "./gltf-loader";
 export {
   MaterialAssetLoader,
   type MaterialAssetFetch,

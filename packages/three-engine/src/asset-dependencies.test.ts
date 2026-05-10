@@ -48,6 +48,8 @@ function createMockLoader<T>() {
 
 const materialSlotKey = (entity: number) =>
   assetSlotKey(entity, "MeshRenderer", ["material"]);
+const meshGeometrySlotKey = (entity: number) =>
+  assetSlotKey(entity, "MeshRenderer", ["geometry"]);
 const materialAssetTextureSlotKey = (entity: number, textureName: string) =>
   assetSlotKey(entity, "MeshRenderer", ["materialAsset", textureName]);
 const modelMaterialOverrideSlotKey = (entity: number, target: string) =>
@@ -71,6 +73,52 @@ const modelMaterialOverrideTextureSlotKey = (
   ]);
 
 describe("material asset dependency system", () => {
+  it("requests mesh geometry asset refs from MeshRenderer geometry", () => {
+    const world = createWorld(threeEngineRegistry);
+    const assetManager = new AssetManager();
+    const meshLoader = createMockLoader<unknown>();
+    assetManager.registerLoader("mesh", meshLoader.loader);
+    const slots = new Map<string, SlotEntry>();
+    const request = createAssetRequestSystem<typeof threeEngineRegistry>(
+      assetManager,
+      slots,
+      threeEngineRegistry
+    );
+    const entity = world.createEntity();
+
+    world.beginFrame();
+    world.setComponent(entity, "MeshRenderer", {
+      geometry: {
+        kind: "asset",
+        type: "mesh",
+        uri: "asset:models-robot-mesh",
+        sub: "mesh/RobotMesh",
+      },
+      material: {
+        kind: "standard",
+        color: [1, 1, 1, 1],
+        roughness: 0.5,
+        metalness: 0,
+      },
+      castShadow: false,
+      receiveShadow: false,
+    });
+    const commands = new CommandBuffer(world);
+    request(world, 0, commands);
+    commands.flush();
+    world.endFrame();
+
+    expect(slots.get(meshGeometrySlotKey(entity))).toMatchObject({
+      componentType: "MeshRenderer",
+      path: ["geometry"],
+      pathKey: "geometry",
+      type: "mesh",
+      uri: "asset:models-robot-mesh",
+      sub: "mesh/RobotMesh",
+      status: "pending",
+    });
+  });
+
   it("projects loaded material texture refs into synthetic texture slots", async () => {
     const world = createWorld(threeEngineRegistry);
     const assetManager = new AssetManager();

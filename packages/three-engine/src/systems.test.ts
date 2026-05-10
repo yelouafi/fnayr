@@ -45,6 +45,9 @@ describe("three-engine primitive rendering", () => {
     expect(ModelRenderer.type).toBe("object");
     expect(ModelRenderer.properties.asset.meta?.kind).toBe("assetRef");
     expect(MeshRenderer.properties.geometry.type).toBe("taggedUnion");
+    expect(MeshRenderer.properties.geometry.variants.asset.meta?.kind).toBe(
+      "assetRef"
+    );
     expect(MeshRenderer.properties.material.type).toBe("taggedUnion");
     expect(MeshRenderer.properties.material.variants.material.meta?.kind).toBe(
       "assetRef"

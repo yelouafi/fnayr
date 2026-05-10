@@ -5,8 +5,10 @@ export * from "./components";
 export {
   GltfAssetLoader,
   MaterialAssetLoader,
+  MeshAssetLoader,
   TextureAssetLoader,
   type MaterialAssetFetch,
+  type MeshAsset,
   type TextureAsset,
 } from "./loaders";
 export * from "./lights";

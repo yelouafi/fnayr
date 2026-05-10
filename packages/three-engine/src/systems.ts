@@ -10,6 +10,8 @@ import type {
 import type {
   GlbAssetRefData,
   MaterialGraphData,
+  MeshAssetRefData,
+  MeshGeometryData,
   MeshRendererData,
   PrimitiveGeometryData,
   StandardMaterialData,
@@ -43,7 +45,7 @@ export {
 export type { MaterialResolver } from "./materials";
 
 export type MeshRendererLike = {
-  geometry?: PrimitiveGeometryData;
+  geometry?: MeshGeometryData;
   material?: MaterialGraphData;
   castShadow?: boolean;
   receiveShadow?: boolean;
@@ -113,6 +115,12 @@ const defaultGeometry: PrimitiveGeometryData = {
   depth: 1,
 };
 
+export function isMeshAssetGeometry(
+  geometry: MeshGeometryData | PrimitiveGeometryData | undefined
+): geometry is MeshAssetRefData {
+  return geometry?.kind === "asset";
+}
+
 export function createPrimitiveGeometry(
   geometry: PrimitiveGeometryData = defaultGeometry
 ): THREE.BufferGeometry {
@@ -132,6 +140,14 @@ export function createPrimitiveGeometry(
     case "plane":
       return new THREE.PlaneGeometry(geometry.width, geometry.height);
   }
+}
+
+function createInitialMeshGeometry(
+  geometry: MeshGeometryData | undefined
+): THREE.BufferGeometry {
+  return isMeshAssetGeometry(geometry)
+    ? createPrimitiveGeometry(defaultGeometry)
+    : createPrimitiveGeometry(geometry);
 }
 
 export function applyTransform(
@@ -295,6 +311,22 @@ function findModelSubMesh(
   return (legacy as THREE.Mesh | undefined)?.isMesh
     ? (legacy as THREE.Mesh)
     : undefined;
+}
+
+export function cloneGltfMeshGeometry(
+  gltfAsset: GltfAsset,
+  sub: string | undefined
+): THREE.BufferGeometry | undefined {
+  let mesh: THREE.Mesh | undefined;
+  if (sub) {
+    mesh = findModelSubMesh(gltfAsset.gltf.scene, sub);
+  } else {
+    mesh = collectCandidateNodes(gltfAsset.gltf.scene, "mesh").find(
+      (node): node is THREE.Mesh => (node as THREE.Mesh).isMesh
+    );
+  }
+
+  return mesh?.geometry?.clone();
 }
 
 const originalMaterialKey = "__fnayrOriginalMaterial";
@@ -573,7 +605,7 @@ function createMeshObject<R extends ComponentRegistry>(
   materialResolver?: MaterialResolver
 ): void {
   const mesh = new THREE.Mesh(
-    createPrimitiveGeometry(data.geometry),
+    createInitialMeshGeometry(data.geometry),
     createMaterial(data.material, materialResolver)
   );
   mesh.userData.entityId = entity;
@@ -644,8 +676,10 @@ export function createPrimitiveRenderSystem<R extends ComponentRegistry>(
         continue;
       }
 
-      obj.geometry.dispose();
-      obj.geometry = createPrimitiveGeometry(data.geometry);
+      if (!isMeshAssetGeometry(data.geometry)) {
+        obj.geometry.dispose();
+        obj.geometry = createPrimitiveGeometry(data.geometry);
+      }
       obj.material = applyMaterial(obj.material, data.material, materialResolver);
       obj.castShadow = data.castShadow ?? false;
       obj.receiveShadow = data.receiveShadow ?? false;
