@@ -279,10 +279,10 @@ test("shows model renderer summary and edits shadow settings", async ({
   await expect(page.getByTestId("model-renderer-asset-label")).toHaveText(
     "Test Robot"
   );
-  await expect(page.getByTestId("model-renderer-uri")).toHaveText(
-    "asset:models-test-robot"
+  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+    "asset:"
   );
-  await expect(page.getByTestId("model-renderer-resolved-uri")).toHaveText(
+  await expect(page.getByTestId("model-renderer-source")).toHaveText(
     "models/TestRobot.glb"
   );
   await expect(page.getByTestId("model-renderer-sub")).toHaveText("node/Root");

@@ -796,6 +796,21 @@ test("indexes GLB sub-assets into the asset manifest", async ({
 
   await page.getByRole("button", { name: "robot", exact: true }).click();
   await openModelRenderer(page);
+  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+    "asset:"
+  );
+  await page.getByTestId("asset-ref-picker-button-glb").click();
+  await expect(page.getByTestId("asset-ref-picker-glb")).toBeVisible();
+  await expect(page.getByTestId("asset-ref-picker-glb")).not.toContainText(
+    "asset:"
+  );
+  await page.getByTestId("asset-ref-picker-search-glb").fill("robot");
+  await page.getByTestId("asset-ref-picker-option-models-robot").click();
+  await expect(page.getByTestId("asset-ref-picker-glb")).toHaveCount(0);
+  await expect(page.getByTestId("asset-ref-dropzone-glb")).toHaveAttribute(
+    "data-uri",
+    "asset:models-robot"
+  );
   const materialOverrideDropzone = page.getByTestId(
     "model-material-override-dropzone-mesh-RobotMesh"
   );
@@ -863,7 +878,8 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await glbDropzone.scrollIntoViewIfNeeded();
   await meshSubAsset.dragTo(glbDropzone);
 
-  await expect(page.getByTestId("asset-ref-uri-glb").first()).toHaveValue(
+  await expect(page.getByTestId("asset-ref-dropzone-glb").first()).toHaveAttribute(
+    "data-uri",
     "asset:models-robot"
   );
   await expect

@@ -36,6 +36,7 @@ type ModelRendererSummary = {
   label: string;
   uri: string;
   resolvedUri: string;
+  source: string;
   sub: string;
   meshCount: number;
   materialCount: number;
@@ -182,6 +183,7 @@ export function getModelRendererSummary(
 ): ModelRendererSummary {
   const uri = value.asset.uri ?? "";
   const entry = catalogEntryForUri(assetManifestStore, uri);
+  const resolvedUri = uri ? assetManifestStore.resolveCatalogUri(uri) : "";
   const subAssets = gltfSubAssets(assetManifestStore, uri);
   const meshCount = subAssets.filter(
     (subAsset): subAsset is GltfSubAssetRecord =>
@@ -196,7 +198,10 @@ export function getModelRendererSummary(
   return {
     label: entry?.label ?? entry?.id ?? (uri || "No model"),
     uri,
-    resolvedUri: uri ? assetManifestStore.resolveCatalogUri(uri) : "",
+    resolvedUri,
+    source:
+      entry?.uri ??
+      (resolvedUri && !resolvedUri.startsWith("asset:") ? resolvedUri : ""),
     sub: value.asset.sub ?? "",
     meshCount,
     materialCount,
@@ -289,14 +294,9 @@ export function ModelRendererInspector({
 
         <div className="grid grid-cols-2 gap-2">
           <SummaryCell
-            label="uri"
-            value={summary.uri || "-"}
-            testId="model-renderer-uri"
-          />
-          <SummaryCell
-            label="resolved"
-            value={summary.resolvedUri || "-"}
-            testId="model-renderer-resolved-uri"
+            label="source"
+            value={summary.source || "-"}
+            testId="model-renderer-source"
           />
           <SummaryCell
             label="sub"

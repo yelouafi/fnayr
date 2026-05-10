@@ -98,6 +98,7 @@ describe("ModelRendererInspector", () => {
       label: "Soldier",
       uri: "asset:models-soldier",
       resolvedUri: "models/Soldier.glb",
+      source: "models/Soldier.glb",
       sub: "node/Root",
       meshCount: 2,
       materialCount: 2,

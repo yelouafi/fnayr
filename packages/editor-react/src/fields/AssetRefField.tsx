@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, FolderOpen } from "lucide-react";
+import {
+  Box,
+  CircleDot,
+  ExternalLink,
+  FolderOpen,
+  Search,
+  X,
+} from "lucide-react";
 import type { ObjectSchema, SchemaLike } from "@fnayr/ecs";
 import { SchemaField } from "./SchemaField";
 import {
@@ -12,6 +19,7 @@ import {
 import { useAssetInspector } from "../AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
+  type AssetManifestStore,
   type AssetType,
   draggedAssetPayloadFromDataTransfer,
   draggedAssetPayloadType,
@@ -26,6 +34,7 @@ import {
   assetDiagnosticErrors,
   assetDiagnosticsTitle,
   canInspectAssetPath,
+  getAssetReferenceDisplay,
   getAssetReferenceUris,
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
@@ -35,6 +44,14 @@ type Props = {
   value: Record<string, unknown>;
   schema: ObjectSchema;
   onChange: (value: Record<string, unknown>) => void;
+};
+
+export type AssetPickerOption = {
+  id: string;
+  label: string;
+  path: string;
+  stableUri: string;
+  selected: boolean;
 };
 
 const acceptByType: Record<string, string> = {
@@ -65,6 +82,60 @@ function assetTypeForReference(
   return inferAssetType(uri);
 }
 
+function testIdPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
+}
+
+function normalizePickerQuery(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function getAssetPickerOptions(
+  assetManifestStore: AssetManifestStore,
+  assetType: string | undefined,
+  query = "",
+  selectedUri = ""
+): AssetPickerOption[] {
+  if (!assetType) {
+    return [];
+  }
+
+  const selectedPath = selectedUri
+    ? assetManifestStore.resolveCatalogUri(selectedUri)
+    : "";
+  const normalizedQuery = normalizePickerQuery(query);
+
+  return assetManifestStore.manifest.assets
+    .filter((entry) => entry.type === assetType)
+    .map((entry) => {
+      const stableUri = assetManifestStore.stableUriForEntry(entry);
+      return {
+        id: entry.id,
+        label: entry.label,
+        path: entry.uri,
+        stableUri,
+        selected:
+          selectedUri === stableUri ||
+          selectedUri === entry.uri ||
+          selectedPath === entry.uri,
+      };
+    })
+    .filter((option) => {
+      if (!normalizedQuery) {
+        return true;
+      }
+      return [option.label, option.path, option.id].some((value) =>
+        normalizePickerQuery(value).includes(normalizedQuery)
+      );
+    })
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) ||
+        a.path.localeCompare(b.path) ||
+        a.id.localeCompare(b.id)
+    );
+}
+
 export function AssetRefField({ value, schema, onChange }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const manualUriEditRef = useRef(false);
@@ -77,8 +148,12 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
 
   const assetType = value.type as string | undefined;
+  const useAssetPicker = assetType === "glb";
+  const assetNoun = assetType === "glb" ? "model" : assetType ?? "asset";
   const accept = assetType ? acceptByType[assetType] : undefined;
   const uri = (value.uri as string) ?? "";
   const sub = typeof value.sub === "string" ? value.sub : undefined;
@@ -98,6 +173,29 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const assetStatus = getWorstDiagnosticStatus(assetDiagnostics);
   const diagnosticErrors = assetDiagnosticErrors(assetDiagnostics);
   const previousUriRef = useRef(uri);
+  const assetDisplay = uri
+    ? getAssetReferenceDisplay(assetManifestStore, uri)
+    : null;
+  const assetLabel =
+    assetDisplay?.label && !assetDisplay.label.startsWith("asset:")
+      ? assetDisplay.label
+      : uri
+        ? `Missing ${assetNoun}`
+        : "";
+  const assetPickerOptions = useMemo(
+    () =>
+      useAssetPicker
+        ? getAssetPickerOptions(assetManifestStore, assetType, pickerQuery, uri)
+        : [],
+    [assetManifestStore, assetType, pickerQuery, uri, useAssetPicker]
+  );
+  const assetTitle = assetDisplay
+    ? [assetLabel, assetDisplay.path]
+        .filter(
+          (entry, index, entries) => entry && entries.indexOf(entry) === index
+        )
+        .join("\n")
+    : undefined;
 
   function reloadAssetReference(nextUri: string): void {
     const type = assetTypeForReference(assetType, nextUri);
@@ -275,6 +373,35 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     reloadAssetReference(nextUri);
   }
 
+  function openImporter(): void {
+    if (importing) {
+      return;
+    }
+    fileInputRef.current?.click();
+  }
+
+  function openAssetPicker(event: React.MouseEvent<HTMLButtonElement>): void {
+    event.stopPropagation();
+    setPickerQuery("");
+    setPickerOpen(true);
+  }
+
+  function closeAssetPicker(): void {
+    setPickerOpen(false);
+    setPickerQuery("");
+  }
+
+  function assignAsset(option: AssetPickerOption): void {
+    manualUriEditRef.current = false;
+    setTypeWarning(null);
+    closeAssetPicker();
+    onChange({
+      ...value,
+      uri: option.stableUri,
+      sub: "",
+    });
+  }
+
   async function openAssignedAsset(): Promise<void> {
     if (!canOpenAssignedAsset) {
       return;
@@ -287,6 +414,252 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     thumbnailUri && projectFolder.isOpen
       ? thumbnailCache.getThumbnail(thumbnailUri)
       : null;
+  const remainingFields = Object.entries(schema.properties).filter(
+    ([key, propSchema]) =>
+      key !== "uri" &&
+      propSchema.type !== "literal" &&
+      !propSchema.meta?.hidden
+  );
+
+  if (useAssetPicker) {
+    return (
+      <div className="flex flex-col gap-2">
+        <div>
+          <div
+            data-testid={`asset-ref-dropzone-${assetType}`}
+            data-uri={uri}
+            role="button"
+            tabIndex={0}
+            onClick={openImporter}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" || event.key === " ") {
+                event.preventDefault();
+                openImporter();
+              }
+            }}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}
+            className={`group flex items-center gap-2 rounded px-1.5 py-1 text-body transition-colors ${
+              dragOver
+                ? "bg-accent/10 ring-1 ring-accent/50"
+                : uri
+                  ? "hover:bg-surface/60"
+                  : "border border-dashed border-subtle hover:border-border"
+            }`}
+          >
+            {thumb ? (
+              <img
+                src={thumb}
+                alt=""
+                className="h-6 w-6 shrink-0 rounded border border-subtle bg-surface object-contain"
+                draggable={false}
+              />
+            ) : (
+              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-subtle bg-surface">
+                <Box
+                  className={`h-3.5 w-3.5 ${uri ? "text-muted" : "text-muted/60"}`}
+                  aria-hidden="true"
+                />
+              </span>
+            )}
+
+            <span
+              className={`min-w-0 flex-1 truncate ${
+                uri ? "text-secondary group-hover:text-primary" : "text-muted"
+              }`}
+              title={assetTitle}
+            >
+              {uri
+                ? assetLabel
+                : importing
+                  ? "Importing..."
+                  : `Drop ${assetNoun} or import`}
+            </span>
+
+            {assetStatus && (
+              <AssetStatusBadge
+                status={assetStatus}
+                testId={`asset-ref-status-${assetType}`}
+                title={assetDiagnosticsTitle(assetDiagnostics)}
+                className="shrink-0"
+              />
+            )}
+
+            <button
+              type="button"
+              data-testid={`asset-ref-picker-button-${assetType}`}
+              aria-label={`Select ${assetNoun} asset`}
+              title={`Select ${assetNoun} asset`}
+              onClick={openAssetPicker}
+              className="shrink-0 cursor-pointer text-muted hover:text-primary"
+            >
+              <CircleDot size={10} strokeWidth={2} aria-hidden="true" />
+            </button>
+
+            {canOpenAssignedAsset && (
+              <button
+                type="button"
+                aria-label="Open assigned asset"
+                title="Open assigned asset"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void openAssignedAsset();
+                }}
+                className="shrink-0 cursor-pointer text-muted opacity-0 hover:text-primary focus:opacity-100 group-hover:opacity-100"
+              >
+                <ExternalLink size={10} strokeWidth={2} aria-hidden="true" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              aria-label={`Import ${assetNoun} asset`}
+              title={`Import ${assetNoun} asset`}
+              onClick={(event) => {
+                event.stopPropagation();
+                openImporter();
+              }}
+              className="shrink-0 cursor-pointer text-muted opacity-0 hover:text-primary focus:opacity-100 group-hover:opacity-100"
+            >
+              <FolderOpen size={10} strokeWidth={2} aria-hidden="true" />
+            </button>
+
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept={accept}
+              onChange={handleFileChange}
+              className="hidden"
+            />
+          </div>
+
+          {importing && (
+            <div className="mt-1 text-label text-accent">Importing...</div>
+          )}
+          {typeWarning && (
+            <div className="mt-1 text-label text-amber-400">{typeWarning}</div>
+          )}
+          {diagnosticErrors.map((error) => (
+            <div key={error} className="mt-1 text-label text-danger">
+              {error}
+            </div>
+          ))}
+        </div>
+
+        {pickerOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Select ${assetNoun} asset`}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                closeAssetPicker();
+              }
+            }}
+          >
+            <div
+              data-testid={`asset-ref-picker-${assetType}`}
+              className="flex max-h-[calc(100vh-4rem)] w-[320px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 border-b border-subtle px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+                  Select {assetNoun}
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Close ${assetNoun} picker`}
+                  title="Close"
+                  onClick={closeAssetPicker}
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface hover:text-primary"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="border-b border-subtle px-2 py-1.5">
+                <div className="flex items-center gap-2 rounded border border-subtle bg-input px-2">
+                  <Search
+                    className="h-3.5 w-3.5 shrink-0 text-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    data-testid={`asset-ref-picker-search-${assetType}`}
+                    type="search"
+                    autoFocus
+                    value={pickerQuery}
+                    placeholder={`Search ${assetNoun}s`}
+                    onChange={(event) => setPickerQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        closeAssetPicker();
+                      }
+                    }}
+                    className="min-w-0 flex-1 bg-transparent py-1 text-body text-primary outline-none placeholder:text-muted"
+                  />
+                </div>
+              </div>
+              <div
+                data-testid={`asset-ref-picker-list-${assetType}`}
+                className="min-h-0 flex-1 overflow-y-auto py-0.5"
+              >
+                {assetPickerOptions.length === 0 ? (
+                  <div
+                    data-testid={`asset-ref-picker-empty-${assetType}`}
+                    className="px-3 py-5 text-center text-label text-muted"
+                  >
+                    No {assetNoun} assets
+                  </div>
+                ) : (
+                  assetPickerOptions.map((option) => (
+                    <button
+                      type="button"
+                      key={option.id}
+                      data-testid={`asset-ref-picker-option-${testIdPart(option.id)}`}
+                      data-selected={option.selected ? "true" : undefined}
+                      title={option.label}
+                      onClick={() => assignAsset(option)}
+                      className={`flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface hover:text-primary ${
+                        option.selected
+                          ? "bg-accent-dim/50 text-primary"
+                          : "text-secondary"
+                      }`}
+                    >
+                      <Box
+                        className="h-3.5 w-3.5 shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-body">
+                        {option.label}
+                      </span>
+                      {option.selected && (
+                        <CircleDot
+                          className="h-3.5 w-3.5 shrink-0 text-accent"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {remainingFields.map(([key, propSchema]) => (
+          <div key={key}>
+            <div className="mb-0.5 text-label font-medium text-muted">{key}</div>
+            <SchemaField
+              value={value[key]}
+              schema={propSchema as SchemaLike}
+              onChange={(v) => onChange({ ...value, [key]: v })}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-2">
@@ -294,7 +667,13 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       <div>
         <div className="text-muted text-label mb-0.5 font-medium flex items-center gap-2">
           <span>uri</span>
-          {thumb && <img src={thumb} alt="" className="w-8 h-8 object-contain rounded border border-subtle" />}
+          {thumb && (
+            <img
+              src={thumb}
+              alt=""
+              className="w-8 h-8 object-contain rounded border border-subtle"
+            />
+          )}
           {assetStatus && (
             <AssetStatusBadge
               status={assetStatus}
@@ -368,23 +747,16 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       </div>
 
       {/* Remaining fields (skip literal types and hidden fields, same as ObjectField) */}
-      {Object.entries(schema.properties)
-        .filter(
-          ([key, propSchema]) =>
-            key !== "uri" &&
-            propSchema.type !== "literal" &&
-            !propSchema.meta?.hidden
-        )
-        .map(([key, propSchema]) => (
-          <div key={key}>
-            <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
-            <SchemaField
-              value={value[key]}
-              schema={propSchema as SchemaLike}
-              onChange={(v) => onChange({ ...value, [key]: v })}
-            />
-          </div>
-        ))}
+      {remainingFields.map(([key, propSchema]) => (
+        <div key={key}>
+          <div className="text-muted text-label mb-0.5 font-medium">{key}</div>
+          <SchemaField
+            value={value[key]}
+            schema={propSchema as SchemaLike}
+            onChange={(v) => onChange({ ...value, [key]: v })}
+          />
+        </div>
+      ))}
     </div>
   );
 }
