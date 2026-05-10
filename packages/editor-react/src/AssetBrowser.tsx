@@ -31,6 +31,7 @@ import {
   useEntities,
   useEditorWorld,
   useProjectFolder,
+  useProjectFolderActions,
   useReloadAsset,
   useThumbnailCache,
 } from "./EditorReactContext";
@@ -1591,6 +1592,8 @@ export function AssetBrowser({
   const world = useEditorWorld();
   const commandStack = useEditorCommandStack();
   const projectFolder = useProjectFolder();
+  const { openProjectFolder, reconnectProjectFolder } =
+    useProjectFolderActions();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
   const assetDiagnostics = useAllAssetDiagnostics();
@@ -2168,10 +2171,10 @@ export function AssetBrowser({
 
   const handleOpenProjectFolder = () => {
     if (projectFolder.status === "permission-denied") {
-      void projectFolder.restore();
+      void reconnectProjectFolder();
       return;
     }
-    void projectFolder.open();
+    void openProjectFolder();
   };
 
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {

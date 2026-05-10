@@ -14,6 +14,7 @@ import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import type { AssetDiagnosticsStore } from "@fnayr/editor-assets";
 import type { EditorCommandStack } from "@fnayr/editor-core";
+import type { ProjectLifecycleController } from "./projectLifecycle";
 
 type Registry = typeof editorRegistry;
 
@@ -32,6 +33,7 @@ export type EditorContextValue = {
   assetDiagnostics: AssetDiagnosticsStore;
   commandStack: EditorCommandStack<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
+  projectLifecycle: ProjectLifecycleController;
 };
 
 export const EditorContext = createContext<EditorContextValue | null>(null);

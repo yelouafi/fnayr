@@ -389,7 +389,7 @@ export function ToolbarCenterGroup() {
 }
 
 export function ToolbarRightGroup() {
-  const { binding, controls } = useEditor();
+  const { binding, controls, projectLifecycle } = useEditor();
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
@@ -403,10 +403,10 @@ export function ToolbarRightGroup() {
       return;
     }
     if (projectFolder.status === "permission-denied") {
-      await projectFolder.restore();
+      await projectLifecycle.reconnectProjectFolder();
       return;
     }
-    await projectFolder.open();
+    await projectLifecycle.openProjectFolder();
   }
 
   async function handleCloseProjectFolder() {
@@ -414,7 +414,7 @@ export function ToolbarRightGroup() {
       return;
     }
     closeAssetInspector();
-    projectFolder.close();
+    projectLifecycle.closeProjectFolder();
   }
 
   return (

@@ -216,6 +216,36 @@ describe("EditorSceneController", () => {
     expect(findEntityByName(world, "Autoloaded")).toBeDefined();
   });
 
+  it("opens the last scene on demand even after startup autoload ran", async () => {
+    stubLocalStorage({ "editor-last-scene-id": "scene-last" });
+    const loadScene = vi.fn(async () => ({
+      id: "scene-last",
+      name: "Last Scene",
+      data: {
+        version: 1,
+        entities: [
+          {
+            id: 1,
+            components: {
+              Meta: { name: "Loaded Again" },
+            },
+          },
+        ],
+      },
+    }));
+    const { store, controller } = createHarness({
+      sceneStore: createSceneStore({ loadScene }),
+    });
+
+    await expect(controller.autoloadLastScene()).resolves.toBe(true);
+    await expect(controller.autoloadLastScene()).resolves.toBe(false);
+    await expect(controller.openLastScene()).resolves.toBe(true);
+
+    expect(loadScene).toHaveBeenCalledTimes(2);
+    expect(store.getSceneId()).toBe("scene-last");
+    expect(store.getSceneName()).toBe("Last Scene");
+  });
+
   it("clears stale last-scene ids when autoload target is missing", async () => {
     stubLocalStorage({ "editor-last-scene-id": "scene-missing" });
     const loadScene = vi.fn(async () => {

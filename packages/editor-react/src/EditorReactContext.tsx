@@ -29,6 +29,8 @@ export type EditorReactContextValue = {
   assetManifestStore: AssetManifestStore;
   assetDiagnostics: AssetDiagnosticsStore;
   reloadAsset: (type: string, uris: string[]) => void;
+  openProjectFolder?: () => Promise<boolean>;
+  reconnectProjectFolder?: () => Promise<boolean>;
   getCreationTransform?: () => EditorCreationTransform | undefined;
 };
 
@@ -60,6 +62,20 @@ export function useProjectFolder(): ProjectFolder {
   const { projectFolder } = useEditorReact();
   useSyncExternalStore(projectFolder.subscribe, projectFolder.getSnapshot);
   return projectFolder;
+}
+
+export function useProjectFolderActions(): {
+  openProjectFolder: () => Promise<boolean>;
+  reconnectProjectFolder: () => Promise<boolean>;
+} {
+  const { projectFolder, openProjectFolder, reconnectProjectFolder } =
+    useEditorReact();
+  return {
+    openProjectFolder:
+      openProjectFolder ?? (() => projectFolder.open()),
+    reconnectProjectFolder:
+      reconnectProjectFolder ?? (() => projectFolder.restore()),
+  };
 }
 
 export function useEditorWorld(): EcsWorld<any> {

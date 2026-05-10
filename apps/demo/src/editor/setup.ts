@@ -64,6 +64,7 @@ import {
   type SlotEntry,
 } from "@fnayr/editor-assets";
 import { FileSystemProjectStorage } from "@fnayr/editor-project";
+import { ProjectLifecycleController } from "./projectLifecycle";
 
 type Registry = typeof editorRegistry;
 
@@ -117,6 +118,7 @@ export type EditorSession = {
   commandStack: EditorCommandStack<Registry>;
   selectionBounds: SelectionBounds<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
+  projectLifecycle: ProjectLifecycleController;
   dispose: () => void;
 };
 
@@ -193,6 +195,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
       console.warn("Failed to load project assets:", error);
     });
   const projectConnected = await projectConnectionReady;
+  await projectReady;
   const editorMaterials = getEditorMaterialGraphs(
     assetManifestStore,
     projectConnected,
@@ -284,19 +287,37 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     }
   }
 
+  async function prepareProjectAssetsForSession(): Promise<void> {
+    if (!projectFolder.isOpen) {
+      return;
+    }
+
+    await assetManifestStore.load();
+    const materials = await ensureEditorMaterialAssets(
+      projectFolder,
+      assetManifestStore
+    );
+    const materialUris = Object.values(materials)
+      .map((material) => (material.kind === "material" ? material.uri : ""))
+      .filter(Boolean);
+    reloadAsset("material", [
+      ...Object.values(editorMaterialAssetSpecs).map((spec) => spec.path),
+      ...materialUris,
+    ]);
+  }
+
+  const projectLifecycle = new ProjectLifecycleController({
+    projectFolder,
+    prepareProject: prepareProjectAssetsForSession,
+    openLastScene: () => sceneController.openLastScene(),
+  });
+
   void projectReady
-    .then(() => ensureEditorMaterialAssets(projectFolder, assetManifestStore))
-    .then((materials) => {
-      const materialUris = Object.values(materials)
-        .map((material) => (material.kind === "material" ? material.uri : ""))
-        .filter(Boolean);
-      reloadAsset("material", [
-        ...Object.values(editorMaterialAssetSpecs).map((spec) => spec.path),
-        ...materialUris,
-      ]);
-    })
+    .then(() =>
+      projectLifecycle.prepareOpenProject({ openLastScene: true })
+    )
     .catch((error) => {
-      console.warn("Failed to prepare editor material assets:", error);
+      console.warn("Failed to prepare restored project:", error);
     });
 
   const gizmo = new GizmoManager(
@@ -497,6 +518,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     commandStack.dispose();
     store.dispose();
     assetManifestStore.dispose();
+    projectLifecycle.dispose();
     resolver.dispose();
     assetManager.dispose();
     binding.dispose();
@@ -526,6 +548,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     commandStack,
     selectionBounds,
     reloadAsset,
+    projectLifecycle,
   };
 
   return {
@@ -548,6 +571,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     commandStack,
     selectionBounds,
     reloadAsset,
+    projectLifecycle,
     dispose,
   };
 }

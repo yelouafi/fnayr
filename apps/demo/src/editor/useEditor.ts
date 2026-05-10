@@ -58,6 +58,15 @@ export function useCommandStackState() {
   return commandStack.getState();
 }
 
+export function useProjectLifecycleState() {
+  const { projectLifecycle } = useEditor();
+  useSyncExternalStore(
+    projectLifecycle.subscribe,
+    projectLifecycle.getSnapshot
+  );
+  return projectLifecycle.getState();
+}
+
 export function useTransformToolState() {
   const { gizmo } = useEditor();
   useSyncExternalStore(gizmo.subscribe, gizmo.getSnapshot);

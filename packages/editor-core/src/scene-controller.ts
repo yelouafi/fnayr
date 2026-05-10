@@ -139,6 +139,10 @@ export class EditorSceneController<R extends ComponentRegistry> {
     }
     this.autoloadStarted = true;
 
+    return this.openLastScene();
+  }
+
+  async openLastScene(): Promise<boolean> {
     const lastId = this.store.getLastSceneId();
     if (!lastId) {
       return false;

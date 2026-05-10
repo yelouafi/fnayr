@@ -45,6 +45,7 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
     store,
     thumbnailCache,
     world,
+    projectLifecycle,
   } = useEditor();
   const value = useMemo<EditorReactContextValue>(
     () => ({
@@ -56,6 +57,8 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
       }),
       hierarchy,
       projectFolder,
+      openProjectFolder: projectLifecycle.openProjectFolder,
+      reconnectProjectFolder: projectLifecycle.reconnectProjectFolder,
       reloadAsset,
       store,
       thumbnailCache,
@@ -68,6 +71,7 @@ function EditorReactBridge({ children }: { children: ReactNode }) {
       controls,
       hierarchy,
       projectFolder,
+      projectLifecycle,
       reloadAsset,
       store,
       thumbnailCache,
@@ -125,11 +129,6 @@ export function EditorApp() {
     localStorage.setItem("editor-theme", theme);
   }, [theme]);
 
-  useEffect(() => {
-    if (!session) return;
-    session.sceneController.autoloadLastScene().catch(() => {});
-  }, [session]);
-
   if (!session) return null;
 
   const ctx: EditorContextValue = {
@@ -147,6 +146,7 @@ export function EditorApp() {
     assetDiagnostics: session.assetDiagnostics,
     commandStack: session.commandStack,
     reloadAsset: session.reloadAsset,
+    projectLifecycle: session.projectLifecycle,
   };
 
   return (

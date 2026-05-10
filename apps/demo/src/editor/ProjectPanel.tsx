@@ -31,6 +31,7 @@ import {
 import { useAssetInspector } from "@fnayr/editor-react";
 import {
   useEditor,
+  useProjectLifecycleState,
   useProjectFolder,
   useSceneControllerState,
   useSceneDirty,
@@ -344,8 +345,9 @@ function AssetTreeNode({
 }
 
 export function ProjectPanel() {
-  const { sceneController, store } = useEditor();
+  const { projectLifecycle, sceneController, store } = useEditor();
   const projectFolder = useProjectFolder();
+  const projectLifecycleState = useProjectLifecycleState();
   const sceneState = useSceneControllerState();
   const sceneDirty = useSceneDirty();
   const { confirmSceneAction } = useSceneSaveActions();
@@ -365,6 +367,7 @@ export function ProjectPanel() {
   const sceneRefreshTokenRef = useRef(0);
   const assetRefreshTokenRef = useRef(0);
   const sceneBusy = sceneState.phase !== "idle";
+  const projectLifecycleBusy = projectLifecycleState.phase !== "idle";
 
   const refreshScenes = useCallback(async () => {
     const token = ++sceneRefreshTokenRef.current;
@@ -444,11 +447,11 @@ export function ProjectPanel() {
   }
 
   async function handleChooseProjectFolder(): Promise<void> {
-    await projectFolder.open();
+    await projectLifecycle.openProjectFolder();
   }
 
   async function handleReconnectProjectFolder(): Promise<void> {
-    await projectFolder.restore();
+    await projectLifecycle.reconnectProjectFolder();
   }
 
   async function handleOpenScene(scene: EditorSceneSummary): Promise<void> {
@@ -542,10 +545,14 @@ export function ProjectPanel() {
     ? (projectFolder.name ?? "Project")
     : "Project";
   const projectStatus = projectFolder.isOpen
-    ? `${projectFolder.assetRootName ?? "assets"}/`
-    : projectFolder.status === "closed" || projectFolder.status === "cancelled"
-      ? "No folder selected"
-      : projectFolderStatusLabel(projectFolder.status);
+    ? projectLifecycleState.phase === "preparing"
+      ? "Preparing Project..."
+      : `${projectFolder.assetRootName ?? "assets"}/`
+    : projectLifecycleState.phase === "opening"
+      ? "Opening Project Folder..."
+      : projectFolder.status === "closed" || projectFolder.status === "cancelled"
+        ? "No folder selected"
+        : projectFolderStatusLabel(projectFolder.status);
 
   return (
     <aside
@@ -573,6 +580,14 @@ export function ProjectPanel() {
           <RefreshCw size={11} strokeWidth={2} />
         </button>
       </div>
+      {projectLifecycleState.lastError && (
+        <div
+          className="border-b border-danger/30 bg-danger-dim px-3 py-1.5 text-label text-danger"
+          title={projectLifecycleState.lastError}
+        >
+          <span className="block truncate">{projectLifecycleState.lastError}</span>
+        </div>
+      )}
 
       {!projectFolder.isOpen ? (
         <div className="border-b border-subtle">
@@ -580,10 +595,11 @@ export function ProjectPanel() {
             <div className="space-y-1 px-3 py-3">
               <button
                 type="button"
+                disabled={projectLifecycleBusy}
                 onClick={() => {
                   void handleReconnectProjectFolder();
                 }}
-                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-secondary hover:bg-surface/60 hover:text-accent"
+                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-secondary hover:bg-surface/60 hover:text-accent disabled:opacity-50"
               >
                 <FolderOpen size={14} strokeWidth={1.75} />
                 <span className="min-w-0 truncate">
@@ -592,10 +608,11 @@ export function ProjectPanel() {
               </button>
               <button
                 type="button"
+                disabled={projectLifecycleBusy}
                 onClick={() => {
                   void handleChooseProjectFolder();
                 }}
-                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-muted hover:bg-surface/60 hover:text-secondary"
+                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-muted hover:bg-surface/60 hover:text-secondary disabled:opacity-50"
               >
                 <Folder size={14} strokeWidth={1.75} />
                 <span className="min-w-0 truncate">Choose Another Folder</span>
@@ -612,7 +629,7 @@ export function ProjectPanel() {
           ) : (
             <button
               type="button"
-              disabled={projectFolder.status === "opening"}
+              disabled={projectLifecycleBusy || projectFolder.status === "opening"}
               onClick={() => {
                 void handleChooseProjectFolder();
               }}
