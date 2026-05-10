@@ -3,6 +3,7 @@ import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import type { AssetUsage } from "@fnayr/editor-core";
 import {
   diagnosticsForUsage,
+  materialAssetRefForSelection,
   usageQueryForAsset,
 } from "./AssetInspector";
 
@@ -38,6 +39,32 @@ const usage: AssetUsage = {
 };
 
 describe("AssetInspector helpers", () => {
+  it("builds a material asset ref from the inspected material file", () => {
+    expect(
+      materialAssetRefForSelection({
+        kind: "file",
+        path: "materials/painted.material.json",
+        name: "painted.material.json",
+        assetType: "material",
+        stableUri: "asset:materials-painted-material",
+      })
+    ).toEqual({
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-painted-material",
+    });
+
+    expect(
+      materialAssetRefForSelection({
+        kind: "file",
+        path: "textures/albedo.png",
+        name: "albedo.png",
+        assetType: "texture",
+        stableUri: "asset:textures-albedo",
+      })
+    ).toBeNull();
+  });
+
   it("builds usage queries for file and subasset selections", () => {
     expect(
       usageQueryForAsset({

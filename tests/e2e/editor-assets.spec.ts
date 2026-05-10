@@ -88,6 +88,10 @@ test("resizes the assets panel", async ({ page }) => {
   }
   expect(panelBox.width).toBeGreaterThan(sidebarBox.width * 2);
   expect(panelBox.y).toBeGreaterThanOrEqual(mainBox.y + mainBox.height - 1);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(sidebarBox.x + 1);
+  expect(sidebarBox.y + sidebarBox.height).toBeGreaterThanOrEqual(
+    panelBox.y + panelBox.height - 1
+  );
   expect(contentsBox.x).toBeGreaterThan(railBox.x + railBox.width - 1);
   expect(contentsBox.width).toBeGreaterThan(railBox.width * 3);
 
@@ -1180,11 +1184,22 @@ test("creates, edits, textures, and applies material assets from the editor", as
 }) => {
   await waitForEditor(page);
 
-  page.once("dialog", async (dialog) => {
-    expect(dialog.type()).toBe("prompt");
-    await dialog.accept("Studio Blue");
-  });
+  const suffix = Date.now().toString(36);
+  const materialName = `Studio Blue ${suffix}`;
+  const materialSlug = `studio-blue-${suffix}`;
+  const materialPath = `materials/${materialSlug}.material.json`;
+  const materialId = `materials-${materialSlug}-material`;
+  const materialStableUri = `asset:${materialId}`;
+  const materialEntryTestId = `asset-entry-materials-${materialSlug}-material-json`;
+  const textureName = `studio-albedo-${suffix}.png`;
+  const texturePath = `textures/${textureName}`;
+  const textureId = `textures-studio-albedo-${suffix}`;
+  const textureStableUri = `asset:${textureId}`;
+
   await page.getByTestId("create-material-asset").click();
+  await expect(page.getByTestId("create-material-dialog")).toBeVisible();
+  await page.getByTestId("create-material-name-input").fill(materialName);
+  await page.getByTestId("create-material-confirm").click();
 
   await expect(
     page.getByTestId("right-sidebar").getByTestId("material-asset-editor")
@@ -1197,9 +1212,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
   await expect
     .poll(
       async () => {
-        const res = await request.get(
-          "/api/assets/file/materials/studio-blue.material.json"
-        );
+        const res = await request.get(`/api/assets/file/${materialPath}`);
         return res.ok() ? await res.json() : null;
       },
       { timeout: 5_000 }
@@ -1233,9 +1246,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
 
   await expect
     .poll(async () => {
-      const res = await request.get(
-        "/api/assets/file/materials/studio-blue.material.json"
-      );
+      const res = await request.get(`/api/assets/file/${materialPath}`);
       return res.ok() ? await res.json() : null;
     })
     .toMatchObject({
@@ -1253,29 +1264,26 @@ test("creates, edits, textures, and applies material assets from the editor", as
       }
       const manifest = await res.json();
       return manifest.assets.find(
-        (entry: { uri?: string }) =>
-          entry.uri === "materials/studio-blue.material.json"
+        (entry: { uri?: string }) => entry.uri === materialPath
       );
     })
     .toMatchObject({
-      id: "materials-studio-blue-material",
+      id: materialId,
       type: "material",
-      uri: "materials/studio-blue.material.json",
+      uri: materialPath,
     });
 
   await page.getByTestId("asset-folder-materials").click();
-  const materialEntry = page.getByTestId(
-    "asset-entry-materials-studio-blue-material-json"
-  );
+  const materialEntry = page.getByTestId(materialEntryTestId);
   await expect(materialEntry).toBeVisible();
 
   await page.getByText("Box", { exact: true }).click();
   await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
-  await page.getByTestId("component-header-MeshRenderer").click();
-  const materialDropzone = page
-    .getByTestId("mesh-renderer-material-dropzone")
-    .first();
-  await materialEntry.dragTo(materialDropzone);
+  await materialEntry.click();
+  await expect(page.getByTestId("material-asset-apply-target")).toContainText(
+    "Target: Box"
+  );
+  await page.getByTestId("material-asset-apply-selected").click();
 
   await expect
     .poll(async () =>
@@ -1288,7 +1296,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
     .toMatchObject({
       kind: "material",
       type: "material",
-      uri: "asset:materials-studio-blue-material",
+      uri: materialStableUri,
     });
 
   await expect
@@ -1304,6 +1312,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
     )
     .toEqual([0.2, 0.4, 0.8]);
 
+  await expect(materialEntry).toBeVisible();
   await materialEntry.click();
   await expect(
     page.getByTestId("right-sidebar").getByTestId("material-asset-editor")
@@ -1326,15 +1335,13 @@ test("creates, edits, textures, and applies material assets from the editor", as
 
   await expect
     .poll(async () =>
-      page.evaluate(() => {
+      page.evaluate((stableUri) => {
         const editor = (window as any).__editor;
-        const entry = editor.assetManager.peek(
-          "material::asset:materials-studio-blue-material"
-        );
+        const entry = editor.assetManager.peek(`material::${stableUri}`);
         return entry?.status === "ready"
           ? entry.asset.material.color
           : undefined;
-      })
+      }, materialStableUri)
     )
     .toEqual([1, 0.2, 0, 1]);
   await expect
@@ -1362,14 +1369,11 @@ test("creates, edits, textures, and applies material assets from the editor", as
   await textureDropzone.click();
   const textureChooser = await textureChooserPromise;
   await textureChooser.setFiles({
-    name: "studio-albedo.png",
+    name: textureName,
     mimeType: "image/png",
     buffer: onePixelPng,
   });
-  await expect(textureDropzone).toHaveAttribute(
-    "data-uri",
-    "asset:textures-studio-albedo"
-  );
+  await expect(textureDropzone).toHaveAttribute("data-uri", textureStableUri);
   await page.getByTestId("material-asset-save").click();
 
   await expect
@@ -1380,20 +1384,18 @@ test("creates, edits, textures, and applies material assets from the editor", as
       }
       const manifest = await res.json();
       return manifest.assets.find(
-        (entry: { uri?: string }) => entry.uri === "textures/studio-albedo.png"
+        (entry: { uri?: string }) => entry.uri === texturePath
       );
     })
     .toMatchObject({
-      id: "textures-studio-albedo",
+      id: textureId,
       type: "texture",
-      uri: "textures/studio-albedo.png",
+      uri: texturePath,
     });
 
   await expect
     .poll(async () => {
-      const res = await request.get(
-        "/api/assets/file/materials/studio-blue.material.json"
-      );
+      const res = await request.get(`/api/assets/file/${materialPath}`);
       return res.ok() ? await res.json() : null;
     })
     .toMatchObject({
@@ -1401,20 +1403,18 @@ test("creates, edits, textures, and applies material assets from the editor", as
         baseColorTexture: {
           kind: "asset",
           type: "texture",
-          uri: "asset:textures-studio-albedo",
+          uri: textureStableUri,
         },
       },
     });
 
   await expect
     .poll(async () =>
-      page.evaluate(() => {
+      page.evaluate((stableUri) => {
         const editor = (window as any).__editor;
-        const entry = editor.assetManager.peek(
-          "texture::asset:textures-studio-albedo"
-        );
+        const entry = editor.assetManager.peek(`texture::${stableUri}`);
         return entry?.status;
-      })
+      }, textureStableUri)
     )
     .toBe("ready");
   await expect
@@ -1433,9 +1433,7 @@ test("creates, edits, textures, and applies material assets from the editor", as
 
   await expect
     .poll(async () => {
-      const res = await request.get(
-        "/api/assets/file/materials/studio-blue.material.json"
-      );
+      const res = await request.get(`/api/assets/file/${materialPath}`);
       const material = res.ok() ? (await res.json()).material : undefined;
       return material?.baseColorTexture ?? null;
     })

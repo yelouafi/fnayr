@@ -1,5 +1,6 @@
 import {
   Box,
+  Brush,
   Copy,
   FileIcon,
   Film,
@@ -13,6 +14,8 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   StandardMaterial,
+  type MaterialGraphData,
+  type MeshRendererData,
   type StandardMaterialData,
 } from "@fnayr/three-engine";
 import {
@@ -21,14 +24,20 @@ import {
 } from "./AssetInspectorContext";
 import {
   useAllAssetDiagnostics,
+  useEditorCommandStack,
   useEntities,
   useEditorStore,
   useEditorWorld,
   useAssetManifestStore,
   useProjectFolder,
+  useSelectedEntity,
   useThumbnailCache,
 } from "./EditorReactContext";
-import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
+import {
+  createSetComponentCommand,
+  findAssetUsages,
+  type AssetUsage,
+} from "@fnayr/editor-core";
 import {
   AssetStatusBadge,
   getWorstDiagnosticStatus,
@@ -50,6 +59,14 @@ const initialTexturePreview: TexturePreviewState = {
   width: null,
   height: null,
 };
+
+const materialTextureKeys = [
+  "baseColorTexture",
+  "normalTexture",
+  "roughnessTexture",
+  "metalnessTexture",
+  "emissiveTexture",
+] as const;
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
@@ -91,6 +108,40 @@ function assetTypeLabel(type: string | null): string {
     default:
       return "file";
   }
+}
+
+function channelToCss(value: number | undefined): number {
+  return Math.round(Math.max(0, Math.min(1, value ?? 0)) * 255);
+}
+
+function colorToCss(color: StandardMaterialData["color"]): string {
+  const [r, g, b, a = 1] = color;
+  return `rgba(${channelToCss(r)}, ${channelToCss(g)}, ${channelToCss(b)}, ${Math.max(0, Math.min(1, a))})`;
+}
+
+function percent(value: number | undefined): string {
+  return `${Math.round(Math.max(0, Math.min(1, value ?? 0)) * 100)}%`;
+}
+
+function countMaterialTextures(material: StandardMaterialData): number {
+  return materialTextureKeys.reduce(
+    (count, key) => count + (material[key] ? 1 : 0),
+    0
+  );
+}
+
+export function materialAssetRefForSelection(
+  selectedAsset: SelectedAsset | null
+): MaterialGraphData | null {
+  if (selectedAsset?.kind !== "file" || selectedAsset.assetType !== "material") {
+    return null;
+  }
+
+  return {
+    kind: "material",
+    type: "material",
+    uri: selectedAsset.stableUri || selectedAsset.path,
+  };
 }
 
 async function readImageSize(src: string): Promise<{
@@ -323,9 +374,76 @@ function TexturePreview({
   );
 }
 
+function MaterialMetric({
+  label,
+  value,
+}: {
+  label: string;
+  value: number;
+}) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between gap-2 text-label">
+        <span className="text-muted">{label}</span>
+        <span className="font-mono text-muted">{percent(value)}</span>
+      </div>
+      <div className="h-1.5 overflow-hidden rounded bg-input">
+        <div
+          className="h-full rounded bg-accent"
+          style={{ width: percent(value) }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function StandardMaterialPreview({
+  material,
+}: {
+  material: StandardMaterialData;
+}) {
+  const swatchColor = colorToCss(material.color);
+  const textureCount = countMaterialTextures(material);
+
+  return (
+    <div
+      data-testid="material-asset-preview"
+      className="border-b border-subtle bg-surface/30 px-3 py-3"
+    >
+      <div className="grid grid-cols-[72px_minmax(0,1fr)] gap-3">
+        <div
+          data-testid="material-asset-preview-swatch"
+          className="h-[72px] w-[72px] rounded border border-subtle shadow-inner"
+          style={{
+            background:
+              `linear-gradient(135deg, ${swatchColor} 0%, ${swatchColor} 58%, rgba(255,255,255,0.16) 100%)`,
+          }}
+        />
+        <div className="min-w-0 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <MaterialMetric label="roughness" value={material.roughness} />
+            <MaterialMetric label="metalness" value={material.metalness} />
+          </div>
+          <div className="flex items-center justify-between gap-2 rounded border border-subtle bg-surface/50 px-2 py-1.5 text-label">
+            <span className="text-muted">textures</span>
+            <span
+              data-testid="material-asset-preview-texture-count"
+              className="font-mono text-secondary"
+            >
+              {textureCount}
+            </span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function AssetInspector() {
   const world = useEditorWorld();
   const store = useEditorStore();
+  const commandStack = useEditorCommandStack();
+  const selectedEntity = useSelectedEntity();
   const entityVersion = useEntities();
   const assetDiagnostics = useAllAssetDiagnostics();
   const {
@@ -341,6 +459,27 @@ export function AssetInspector() {
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
+  const materialAssetRef = materialAssetRefForSelection(selectedAsset);
+  const selectedMeshRenderer =
+    selectedEntity !== null &&
+    world.isAlive(selectedEntity) &&
+    world.hasComponent(selectedEntity, "MeshRenderer")
+      ? (world.getComponent(selectedEntity, "MeshRenderer") as MeshRendererData)
+      : null;
+  const selectedEntityMeta =
+    selectedEntity !== null && world.isAlive(selectedEntity)
+      ? (world.getComponent(selectedEntity, "Meta") as
+          | { name?: string }
+          | undefined)
+      : undefined;
+  const selectedEntityName =
+    selectedEntity !== null && world.isAlive(selectedEntity)
+      ? (selectedEntityMeta?.name ?? `Entity #${selectedEntity}`)
+      : null;
+  const canApplyMaterialToSelectedMesh =
+    materialAssetRef !== null &&
+    selectedEntity !== null &&
+    selectedMeshRenderer !== null;
   const usageQuery = useMemo(
     () => usageQueryForAsset(selectedAsset),
     [selectedAsset]
@@ -359,6 +498,29 @@ export function AssetInspector() {
       : null;
   const [texturePreview, setTexturePreview] =
     useState<TexturePreviewState>(initialTexturePreview);
+
+  function applyMaterialToSelectedMesh(): void {
+    if (
+      selectedEntity === null ||
+      selectedMeshRenderer === null ||
+      materialAssetRef === null
+    ) {
+      return;
+    }
+
+    commandStack.execute(
+      createSetComponentCommand(
+        world,
+        selectedEntity,
+        "MeshRenderer",
+        {
+          ...selectedMeshRenderer,
+          material: materialAssetRef,
+        },
+        `Apply ${fileName(selectedAsset?.path ?? "material")} material`
+      )
+    );
+  }
 
   useEffect(() => {
     if (!texturePath || !projectFolder.isOpen) {
@@ -622,6 +784,56 @@ export function AssetInspector() {
               </div>
             ))}
           </div>
+        )}
+
+        {materialDraft && (
+          <>
+            <StandardMaterialPreview material={materialDraft.material} />
+            <div className="border-b border-subtle px-3 py-2">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <span
+                  data-testid="material-asset-status"
+                  className={`text-label ${
+                    materialSaving
+                      ? "text-accent"
+                      : materialDirty
+                        ? "text-amber-300"
+                        : "text-muted"
+                  }`}
+                >
+                  {materialSaving
+                    ? "Saving..."
+                    : materialDirty
+                      ? "Unsaved changes"
+                      : "Saved"}
+                </span>
+                <button
+                  type="button"
+                  data-testid="material-asset-apply-selected"
+                  disabled={!canApplyMaterialToSelectedMesh}
+                  onClick={applyMaterialToSelectedMesh}
+                  title={
+                    canApplyMaterialToSelectedMesh
+                      ? `Apply to ${selectedEntityName}`
+                      : "Select a mesh entity to apply this material"
+                  }
+                  className="inline-flex h-7 items-center gap-1.5 rounded border border-accent/40 bg-accent-dim px-2 text-label font-medium text-accent hover:bg-accent-dim/70 disabled:cursor-default disabled:border-subtle disabled:bg-transparent disabled:text-muted disabled:opacity-50"
+                >
+                  <Brush size={12} strokeWidth={1.75} />
+                  Apply to selected mesh
+                </button>
+              </div>
+              <div
+                data-testid="material-asset-apply-target"
+                className="truncate text-label text-muted"
+                title={selectedEntityName ?? undefined}
+              >
+                {canApplyMaterialToSelectedMesh
+                  ? `Target: ${selectedEntityName}`
+                  : "No mesh entity selected"}
+              </div>
+            </div>
+          </>
         )}
 
         <AssetUsagePanel

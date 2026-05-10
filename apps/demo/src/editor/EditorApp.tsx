@@ -182,14 +182,21 @@ export function EditorApp() {
             </div>
           </div>
 
-          {/* Main content */}
-          <div data-testid="editor-main" className="flex-1 flex min-h-0">
-            {/* Theme panel — docked left of viewport */}
-            {themePanelOpen && (
-              <ThemeTweakerPanel onClose={() => setThemePanelOpen(false)} activeTheme={theme} />
-            )}
+          {/* Editor body */}
+          <div className="flex-1 flex min-h-0">
+            <div className="min-w-0 flex-1 flex flex-col min-h-0">
+              {/* Main content */}
+              <div data-testid="editor-main" className="flex-1 flex min-h-0">
+                {/* Theme panel — docked left of viewport */}
+                {themePanelOpen && (
+                  <ThemeTweakerPanel onClose={() => setThemePanelOpen(false)} activeTheme={theme} />
+                )}
 
-            <Viewport session={session} />
+                <Viewport session={session} />
+              </div>
+
+              <AssetBrowser />
+            </div>
 
             {/* Sidebar resize handle visual */}
             <div className="w-px bg-subtle shrink-0" />
@@ -199,7 +206,7 @@ export function EditorApp() {
               data-testid="right-sidebar"
               className="w-sidebar shrink-0 flex flex-col bg-panel min-h-0"
             >
-              <div className="shrink overflow-y-auto border-b border-subtle" style={{ maxHeight: "40%" }}>
+              <div className="shrink-0 overflow-y-auto border-b border-subtle" style={{ maxHeight: "34%" }}>
                 <SceneHierarchy />
               </div>
               <div className="flex-1 overflow-y-auto min-h-0">
@@ -207,8 +214,6 @@ export function EditorApp() {
               </div>
             </div>
           </div>
-
-          <AssetBrowser />
         </div>
         </AssetInspectorProvider>
       </EditorReactBridge>
