@@ -874,7 +874,7 @@ function GltfSubAssetEntry({
           ? "border-accent/50 bg-accent-dim text-primary"
           : "border-transparent"
       }`}
-      title={`${item.subAsset.kind}: ${item.subAsset.id}`}
+      title={`${item.subAsset.label} (${item.subAsset.kind})`}
     >
       <span className="flex h-9 w-9 items-center justify-center rounded bg-surface border border-subtle text-muted">
         <Box size={18} strokeWidth={1.75} />

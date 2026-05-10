@@ -28,6 +28,13 @@ pnpm test:run     # Run workspace test suites
 - **TypeScript**: Strict mode, ES2020 target, bundler module resolution, no emit (type-check only)
 - **Package manager**: pnpm
 
+## Editor Product Direction
+
+- Prioritize core editor product value over administrative surfaces unless the user explicitly asks for admin/project-management work.
+- Take inspiration from Unity's editor idioms, not its visual styling: compact inspectors, object-first labels, foldout-like sections, friendly names, direct assignment controls, and low ceremony workflows.
+- Keep internal asset identifiers out of normal authoring UI. Store stable refs internally, but default surfaces should show readable names and paths rather than `asset:...`, `node/...`, or `mesh/...`; expose technical identifiers only through deliberate technical affordances.
+- For GLB/model workflows, treat models as authorable scene objects: show model summaries, mesh/material/animation counts, part names, and material slots instead of raw catalog metadata.
+
 ## Development Reminder
 - Run tests (`pnpm test:run`) whenever you add or change code.
 - Prefer test coverage that gives real confidence in the implemented behavior: cover the feature's main path, important edge cases, and cleanup/update semantics rather than only smoke-testing that code runs.

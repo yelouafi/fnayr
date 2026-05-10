@@ -662,12 +662,16 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   const robotEntry = page.getByTestId("asset-entry-models-robot-glb");
   await expect(robotEntry).toBeVisible();
   await robotEntry.click();
-  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
-    .toContainText("robot.glb");
-  await expect(page.getByTestId("right-sidebar").getByTestId("asset-inspector"))
-    .toContainText("asset:models-robot");
-  await expect(page.getByTestId("asset-copy-stable-uri")).toBeVisible();
-  await expect(page.getByTestId("asset-gltf-subassets")).toHaveCount(0);
+  const assetInspector = page
+    .getByTestId("right-sidebar")
+    .getByTestId("asset-inspector");
+  await expect(assetInspector).toContainText("robot.glb");
+  await expect(assetInspector).not.toContainText("asset:models-robot");
+  await expect(page.getByTestId("asset-copy-stable-uri")).toHaveCount(0);
+  await expect(page.getByTestId("asset-model-summary")).toBeVisible();
+  await expect(page.getByTestId("asset-model-mesh-count")).toHaveText("1");
+  await expect(page.getByTestId("asset-model-material-count")).toHaveText("1");
+  await expect(page.getByTestId("asset-model-animation-count")).toHaveText("1");
   await expect(
     page.getByTestId("asset-container-count-models-robot-glb")
   ).toHaveText("5");
@@ -705,6 +709,14 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   );
   await expect(nodeSubAsset).toBeVisible();
   await expect(meshSubAsset).toBeVisible();
+  await nodeSubAsset.click();
+  await expect(assetInspector).toContainText("RobotRoot");
+  await expect(assetInspector).toContainText("Node");
+  await expect(assetInspector).not.toContainText("node/RobotRoot");
+  await expect(assetInspector).not.toContainText("asset:models-robot");
+  await expect(page.getByTestId("asset-subasset-parent")).toContainText(
+    "robot.glb"
+  );
 
   await nodeSubAsset.dragTo(page.getByTestId("viewport"));
   await expect
@@ -796,7 +808,8 @@ test("indexes GLB sub-assets into the asset manifest", async ({
 
   await page.getByRole("button", { name: "robot", exact: true }).click();
   await openModelRenderer(page);
-  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+  await expect(page.getByTestId("model-renderer-summary")).toHaveCount(0);
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "asset:"
   );
   await page.getByTestId("asset-ref-picker-button-glb").click();
@@ -828,7 +841,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(page.getByTestId("asset-ref-sub-label-glb")).toHaveText(
     "RobotMesh"
   );
-  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "mesh/RobotMesh"
   );
   await expect
@@ -915,7 +928,7 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(page.getByTestId("asset-ref-sub-label-glb").first()).toHaveText(
     "RobotMesh"
   );
-  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "mesh/RobotMesh"
   );
   await expect

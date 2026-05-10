@@ -3,6 +3,7 @@ import type { AssetDiagnostic } from "@fnayr/editor-assets";
 import type { AssetUsage } from "@fnayr/editor-core";
 import {
   diagnosticsForUsage,
+  getGltfInspectorSummary,
   materialAssetRefForSelection,
   usageQueryForAsset,
 } from "./AssetInspector";
@@ -39,6 +40,42 @@ const usage: AssetUsage = {
 };
 
 describe("AssetInspector helpers", () => {
+  it("summarizes GLB metadata for the model inspector", () => {
+    expect(
+      getGltfInspectorSummary({
+        counts: {
+          scene: 1,
+          node: 3,
+          mesh: 2,
+          material: 4,
+          animation: 1,
+        },
+      })
+    ).toEqual({
+      indexed: true,
+      sceneCount: 1,
+      nodeCount: 3,
+      meshCount: 2,
+      materialCount: 4,
+      animationCount: 1,
+    });
+
+    expect(
+      getGltfInspectorSummary({
+        subAssets: [
+          { kind: "mesh" },
+          { kind: "mesh" },
+          { kind: "material" },
+        ],
+      })
+    ).toMatchObject({
+      indexed: true,
+      meshCount: 2,
+      materialCount: 1,
+      animationCount: 0,
+    });
+  });
+
   it("builds a material asset ref from the inspected material file", () => {
     expect(
       materialAssetRefForSelection({

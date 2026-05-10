@@ -43,7 +43,7 @@ import {
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
 import { SchemaField } from "./fields/SchemaField";
-import type { AssetDiagnostic } from "@fnayr/editor-assets";
+import type { AssetDiagnostic, GltfSubAssetKind } from "@fnayr/editor-assets";
 
 type EditorAssetUsage = AssetUsage;
 
@@ -67,6 +67,15 @@ const materialTextureKeys = [
   "metalnessTexture",
   "emissiveTexture",
 ] as const;
+
+type GltfInspectorSummary = {
+  indexed: boolean;
+  sceneCount: number;
+  nodeCount: number;
+  meshCount: number;
+  materialCount: number;
+  animationCount: number;
+};
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
@@ -121,6 +130,50 @@ function colorToCss(color: StandardMaterialData["color"]): string {
 
 function percent(value: number | undefined): string {
   return `${Math.round(Math.max(0, Math.min(1, value ?? 0)) * 100)}%`;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function countFromGltfMeta(
+  gltf: Record<string, unknown>,
+  kind: GltfSubAssetKind
+): number {
+  const counts = isRecord(gltf.counts) ? gltf.counts : {};
+  const fromCounts = counts[kind];
+  if (typeof fromCounts === "number" && Number.isFinite(fromCounts)) {
+    return fromCounts;
+  }
+
+  const subAssets = Array.isArray(gltf.subAssets) ? gltf.subAssets : [];
+  return subAssets.filter(
+    (subAsset) => isRecord(subAsset) && subAsset.kind === kind
+  ).length;
+}
+
+export function getGltfInspectorSummary(
+  gltfMeta: unknown
+): GltfInspectorSummary {
+  if (!isRecord(gltfMeta)) {
+    return {
+      indexed: false,
+      sceneCount: 0,
+      nodeCount: 0,
+      meshCount: 0,
+      materialCount: 0,
+      animationCount: 0,
+    };
+  }
+
+  return {
+    indexed: true,
+    sceneCount: countFromGltfMeta(gltfMeta, "scene"),
+    nodeCount: countFromGltfMeta(gltfMeta, "node"),
+    meshCount: countFromGltfMeta(gltfMeta, "mesh"),
+    materialCount: countFromGltfMeta(gltfMeta, "material"),
+    animationCount: countFromGltfMeta(gltfMeta, "animation"),
+  };
 }
 
 function countMaterialTextures(material: StandardMaterialData): number {
@@ -374,6 +427,142 @@ function TexturePreview({
   );
 }
 
+function ModelStat({
+  label,
+  value,
+  testId,
+}: {
+  label: string;
+  value: string | number;
+  testId: string;
+}) {
+  return (
+    <div className="rounded border border-subtle bg-surface/40 px-2 py-1.5">
+      <div
+        data-testid={testId}
+        className="text-body font-medium tabular-nums text-primary"
+      >
+        {value}
+      </div>
+      <div className="text-label text-muted">{label}</div>
+    </div>
+  );
+}
+
+function ModelAssetDetails({
+  path,
+  summary,
+}: {
+  path: string;
+  summary: GltfInspectorSummary;
+}) {
+  return (
+    <>
+      <div
+        data-testid="asset-model-summary"
+        className="border-b border-subtle px-3 py-2"
+      >
+        <div className="mb-1.5 text-label font-medium text-muted">Model</div>
+        {summary.indexed ? (
+          <div className="grid grid-cols-2 gap-1.5">
+            <ModelStat
+              label="meshes"
+              value={summary.meshCount}
+              testId="asset-model-mesh-count"
+            />
+            <ModelStat
+              label="materials"
+              value={summary.materialCount}
+              testId="asset-model-material-count"
+            />
+            <ModelStat
+              label="animations"
+              value={summary.animationCount}
+              testId="asset-model-animation-count"
+            />
+            <ModelStat
+              label="nodes"
+              value={summary.nodeCount}
+              testId="asset-model-node-count"
+            />
+          </div>
+        ) : (
+          <div className="text-label text-muted">Not indexed yet</div>
+        )}
+      </div>
+      <InfoRow label="source file" value={path} testId="asset-source-file" />
+    </>
+  );
+}
+
+function subAssetKindLabel(kind: GltfSubAssetKind): string {
+  switch (kind) {
+    case "scene":
+      return "Scene";
+    case "node":
+      return "Node";
+    case "mesh":
+      return "Mesh";
+    case "material":
+      return "Material";
+    case "animation":
+      return "Animation";
+    case "camera":
+      return "Camera";
+    case "skin":
+      return "Skin";
+    case "texture":
+      return "Texture";
+    case "image":
+      return "Image";
+  }
+}
+
+function friendlySubAssetDetail(
+  kind: GltfSubAssetKind,
+  detail: string
+): string {
+  if (kind === "node" && detail.startsWith("mesh ")) {
+    return "Uses mesh";
+  }
+  if (kind === "material") {
+    return "Material slot";
+  }
+  if (kind === "mesh" && detail === "1 primitives") {
+    return "1 primitive";
+  }
+  return detail;
+}
+
+function GltfSubAssetDetails({
+  selectedAsset,
+}: {
+  selectedAsset: Extract<SelectedAsset, { kind: "subasset" }>;
+}) {
+  return (
+    <>
+      <InfoRow
+        label="model"
+        value={selectedAsset.parentName}
+        testId="asset-subasset-parent"
+      />
+      <InfoRow
+        label="type"
+        value={subAssetKindLabel(selectedAsset.subKind)}
+        testId="asset-subasset-kind"
+      />
+      <InfoRow
+        label="detail"
+        value={friendlySubAssetDetail(
+          selectedAsset.subKind,
+          selectedAsset.detail
+        )}
+        testId="asset-subasset-detail"
+      />
+    </>
+  );
+}
+
 function MaterialMetric({
   label,
   value,
@@ -591,6 +780,7 @@ export function AssetInspector() {
     selectedAsset.kind === "file"
       ? assetManifestStore.getEntryByUri(selectedAsset.path)
       : null;
+  const gltfSummary = getGltfInspectorSummary(catalogEntry?.meta?.gltf);
   const thumbnail =
     selectedAsset.kind === "file" &&
     (selectedAsset.assetType === "texture" || selectedAsset.assetType === "glb") &&
@@ -651,44 +841,25 @@ export function AssetInspector() {
             </div>
           </div>
 
-          <InfoRow
-            label="path"
-            value={
-              selectedAsset.kind === "folder"
-                ? selectedAsset.path || `${projectFolder.assetRootName}/`
-                : selectedAsset.path
-            }
-          />
           {selectedAsset.kind === "folder" ? (
             <>
+              <InfoRow
+                label="path"
+                value={selectedAsset.path || `${projectFolder.assetRootName}/`}
+              />
               <InfoRow label="files" value={selectedAsset.fileCount} />
               <InfoRow label="items" value={selectedAsset.itemCount} />
             </>
           ) : selectedAsset.kind === "subasset" ? (
-            <>
-              <InfoRow label="parent" value={selectedAsset.parentPath} />
-              <InfoRow
-                label="stable uri"
-                value={
-                  <span className="font-mono text-label">
-                    {selectedAsset.stableUri}
-                  </span>
-                }
-                action={
-                  <CopyButton
-                    value={selectedAsset.stableUri}
-                    title="Copy stable URI"
-                    testId="asset-copy-stable-uri"
-                  />
-                }
-                testId="asset-stable-uri"
-              />
-              <InfoRow label="sub id" value={selectedAsset.subId} />
-              <InfoRow label="kind" value={selectedAsset.subKind} />
-              <InfoRow label="detail" value={selectedAsset.detail} />
-            </>
+            <GltfSubAssetDetails selectedAsset={selectedAsset} />
+          ) : selectedAsset.assetType === "glb" ? (
+            <ModelAssetDetails
+              path={selectedAsset.path}
+              summary={gltfSummary}
+            />
           ) : (
             <>
+              <InfoRow label="path" value={selectedAsset.path} />
               <InfoRow
                 label="stable uri"
                 value={

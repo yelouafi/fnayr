@@ -104,8 +104,6 @@ describe("ModelRendererInspector", () => {
     expect(getModelRendererSummary(modelRenderer, store)).toEqual({
       label: "Soldier",
       uri: "asset:models-soldier",
-      resolvedUri: "models/Soldier.glb",
-      source: "models/Soldier.glb",
       sub: "node/Root",
       subLabel: "Root",
       meshCount: 2,

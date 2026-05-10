@@ -283,27 +283,24 @@ test("shows model renderer summary and edits shadow settings", async ({
   });
 
   await expect(page.getByTestId("model-renderer-inspector")).toBeVisible();
-  await expect(page.getByTestId("model-renderer-asset-label")).toHaveText(
-    "Test Robot"
-  );
-  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+  await expect(page.getByTestId("model-renderer-summary")).toHaveCount(0);
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "asset:"
   );
-  await expect(page.getByTestId("model-renderer-source")).toHaveText(
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "models/TestRobot.glb"
   );
-  await expect(page.getByTestId("model-renderer-sub")).toHaveText("Root");
-  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+  await expect(page.getByTestId("asset-ref-dropzone-glb")).toContainText(
+    "Test Robot"
+  );
+  await expect(page.getByTestId("asset-ref-sub-label-glb")).toHaveText("Root");
+  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "node/Root"
   );
-  await expect(page.getByTestId("model-renderer-mesh-count")).toHaveText("1");
-  await expect(page.getByTestId("model-renderer-material-count")).toHaveText(
-    "1"
-  );
-  await expect(page.getByTestId("model-renderer-override-count")).toHaveText(
-    "1/1"
-  );
   await expect(page.getByTestId("model-material-overrides")).toBeVisible();
+  await expect(page.getByTestId("model-renderer-material-summary")).toHaveText(
+    "1 mesh"
+  );
   await expect(page.getByTestId("model-material-override-count")).toHaveText(
     "1/1"
   );

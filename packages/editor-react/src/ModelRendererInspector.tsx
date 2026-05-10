@@ -5,10 +5,6 @@ import {
 } from "@fnayr/three-engine";
 import type { ObjectSchema } from "@fnayr/ecs";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
-import {
-  AssetStatusBadge,
-  getWorstDiagnosticStatus,
-} from "./AssetDiagnosticsBadge";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import { SchemaField } from "./fields/SchemaField";
 import {
@@ -35,8 +31,6 @@ type GltfSubAssetRecord = {
 type ModelRendererSummary = {
   label: string;
   uri: string;
-  resolvedUri: string;
-  source: string;
   sub: string;
   subLabel: string;
   meshCount: number;
@@ -184,7 +178,6 @@ export function getModelRendererSummary(
 ): ModelRendererSummary {
   const uri = value.asset.uri ?? "";
   const entry = catalogEntryForUri(assetManifestStore, uri);
-  const resolvedUri = uri ? assetManifestStore.resolveCatalogUri(uri) : "";
   const sub = value.asset.sub ?? "";
   const subAssets = gltfSubAssets(assetManifestStore, uri);
   const selectedSubAsset = sub
@@ -208,10 +201,6 @@ export function getModelRendererSummary(
   return {
     label: entry?.label ?? entry?.id ?? (uri || "No model"),
     uri,
-    resolvedUri,
-    source:
-      entry?.uri ??
-      (resolvedUri && !resolvedUri.startsWith("asset:") ? resolvedUri : ""),
     sub,
     subLabel: sub ? selectedSubAsset?.label ?? "Missing part" : "Whole model",
     meshCount,
@@ -219,29 +208,6 @@ export function getModelRendererSummary(
     overrideCount: Object.keys(materialOverrides).length,
     overrideTargetCount: meshCount,
   };
-}
-
-function SummaryCell({
-  label,
-  value,
-  testId,
-}: {
-  label: string;
-  value: string;
-  testId: string;
-}) {
-  return (
-    <div className="min-w-0">
-      <div className="text-muted text-label font-medium">{label}</div>
-      <div
-        data-testid={testId}
-        className="truncate text-body text-secondary"
-        title={value}
-      >
-        {value}
-      </div>
-    </div>
-  );
 }
 
 export function ModelRendererInspector({
@@ -256,7 +222,7 @@ export function ModelRendererInspector({
   const activeMaterialOverrideCount = materialSlots.filter(
     (slot) => materialOverrides[slot.id] !== undefined
   ).length;
-  const status = getWorstDiagnosticStatus(diagnostics);
+  void diagnostics;
 
   function setShadowFlag(
     key: "castShadow" | "receiveShadow",
@@ -270,70 +236,8 @@ export function ModelRendererInspector({
 
   return (
     <div data-testid="model-renderer-inspector" className="flex flex-col gap-2">
-      <div
-        data-testid="model-renderer-summary"
-        className="rounded border border-subtle bg-surface/40 px-2 py-2"
-      >
-        <div className="mb-2 flex min-w-0 items-center justify-between gap-2">
-          <div className="min-w-0">
-            <div className="text-muted text-label font-medium">asset</div>
-            <div
-              data-testid="model-renderer-asset-label"
-              className="truncate text-body font-medium text-primary"
-              title={summary.label}
-            >
-              {summary.label}
-            </div>
-          </div>
-          {status ? (
-            <AssetStatusBadge
-              testId="model-renderer-status"
-              status={status}
-              title={`${diagnostics.length} runtime asset${
-                diagnostics.length === 1 ? "" : "s"
-              }`}
-            />
-          ) : (
-            <span
-              data-testid="model-renderer-status"
-              className="rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted"
-            >
-              {summary.uri ? "Untracked" : "None"}
-            </span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-2 gap-2">
-          <SummaryCell
-            label="source"
-            value={summary.source || "-"}
-            testId="model-renderer-source"
-          />
-          <SummaryCell
-            label="part"
-            value={summary.subLabel}
-            testId="model-renderer-sub"
-          />
-          <SummaryCell
-            label="meshes"
-            value={String(summary.meshCount)}
-            testId="model-renderer-mesh-count"
-          />
-          <SummaryCell
-            label="materials"
-            value={String(summary.materialCount)}
-            testId="model-renderer-material-count"
-          />
-          <SummaryCell
-            label="overrides"
-            value={`${summary.overrideCount}/${summary.overrideTargetCount}`}
-            testId="model-renderer-override-count"
-          />
-        </div>
-      </div>
-
       <div data-schema-field="asset">
-        <div className="text-muted text-label mb-0.5 font-medium">asset</div>
+        <div className="text-muted text-label mb-0.5 font-medium">model</div>
         <SchemaField
           value={value.asset}
           schema={assetSchema}
@@ -352,8 +256,14 @@ export function ModelRendererInspector({
           className="flex flex-col gap-1.5"
         >
           <div className="flex items-center justify-between gap-2">
-            <div className="text-muted text-label font-medium">
-              mesh material overrides
+            <div className="text-muted text-label font-medium">materials</div>
+            <div
+              data-testid="model-renderer-material-summary"
+              className="truncate text-label text-muted"
+              title={`${summary.meshCount} meshes, ${summary.materialCount} materials`}
+            >
+              {summary.meshCount} mesh
+              {summary.meshCount === 1 ? "" : "es"}
             </div>
             <span
               data-testid="model-material-override-count"
@@ -390,6 +300,7 @@ export function ModelRendererInspector({
         </div>
       )}
 
+      <div className="text-muted text-label font-medium">rendering</div>
       <div className="grid grid-cols-2 gap-1.5">
         <label className="flex items-center gap-2 rounded border border-subtle bg-surface/40 px-2 py-1.5 text-body text-secondary cursor-pointer">
           <input
