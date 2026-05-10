@@ -1393,6 +1393,15 @@ test("creates, edits, textures, and applies material assets from the editor", as
     buffer: onePixelPng,
   });
   await expect(textureDropzone).toHaveAttribute("data-uri", textureStableUri);
+  await baseColorTextureField.getByLabel("Select texture asset").click();
+  await expect(page.getByTestId("asset-ref-picker-texture")).toBeVisible();
+  await expect(page.getByTestId("asset-ref-picker-texture")).not.toContainText(
+    "asset:"
+  );
+  await page.getByTestId("asset-ref-picker-search-texture").fill(textureName);
+  await page.getByTestId(`asset-ref-picker-option-${textureId}`).click();
+  await expect(page.getByTestId("asset-ref-picker-texture")).toHaveCount(0);
+  await expect(textureDropzone).toHaveAttribute("data-uri", textureStableUri);
   await page.getByTestId("material-asset-save").click();
 
   await expect

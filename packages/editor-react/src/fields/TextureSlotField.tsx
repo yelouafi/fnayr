@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, ImageIcon, Trash2 } from "lucide-react";
+import {
+  CircleDot,
+  ExternalLink,
+  ImageIcon,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
@@ -10,6 +17,7 @@ import {
 import { useAssetInspector } from "../AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
+  type AssetManifestStore,
   draggedAssetPayloadFromDataTransfer,
   draggedAssetPayloadType,
   draggedAssetPayloadUri,
@@ -41,8 +49,65 @@ type Props = {
   onChange: (value: TextureRef | undefined) => void;
 };
 
+export type TextureAssetPickerOption = {
+  id: string;
+  label: string;
+  path: string;
+  stableUri: string;
+  selected: boolean;
+};
+
 function makeTextureRef(uri: string, sub = ""): TextureRef {
   return { kind: "asset", type: "texture", uri, sub };
+}
+
+function testIdPart(value: string): string {
+  return value.replace(/[^a-zA-Z0-9_-]+/g, "-");
+}
+
+function normalizePickerQuery(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function getTextureAssetPickerOptions(
+  assetManifestStore: AssetManifestStore,
+  query = "",
+  selectedUri = ""
+): TextureAssetPickerOption[] {
+  const selectedPath = selectedUri
+    ? assetManifestStore.resolveCatalogUri(selectedUri)
+    : "";
+  const normalizedQuery = normalizePickerQuery(query);
+
+  return assetManifestStore.manifest.assets
+    .filter((entry) => entry.type === "texture")
+    .map((entry) => {
+      const stableUri = assetManifestStore.stableUriForEntry(entry);
+      return {
+        id: entry.id,
+        label: entry.label,
+        path: entry.uri,
+        stableUri,
+        selected:
+          selectedUri === stableUri ||
+          selectedUri === entry.uri ||
+          selectedPath === entry.uri,
+      };
+    })
+    .filter((option) => {
+      if (!normalizedQuery) {
+        return true;
+      }
+      return [option.label, option.path, option.id].some((value) =>
+        normalizePickerQuery(value).includes(normalizedQuery)
+      );
+    })
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) ||
+        a.path.localeCompare(b.path) ||
+        a.id.localeCompare(b.id)
+    );
 }
 
 export function TextureSlotField({ value, onChange }: Props) {
@@ -56,6 +121,8 @@ export function TextureSlotField({ value, onChange }: Props) {
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
 
   const uri = value?.uri ?? "";
   const sub = value?.sub;
@@ -79,6 +146,10 @@ export function TextureSlotField({ value, onChange }: Props) {
   const textureStatus = getWorstDiagnosticStatus(textureDiagnostics);
   const diagnosticErrors = assetDiagnosticErrors(textureDiagnostics);
   const previousUriRef = useRef(uri);
+  const texturePickerOptions = useMemo(
+    () => getTextureAssetPickerOptions(assetManifestStore, pickerQuery, uri),
+    [assetManifestStore, pickerQuery, uri]
+  );
 
   const catalogEntry = filled
     ? uri.startsWith("asset:")
@@ -195,10 +266,27 @@ export function TextureSlotField({ value, onChange }: Props) {
     if (file) await handleFile(file);
   };
 
-  const openPicker = () => {
+  const openImporter = () => {
     if (importing) return;
     fileInputRef.current?.click();
   };
+
+  function openAssetPicker(event: React.MouseEvent<HTMLButtonElement>): void {
+    event.stopPropagation();
+    setPickerQuery("");
+    setPickerOpen(true);
+  }
+
+  function closeAssetPicker(): void {
+    setPickerOpen(false);
+    setPickerQuery("");
+  }
+
+  function assignTextureAsset(option: TextureAssetPickerOption): void {
+    setTypeWarning(null);
+    closeAssetPicker();
+    onChange(makeTextureRef(option.stableUri));
+  }
 
   async function openAssignedTexture(
     event: React.MouseEvent<HTMLButtonElement>
@@ -217,11 +305,11 @@ export function TextureSlotField({ value, onChange }: Props) {
         data-uri={filled ? uri : ""}
         role="button"
         tabIndex={0}
-        onClick={openPicker}
+        onClick={openImporter}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            openPicker();
+            openImporter();
           }
         }}
         onDragOver={handleDragOver}
@@ -267,6 +355,17 @@ export function TextureSlotField({ value, onChange }: Props) {
           />
         )}
 
+        <button
+          type="button"
+          data-testid="asset-ref-picker-button-texture"
+          aria-label="Select texture asset"
+          title="Select texture asset"
+          onClick={openAssetPicker}
+          className="text-muted hover:text-primary shrink-0 cursor-pointer"
+        >
+          <CircleDot size={10} strokeWidth={2} aria-hidden="true" />
+        </button>
+
         {filled && canOpenAssignedTexture && (
           <button
             type="button"
@@ -303,6 +402,121 @@ export function TextureSlotField({ value, onChange }: Props) {
           className="hidden"
         />
       </div>
+
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Select texture asset"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeAssetPicker();
+            }
+          }}
+        >
+          <div
+            data-testid="asset-ref-picker-texture"
+            className="flex max-h-[calc(100vh-4rem)] w-[320px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-subtle px-3 py-1.5">
+              <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+                Select texture
+              </span>
+              <button
+                type="button"
+                aria-label="Close texture picker"
+                title="Close"
+                onClick={closeAssetPicker}
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface hover:text-primary"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="border-b border-subtle px-2 py-1.5">
+              <div className="flex items-center gap-2 rounded border border-subtle bg-input px-2">
+                <Search
+                  className="h-3.5 w-3.5 shrink-0 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  data-testid="asset-ref-picker-search-texture"
+                  type="search"
+                  autoFocus
+                  value={pickerQuery}
+                  placeholder="Search textures"
+                  onChange={(event) => setPickerQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      closeAssetPicker();
+                    }
+                  }}
+                  className="min-w-0 flex-1 bg-transparent py-1 text-body text-primary outline-none placeholder:text-muted"
+                />
+              </div>
+            </div>
+            <div
+              data-testid="asset-ref-picker-list-texture"
+              className="min-h-0 flex-1 overflow-y-auto py-0.5"
+            >
+              {texturePickerOptions.length === 0 ? (
+                <div
+                  data-testid="asset-ref-picker-empty-texture"
+                  className="px-3 py-5 text-center text-label text-muted"
+                >
+                  No texture assets
+                </div>
+              ) : (
+                texturePickerOptions.map((option) => {
+                  const optionThumb =
+                    projectFolder.isOpen
+                      ? thumbnailCache.getThumbnail(option.path)
+                      : null;
+
+                  return (
+                    <button
+                      type="button"
+                      key={option.id}
+                      data-testid={`asset-ref-picker-option-${testIdPart(option.id)}`}
+                      data-selected={option.selected ? "true" : undefined}
+                      title={option.label}
+                      onClick={() => assignTextureAsset(option)}
+                      className={`flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface hover:text-primary ${
+                        option.selected
+                          ? "bg-accent-dim/50 text-primary"
+                          : "text-secondary"
+                      }`}
+                    >
+                      {optionThumb ? (
+                        <img
+                          src={optionThumb}
+                          alt=""
+                          className="h-4 w-4 shrink-0 rounded border border-subtle bg-surface object-contain"
+                          draggable={false}
+                        />
+                      ) : (
+                        <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded border border-subtle bg-surface text-muted">
+                          <ImageIcon className="h-3 w-3" aria-hidden="true" />
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-body">
+                        {option.label}
+                      </span>
+                      {option.selected && (
+                        <CircleDot
+                          className="h-3.5 w-3.5 shrink-0 text-accent"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {typeWarning && (
         <div className="text-amber-400 text-label">{typeWarning}</div>
