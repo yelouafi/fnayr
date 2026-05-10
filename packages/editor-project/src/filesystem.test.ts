@@ -41,14 +41,22 @@ class MemoryDirectoryHandle implements ProjectDirectoryHandle {
   readonly kind = "directory" as const;
   readonly children = new Map<string, ProjectFileSystemHandle>();
   permission: PermissionState = "granted";
+  permissionAfterRequest: PermissionState | null = null;
+  queryPermissionCalls = 0;
+  requestPermissionCalls = 0;
 
   constructor(readonly name: string) {}
 
   async queryPermission(): Promise<PermissionState> {
+    this.queryPermissionCalls++;
     return this.permission;
   }
 
   async requestPermission(): Promise<PermissionState> {
+    this.requestPermissionCalls++;
+    if (this.permissionAfterRequest) {
+      this.permission = this.permissionAfterRequest;
+    }
     return this.permission;
   }
 
@@ -193,6 +201,29 @@ describe("FileSystemProjectStorage", () => {
     await expect(storage.restore()).resolves.toBe(false);
     expect(storage.isOpen).toBe(false);
     expect(storage.status).toBe("permission-denied");
+  });
+
+  it("checks a saved directory silently, then reconnects it from a user action", async () => {
+    const root = new MemoryDirectoryHandle("Recent Project");
+    root.permission = "prompt";
+    root.permissionAfterRequest = "granted";
+    const store = new MemoryHandleStore();
+    store.handle = root;
+
+    const storage = new FileSystemProjectStorage({ handleStore: store });
+
+    await expect(
+      storage.restore({ requestPermission: false })
+    ).resolves.toBe(false);
+    expect(storage.isOpen).toBe(false);
+    expect(storage.status).toBe("permission-denied");
+    expect(root.requestPermissionCalls).toBe(0);
+
+    await expect(storage.restore()).resolves.toBe(true);
+    expect(storage.isOpen).toBe(true);
+    expect(storage.status).toBe("open");
+    expect(storage.name).toBe("Recent Project");
+    expect(root.requestPermissionCalls).toBe(1);
   });
 
   it("reports unsupported and invalid project states", async () => {

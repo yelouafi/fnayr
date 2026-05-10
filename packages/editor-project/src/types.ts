@@ -35,6 +35,10 @@ export type ProjectMetadata = {
   updatedAt: string;
 };
 
+export type ProjectRestoreOptions = {
+  requestPermission?: boolean;
+};
+
 export type ProjectSceneErrorCode =
   | "not-found"
   | "invalid"
@@ -88,7 +92,7 @@ export interface ProjectFileStore {
   readonly metadata: ProjectMetadata | null;
 
   open(): Promise<boolean>;
-  restore(): Promise<boolean>;
+  restore(options?: ProjectRestoreOptions): Promise<boolean>;
   close(): void;
 
   getFile(relativePath: string): Promise<File>;

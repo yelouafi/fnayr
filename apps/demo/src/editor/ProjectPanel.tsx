@@ -443,6 +443,14 @@ export function ProjectPanel() {
     }
   }
 
+  async function handleChooseProjectFolder(): Promise<void> {
+    await projectFolder.open();
+  }
+
+  async function handleReconnectProjectFolder(): Promise<void> {
+    await projectFolder.restore();
+  }
+
   async function handleOpenScene(scene: EditorSceneSummary): Promise<void> {
     if (scene.id === currentSceneId) {
       return;
@@ -567,18 +575,56 @@ export function ProjectPanel() {
       </div>
 
       {!projectFolder.isOpen ? (
-        <button
-          type="button"
-          onClick={() => {
-            void projectFolder.open();
-          }}
-          className="flex items-center gap-2 px-3 py-3 text-body text-secondary hover:bg-surface/60 hover:text-accent"
-        >
-          <FolderOpen size={14} strokeWidth={1.75} />
-          <span className="min-w-0 truncate">
-            {projectFolderStatusLabel(projectFolder.status)}
-          </span>
-        </button>
+        <div className="border-b border-subtle">
+          {projectFolder.status === "permission-denied" ? (
+            <div className="space-y-1 px-3 py-3">
+              <button
+                type="button"
+                onClick={() => {
+                  void handleReconnectProjectFolder();
+                }}
+                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-secondary hover:bg-surface/60 hover:text-accent"
+              >
+                <FolderOpen size={14} strokeWidth={1.75} />
+                <span className="min-w-0 truncate">
+                  Reconnect Project Folder
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void handleChooseProjectFolder();
+                }}
+                className="flex w-full items-center gap-2 rounded px-1 py-1.5 text-body text-muted hover:bg-surface/60 hover:text-secondary"
+              >
+                <Folder size={14} strokeWidth={1.75} />
+                <span className="min-w-0 truncate">Choose Another Folder</span>
+              </button>
+              {projectFolder.lastError && (
+                <div
+                  className="truncate pl-6 text-label text-danger"
+                  title={projectFolder.lastError}
+                >
+                  {projectFolder.lastError}
+                </div>
+              )}
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={projectFolder.status === "opening"}
+              onClick={() => {
+                void handleChooseProjectFolder();
+              }}
+              className="flex w-full items-center gap-2 px-3 py-3 text-body text-secondary hover:bg-surface/60 hover:text-accent disabled:opacity-50"
+            >
+              <FolderOpen size={14} strokeWidth={1.75} />
+              <span className="min-w-0 truncate">
+                {projectFolderStatusLabel(projectFolder.status)}
+              </span>
+            </button>
+          )}
+        </div>
       ) : (
         <>
           <section className="flex min-h-[150px] max-h-[42%] flex-col border-b border-subtle">

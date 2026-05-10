@@ -21,6 +21,7 @@ import type {
   ProjectStorage,
   ProjectMetadata,
   ProjectStatus,
+  ProjectRestoreOptions,
   SavedScenePayload,
 } from "./types";
 
@@ -63,6 +64,9 @@ function statusForOpenError(error: unknown): ProjectStatus {
   switch (errorName(error)) {
     case "AbortError":
       return "cancelled";
+    case "NotAllowedError":
+    case "SecurityError":
+      return "permission-denied";
     case "NotSupportedError":
       return "unsupported";
     case "ProjectFormatError":
@@ -78,6 +82,11 @@ function isNotFoundError(error: unknown): boolean {
   ) || (
     error instanceof Error && error.name === "NotFoundError"
   );
+}
+
+function isPermissionError(error: unknown): boolean {
+  const name = errorName(error);
+  return name === "NotAllowedError" || name === "SecurityError";
 }
 
 function splitPath(relativePath: string): string[] {
@@ -112,14 +121,42 @@ function defaultPicker(): Promise<ProjectDirectoryHandle> {
 
 async function ensurePermission(
   handle: ProjectDirectoryHandle,
-  mode: FileSystemPermissionMode = "readwrite"
+  mode: FileSystemPermissionMode = "readwrite",
+  options: { requestPermission?: boolean } = {}
 ): Promise<boolean> {
+  const shouldRequestPermission = options.requestPermission ?? true;
+  if (!handle.queryPermission && !handle.requestPermission) {
+    return true;
+  }
+
   const descriptor = { mode };
-  const queried = await handle.queryPermission?.(descriptor);
+  let queried: PermissionState | undefined;
+  try {
+    queried = await handle.queryPermission?.(descriptor);
+  } catch (error) {
+    if (isPermissionError(error)) {
+      return false;
+    }
+    throw error;
+  }
+
   if (queried === "granted") {
     return true;
   }
-  const requested = await handle.requestPermission?.(descriptor);
+
+  if (!shouldRequestPermission) {
+    return false;
+  }
+
+  let requested: PermissionState | undefined;
+  try {
+    requested = await handle.requestPermission?.(descriptor);
+  } catch (error) {
+    if (isPermissionError(error)) {
+      return false;
+    }
+    throw error;
+  }
   return requested === undefined || requested === "granted";
 }
 
@@ -535,10 +572,16 @@ export class FileSystemProjectStorage implements ProjectStorage {
     }
   }
 
-  async restore(): Promise<boolean> {
+  async restore(options: ProjectRestoreOptions = {}): Promise<boolean> {
+    this.setStatus("opening");
     try {
       const handle = await this.handleStore.get();
-      if (!handle || !(await ensurePermission(handle))) {
+      if (
+        !handle ||
+        !(await ensurePermission(handle, "readwrite", {
+          requestPermission: options.requestPermission ?? true,
+        }))
+      ) {
         this.setRoot(null, null, handle ? "permission-denied" : "closed");
         return false;
       }

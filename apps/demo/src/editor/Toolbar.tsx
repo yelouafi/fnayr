@@ -62,7 +62,7 @@ function projectFolderTitle(projectFolder: ProjectFolder): string {
     case "unsupported":
       return "File System Access API is not supported by this browser";
     case "permission-denied":
-      return "Project folder permission denied";
+      return "Reconnect Project Folder";
     case "invalid":
       return projectFolder.lastError ?? "Invalid project folder";
     case "error":
@@ -400,6 +400,10 @@ export function ToolbarRightGroup() {
       projectFolder.isOpen &&
       !(await confirmSceneAction("switching project folders"))
     ) {
+      return;
+    }
+    if (projectFolder.status === "permission-denied") {
+      await projectFolder.restore();
       return;
     }
     await projectFolder.open();

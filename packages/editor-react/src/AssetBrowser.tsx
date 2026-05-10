@@ -73,7 +73,7 @@ function openProjectFolderLabel(projectFolder: ProjectFolder): string {
     case "unsupported":
       return "Unsupported Browser";
     case "permission-denied":
-      return "Permission Needed";
+      return "Reconnect Project Folder...";
     case "invalid":
       return "Invalid Project Folder";
     default:
@@ -2166,6 +2166,14 @@ export function AssetBrowser({
 
   const handleBrowse = () => fileInputRef.current?.click();
 
+  const handleOpenProjectFolder = () => {
+    if (projectFolder.status === "permission-denied") {
+      void projectFolder.restore();
+      return;
+    }
+    void projectFolder.open();
+  };
+
   const handleFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (files && files.length > 0) {
@@ -2181,7 +2189,7 @@ export function AssetBrowser({
           Assets
         </div>
         <button
-          onClick={() => projectFolder.open()}
+          onClick={handleOpenProjectFolder}
           className="flex items-center gap-2 px-3 py-3 text-muted hover:text-accent text-body w-full cursor-pointer"
         >
           <FolderOpen size={14} strokeWidth={1.75} />

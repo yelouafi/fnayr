@@ -177,7 +177,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     resolver
   );
   const projectConnectionReady = projectFolder
-    .restore()
+    .restore({ requestPermission: false })
     .catch((error) => {
       console.warn("Failed to restore project folder:", error);
       return false;
