@@ -46,6 +46,7 @@ export type EditorSceneControllerOptions<R extends ComponentRegistry> = {
   sceneStore: ProjectSceneStore;
   projectReady: Promise<void>;
   commandStack?: EditorCommandStack<R>;
+  prepareSceneDataForSave?: (data: unknown) => unknown;
 };
 
 function errorMessage(error: unknown): string {
@@ -62,6 +63,9 @@ export class EditorSceneController<R extends ComponentRegistry> {
   private readonly sceneStore: ProjectSceneStore;
   private readonly projectReady: Promise<void>;
   private readonly commandStack: EditorCommandStack<R> | undefined;
+  private readonly prepareSceneDataForSave:
+    | ((data: unknown) => unknown)
+    | undefined;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
   private lastError: string | null = null;
@@ -78,6 +82,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
     this.sceneStore = options.sceneStore;
     this.projectReady = options.projectReady;
     this.commandStack = options.commandStack;
+    this.prepareSceneDataForSave = options.prepareSceneDataForSave;
   }
 
   subscribe = (callback: () => void): (() => void) => {
@@ -100,6 +105,13 @@ export class EditorSceneController<R extends ComponentRegistry> {
 
   serializeScene() {
     return serializeEditorScene(this.registry, this.world, this.hierarchy);
+  }
+
+  serializeSceneForSave(): unknown {
+    const data = this.serializeScene();
+    return this.prepareSceneDataForSave
+      ? this.prepareSceneDataForSave(data)
+      : data;
   }
 
   loadSceneData(json: unknown): ReplaceEditorSceneResult {
@@ -169,7 +181,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
 
     return this.run<EditorSceneSaveResult>("saving", async () => {
       const name = this.store.getSceneName() ?? "Scene";
-      const data = this.serializeScene();
+      const data = this.serializeSceneForSave();
       await this.sceneStore.updateScene(sceneId, name, data);
       if (this.commandStack) {
         this.commandStack.markClean();
@@ -187,7 +199,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
     }
 
     return this.run("saving", async () => {
-      const data = this.serializeScene();
+      const data = this.serializeSceneForSave();
       const json = await this.sceneStore.createScene(sceneName, data);
       this.store.setScene(json.id, json.name);
       this.commandStack?.markClean();

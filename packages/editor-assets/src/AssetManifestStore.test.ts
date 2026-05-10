@@ -6,6 +6,7 @@ import {
   AssetManifestStore,
   DEFAULT_ASSET_MANIFEST_PATH,
 } from "./AssetManifestStore";
+import { normalizeProjectSceneAssetReferencesForSave } from "./projectSceneAssets";
 import type { ProjectFolder } from "./ProjectFolder";
 
 function makeProjectFolder(files: Record<string, string> = {}): ProjectFolder {
@@ -133,6 +134,60 @@ describe("AssetManifestStore", () => {
       id: "mat",
       uri: "materials/mat.json",
     });
+  });
+
+  it("keeps stable scene asset refs resolvable after project folder reopen", async () => {
+    const { folder, setOpen } = makeMutableProjectFolder({
+      [DEFAULT_ASSET_MANIFEST_PATH]: JSON.stringify({
+        version: 1,
+        assets: [
+          {
+            id: "models-robot",
+            type: "glb",
+            uri: "models/Robot.glb",
+            label: "Robot",
+            tags: [],
+            dependencies: [],
+            meta: {},
+          },
+        ],
+      }),
+    });
+    const assetManager = new AssetManager();
+    const store = new AssetManifestStore(
+      folder,
+      assetManager,
+      new AssetUriResolver(folder)
+    );
+
+    setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const scene = normalizeProjectSceneAssetReferencesForSave(
+      {
+        asset: {
+          kind: "asset",
+          type: "glb",
+          uri: "models/Robot.glb",
+        },
+      },
+      store
+    ).data;
+
+    expect(scene.asset.uri).toBe("asset:models-robot");
+
+    setOpen(false);
+    expect(store.resolveCatalogUri("asset:models-robot")).toBe(
+      "asset:models-robot"
+    );
+
+    setOpen(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(store.resolveCatalogUri(scene.asset.uri)).toBe("models/Robot.glb");
+    await expect(
+      assetManager.uriResolver?.(scene.asset.uri, { type: "glb" })
+    ).resolves.toBe("/api/assets/file/models/Robot.glb");
   });
 
   it("keeps an empty manifest when the project manifest is missing", async () => {

@@ -207,7 +207,10 @@ export function assetDiagnosticsTitle(
 }
 
 export function formatAssetDiagnosticError(error: string): string {
-  if (/^Unknown asset manifest id "[^"]+"$/.test(error)) {
+  if (
+    /^Unknown asset manifest id "[^"]+"$/.test(error) ||
+    /^No manifest entry for asset:[A-Za-z0-9_.:-]+$/.test(error)
+  ) {
     return "Missing asset reference";
   }
 

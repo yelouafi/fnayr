@@ -154,6 +154,8 @@ describe("AssetDiagnosticsBadge helpers", () => {
     expect(
       formatAssetDiagnosticError('Unknown asset manifest id "materials-painted"')
     ).toBe("Missing asset reference");
+    expect(formatAssetDiagnosticError("No manifest entry for asset:models-old"))
+      .toBe("Missing asset reference");
     expect(
       formatAssetDiagnosticError(
         "Could not load asset:materials-painted from cache"

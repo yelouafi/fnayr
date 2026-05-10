@@ -12,3 +12,4 @@ export * from "./editorMaterialAssets";
 export * from "./gltfManifestIndex";
 export * from "./importedAssetCatalog";
 export * from "./materialAssetFiles";
+export * from "./projectSceneAssets";

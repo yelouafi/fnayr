@@ -58,6 +58,7 @@ import {
   ensureEditorMaterialAssets,
   editorMaterialAssetSpecs,
   getEditorMaterialGraphs,
+  normalizeProjectSceneAssetReferencesForSave,
   ThumbnailCache,
   type ProjectFolder,
   type SlotEntry,
@@ -200,6 +201,16 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     sceneStore: projectFolder.scenes,
     projectReady,
     commandStack,
+    prepareSceneDataForSave: (data) => {
+      const result = normalizeProjectSceneAssetReferencesForSave(
+        data,
+        assetManifestStore
+      );
+      if (result.issues.length > 0) {
+        throw new Error(result.issues[0]!.message);
+      }
+      return result.data;
+    },
   });
   const slots: Map<string, SlotEntry> = new Map();
 

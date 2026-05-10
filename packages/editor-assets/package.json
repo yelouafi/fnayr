@@ -18,7 +18,8 @@
     "./editorMaterialAssets": "./src/editorMaterialAssets.ts",
     "./gltfManifestIndex": "./src/gltfManifestIndex.ts",
     "./importedAssetCatalog": "./src/importedAssetCatalog.ts",
-    "./materialAssetFiles": "./src/materialAssetFiles.ts"
+    "./materialAssetFiles": "./src/materialAssetFiles.ts",
+    "./projectSceneAssets": "./src/projectSceneAssets.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

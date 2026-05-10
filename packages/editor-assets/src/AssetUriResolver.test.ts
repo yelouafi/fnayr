@@ -25,6 +25,7 @@ describe("AssetUriResolver", () => {
       expect(resolver.isRelativePath("https://example.com/a.png")).toBe(false);
       expect(resolver.isRelativePath("blob:abc123")).toBe(false);
       expect(resolver.isRelativePath("data:image/png;base64,")).toBe(false);
+      expect(resolver.isRelativePath("asset:models-robot")).toBe(false);
       expect(resolver.isRelativePath("/api/assets/file/textures/a.png")).toBe(false);
     });
 

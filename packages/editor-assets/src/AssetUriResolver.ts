@@ -11,6 +11,7 @@ export class AssetUriResolver {
       !uri.startsWith("https://") &&
       !uri.startsWith("blob:") &&
       !uri.startsWith("data:") &&
+      !uri.startsWith("asset:") &&
       !uri.startsWith("/api/")
     );
   }

@@ -78,6 +78,7 @@ function createHarness(options: {
   projectOpen?: boolean;
   sceneStore?: ProjectSceneStore;
   loadManifest?: () => Promise<boolean>;
+  prepareSceneDataForSave?: (data: unknown) => unknown;
 }) {
   const world = createWorld(testRegistry);
   const hierarchy = new Hierarchy(world);
@@ -100,6 +101,7 @@ function createHarness(options: {
     assetManifestStore,
     sceneStore,
     projectReady: options.projectReady ?? Promise.resolve(),
+    prepareSceneDataForSave: options.prepareSceneDataForSave,
   });
 
   return { world, hierarchy, store, assetManifestStore, sceneStore, controller };
@@ -318,6 +320,62 @@ describe("EditorSceneController", () => {
       ],
     });
     expect(store.isSceneDirty()).toBe(false);
+  });
+
+  it("prepares serialized scene data before saving", async () => {
+    const createScene = vi.fn(async (name: string, data: unknown) => ({
+      id: "scene-new",
+      name,
+      data,
+    }));
+    const { world, controller } = createHarness({
+      sceneStore: createSceneStore({ createScene }),
+      prepareSceneDataForSave: (data) => {
+        const scene = structuredClone(data) as {
+          entities: Array<{
+            components: {
+              ModelRenderer?: { asset?: { uri?: string } };
+            };
+          }>;
+        };
+        const asset = scene.entities[0]?.components.ModelRenderer?.asset;
+        if (asset) {
+          asset.uri = "asset:models-robot";
+        }
+        return scene;
+      },
+    });
+    const entity = world.createEntity();
+    world.setComponent(entity, "ModelRenderer", {
+      asset: {
+        kind: "asset",
+        type: "glb",
+        uri: "models/Robot.glb",
+        sub: "",
+        options: {},
+      },
+    });
+
+    await expect(controller.saveSceneAs("Portable")).resolves.toMatchObject({
+      id: "scene-new",
+      name: "Portable",
+    });
+
+    expect(createScene).toHaveBeenCalledOnce();
+    expect(createScene.mock.calls[0]?.[0]).toBe("Portable");
+    expect(createScene.mock.calls[0]?.[1]).toMatchObject({
+      entities: [
+        {
+          components: {
+            ModelRenderer: {
+              asset: {
+                uri: "asset:models-robot",
+              },
+            },
+          },
+        },
+      ],
+    });
   });
 
   it("creates save-as scenes and stores operation errors for subscribers", async () => {
