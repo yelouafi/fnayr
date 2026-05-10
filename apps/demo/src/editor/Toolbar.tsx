@@ -23,6 +23,7 @@ import {
   useSelectedEntity,
   useTransformToolState,
 } from "./useEditor";
+import { useSceneSaveActions } from "./unsavedSceneGuard";
 import {
   FocusSelectedToolbarButton,
   ToolbarButton,
@@ -89,6 +90,8 @@ export function ToolbarLeftGroup() {
   const sceneDirty = useSceneDirty();
   const sceneState = useSceneControllerState();
   const commandState = useCommandStackState();
+  const { confirmSceneAction, saveScene, saveSceneAs } =
+    useSceneSaveActions();
   const sceneBusy = sceneState.phase !== "idle";
 
   function getSelectedRoots() {
@@ -285,25 +288,11 @@ export function ToolbarLeftGroup() {
   ]);
 
   async function handleSave() {
-    try {
-      const result = await sceneController.saveScene();
-      if (result === "needs-name") {
-        await handleSaveAs();
-      }
-    } catch (err) {
-      console.error("Failed to save scene:", err);
-    }
+    await saveScene();
   }
 
   async function handleSaveAs() {
-    const name = window.prompt("Scene name:", "Untitled Scene");
-    if (!name) return;
-
-    try {
-      await sceneController.saveSceneAs(name);
-    } catch (err) {
-      console.error("Failed to save scene:", err);
-    }
+    await saveSceneAs();
   }
 
   async function handleLoad() {
@@ -319,6 +308,10 @@ export function ToolbarLeftGroup() {
       if (!choice) return;
       const idx = parseInt(choice, 10) - 1;
       if (isNaN(idx) || idx < 0 || idx >= scenes.length) return;
+
+      if (!(await confirmSceneAction("opening another scene"))) {
+        return;
+      }
 
       closeAssetInspector();
       await sceneController.openScene(scenes[idx].id);
@@ -414,6 +407,25 @@ export function ToolbarRightGroup() {
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const projectFolder = useProjectFolder();
+  const { confirmSceneAction } = useSceneSaveActions();
+
+  async function handleOpenProjectFolder() {
+    if (
+      projectFolder.isOpen &&
+      !(await confirmSceneAction("switching project folders"))
+    ) {
+      return;
+    }
+    await projectFolder.open();
+  }
+
+  async function handleCloseProjectFolder() {
+    if (!(await confirmSceneAction("closing the project folder"))) {
+      return;
+    }
+    closeAssetInspector();
+    projectFolder.close();
+  }
 
   return (
     <div
@@ -430,7 +442,7 @@ export function ToolbarRightGroup() {
       />
       <ToolbarSeparator />
       <ToolbarButton
-        onClick={() => projectFolder.open()}
+        onClick={handleOpenProjectFolder}
         title={projectFolderTitle(projectFolder)}
         active={projectFolder.isOpen}
       >
@@ -438,10 +450,7 @@ export function ToolbarRightGroup() {
       </ToolbarButton>
       {projectFolder.isOpen && (
         <ToolbarButton
-          onClick={() => {
-            closeAssetInspector();
-            projectFolder.close();
-          }}
+          onClick={handleCloseProjectFolder}
           title="Close Project Folder"
         >
           <FolderSync size={14} strokeWidth={1.75} />
