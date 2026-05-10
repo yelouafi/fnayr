@@ -9,6 +9,7 @@ import {
   ToolbarRightGroup,
 } from "./Toolbar";
 import { AssetBrowser } from "./AssetBrowser";
+import { ProjectPanel } from "./ProjectPanel";
 import { ThemeTweakerButton, ThemeTweakerPanel } from "./ThemeTweaker";
 import { useEditor, useSceneDirty, useSceneName } from "./useEditor";
 import { Sun, Moon } from "lucide-react";
@@ -184,6 +185,8 @@ export function EditorApp() {
 
           {/* Editor body */}
           <div className="flex-1 flex min-h-0">
+            <ProjectPanel />
+
             <div className="min-w-0 flex-1 flex flex-col min-h-0">
               {/* Main content */}
               <div data-testid="editor-main" className="flex-1 flex min-h-0">
