@@ -5,7 +5,8 @@
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
-    "dev": "concurrently --names server,demo \"pnpm --filter @fnayr/server dev\" \"pnpm --filter @fnayr/demo dev\"",
+    "dev": "pnpm --filter @fnayr/demo dev",
+    "dev:full": "concurrently --names server,demo \"pnpm --filter @fnayr/server dev\" \"pnpm --filter @fnayr/demo dev\"",
     "dev:server": "pnpm --filter @fnayr/server dev",
     "dev:client": "pnpm --filter @fnayr/demo dev",
     "build": "pnpm --filter @fnayr/demo build",

@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./filesystem": "./src/filesystem.ts",
+    "./file-system-types": "./src/file-system-types.ts",
+    "./indexedDbHandles": "./src/indexedDbHandles.ts",
     "./server": "./src/server.ts",
     "./types": "./src/types.ts"
   },

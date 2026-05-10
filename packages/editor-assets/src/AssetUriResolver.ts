@@ -1,4 +1,5 @@
 import type { ProjectFolder } from "./ProjectFolder";
+import type { ProjectObjectUrl } from "@fnayr/editor-project";
 
 export class AssetUriResolver {
   constructor(private _projectFolder: ProjectFolder) {}
@@ -14,18 +15,19 @@ export class AssetUriResolver {
     );
   }
 
-  resolve(uri: string): string {
+  resolve(uri: string): ProjectObjectUrl {
     if (!uri) return uri;
     if (!this.isRelativePath(uri)) return uri;
     if (!this._projectFolder.isOpen) return uri;
     return this._projectFolder.createObjectURL(uri);
   }
 
-  release(_uri: string): void {
-    // No-op: server URLs are stable, no blob URLs to revoke
+  release(uri: string): void {
+    if (!this.isRelativePath(uri)) return;
+    this._projectFolder.revokeObjectURL?.(uri);
   }
 
   dispose(): void {
-    // No-op: no cached blob URLs to clean up
+    this._projectFolder.revokeObjectURLs?.();
   }
 }

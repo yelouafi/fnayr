@@ -62,7 +62,7 @@ import {
   type ProjectFolder,
   type SlotEntry,
 } from "@fnayr/editor-assets";
-import { ServerProjectStorage } from "@fnayr/editor-project";
+import { FileSystemProjectStorage } from "@fnayr/editor-project";
 
 type Registry = typeof editorRegistry;
 
@@ -138,7 +138,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const camera = createEditorViewportCamera();
 
   // Project folder + URI resolver + thumbnail cache
-  const projectFolder = new ServerProjectStorage();
+  const projectFolder = new FileSystemProjectStorage();
   const resolver = new AssetUriResolver(projectFolder);
   const thumbnailCache = new ThumbnailCache(projectFolder);
 

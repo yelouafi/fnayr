@@ -70,3 +70,8 @@ This package owns:
 - generated material snapshot, cleanup, and restore helpers
 
 The demo app still owns React panels, thumbnail presentation, drag/drop gestures, viewport placement, inspector adapters, and scene-specific editor wiring.
+
+Project persistence contracts and concrete backends live in `@fnayr/editor-project`.
+Use `ServerProjectStorage` for the current `/api` backend or
+`FileSystemProjectStorage` for a browser folder selected through the File
+System Access API.

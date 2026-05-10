@@ -409,7 +409,11 @@ export function ToolbarRightGroup() {
       <ToolbarSeparator />
       <ToolbarButton
         onClick={() => projectFolder.open()}
-        title={projectFolder.isOpen ? `Project: ${projectFolder.name} (${projectFolder.assetRootName}/)` : "Connect to Server"}
+        title={
+          projectFolder.isOpen
+            ? `Project: ${projectFolder.name} (${projectFolder.assetRootName}/)`
+            : "Open Project Folder"
+        }
         active={projectFolder.isOpen}
       >
         <FolderRoot size={14} strokeWidth={1.75} />
@@ -420,7 +424,7 @@ export function ToolbarRightGroup() {
             closeAssetInspector();
             projectFolder.close();
           }}
-          title="Disconnect"
+          title="Close Project Folder"
         >
           <FolderSync size={14} strokeWidth={1.75} />
         </ToolbarButton>

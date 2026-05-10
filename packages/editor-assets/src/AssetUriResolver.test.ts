@@ -6,6 +6,8 @@ function makeMockFolder(open = true): ProjectFolder {
   return {
     isOpen: open,
     createObjectURL: vi.fn((path: string) => `/api/assets/file/${path}`),
+    revokeObjectURL: vi.fn(),
+    revokeObjectURLs: vi.fn(),
   } as unknown as ProjectFolder;
 }
 
@@ -60,16 +62,24 @@ describe("AssetUriResolver", () => {
   });
 
   describe("release", () => {
-    it("is a no-op (does not throw)", () => {
-      const resolver = new AssetUriResolver(makeMockFolder());
+    it("releases cached object URLs for relative paths", () => {
+      const folder = makeMockFolder();
+      const resolver = new AssetUriResolver(folder);
+
       expect(() => resolver.release("textures/brick.png")).not.toThrow();
+      expect(folder.revokeObjectURL).toHaveBeenCalledWith("textures/brick.png");
+      resolver.release("http://example.com/brick.png");
+      expect(folder.revokeObjectURL).toHaveBeenCalledTimes(1);
     });
   });
 
   describe("dispose", () => {
-    it("is a no-op (does not throw)", () => {
-      const resolver = new AssetUriResolver(makeMockFolder());
+    it("releases all cached object URLs", () => {
+      const folder = makeMockFolder();
+      const resolver = new AssetUriResolver(folder);
+
       expect(() => resolver.dispose()).not.toThrow();
+      expect(folder.revokeObjectURLs).toHaveBeenCalled();
     });
   });
 });

@@ -16,6 +16,8 @@ export type SavedScenePayload = {
   updated_at?: string;
 };
 
+export type ProjectObjectUrl = string | Promise<string>;
+
 export interface ProjectSceneStore {
   listScenes(): Promise<ProjectSceneSummary[]>;
   loadScene(id: string): Promise<SavedScenePayload>;
@@ -46,7 +48,9 @@ export interface ProjectFileStore {
     mime?: string
   ): Promise<void>;
   writeTextFile(relativePath: string, text: string, mime?: string): Promise<void>;
-  createObjectURL(relativePath: string): string;
+  createObjectURL(relativePath: string): ProjectObjectUrl;
+  revokeObjectURL?(relativePath: string): void;
+  revokeObjectURLs?(): void;
   importFile(file: File): Promise<string>;
   listTree(): Promise<TreeNode[]>;
 

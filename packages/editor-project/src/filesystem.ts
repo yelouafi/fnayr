@@ -1,0 +1,529 @@
+import {
+  deduplicateName,
+  inferSubfolder,
+  type TreeNode,
+} from "@fnayr/shared";
+import type {
+  DirectoryPicker,
+  FileSystemPermissionMode,
+  ProjectDirectoryHandle,
+  ProjectFileHandle,
+  ProjectFileSystemHandle,
+} from "./file-system-types";
+import {
+  IndexedDbDirectoryHandleStore,
+  type DirectoryHandleStore,
+} from "./indexedDbHandles";
+import type {
+  ProjectSceneStore,
+  ProjectSceneSummary,
+  ProjectStorage,
+  SavedScenePayload,
+} from "./types";
+
+export type FileSystemProjectStorageOptions = {
+  directoryHandle?: ProjectDirectoryHandle;
+  handleStore?: DirectoryHandleStore;
+  picker?: DirectoryPicker;
+  idGenerator?: () => string;
+  now?: () => Date;
+};
+
+type SceneFilePayload = SavedScenePayload & {
+  created_at: string;
+  updated_at: string;
+};
+
+const SCENES_DIR = "scenes";
+const INTERNAL_ROOT_NAMES = new Set([SCENES_DIR, "project.fnayr.json"]);
+
+function isNotFoundError(error: unknown): boolean {
+  return (
+    error instanceof DOMException && error.name === "NotFoundError"
+  ) || (
+    error instanceof Error && error.name === "NotFoundError"
+  );
+}
+
+function splitPath(relativePath: string): string[] {
+  const path = relativePath.replace(/\\/g, "/").trim();
+  if (!path || path.startsWith("/")) {
+    throw new Error(`Invalid project path: ${relativePath}`);
+  }
+  const segments = path.split("/").filter(Boolean);
+  if (segments.some((segment) => segment === "." || segment === "..")) {
+    throw new Error(`Invalid project path: ${relativePath}`);
+  }
+  return segments;
+}
+
+function scenePath(id: string): string {
+  return `${SCENES_DIR}/${id}.json`;
+}
+
+function defaultPicker(): Promise<ProjectDirectoryHandle> {
+  const picker = (globalThis as {
+    showDirectoryPicker?: (options?: {
+      mode?: FileSystemPermissionMode;
+    }) => Promise<ProjectDirectoryHandle>;
+  }).showDirectoryPicker;
+  if (!picker) {
+    throw new Error("File System Access API is not available in this browser");
+  }
+  return picker({ mode: "readwrite" });
+}
+
+async function ensurePermission(
+  handle: ProjectDirectoryHandle,
+  mode: FileSystemPermissionMode = "readwrite"
+): Promise<boolean> {
+  const descriptor = { mode };
+  const queried = await handle.queryPermission?.(descriptor);
+  if (queried === "granted") {
+    return true;
+  }
+  const requested = await handle.requestPermission?.(descriptor);
+  return requested === undefined || requested === "granted";
+}
+
+async function getParentDirectory(
+  root: ProjectDirectoryHandle,
+  relativePath: string,
+  options: { create: boolean }
+): Promise<{ directory: ProjectDirectoryHandle; name: string }> {
+  const segments = splitPath(relativePath);
+  const name = segments.pop();
+  if (!name) {
+    throw new Error(`Invalid project path: ${relativePath}`);
+  }
+
+  let directory = root;
+  for (const segment of segments) {
+    directory = await directory.getDirectoryHandle(segment, {
+      create: options.create,
+    });
+  }
+  return { directory, name };
+}
+
+async function getFileHandle(
+  root: ProjectDirectoryHandle,
+  relativePath: string,
+  options: { create: boolean }
+): Promise<ProjectFileHandle> {
+  const { directory, name } = await getParentDirectory(root, relativePath, {
+    create: options.create,
+  });
+  return directory.getFileHandle(name, { create: options.create });
+}
+
+async function bodyToBlob(data: BodyInit, mime: string): Promise<Blob> {
+  if (data instanceof Blob) {
+    return data;
+  }
+  const blob = await new Response(data).blob();
+  if (blob.type || !mime) {
+    return blob;
+  }
+  return new Blob([blob], { type: mime });
+}
+
+async function writeFileHandle(
+  handle: ProjectFileHandle,
+  data: BodyInit,
+  mime: string
+): Promise<void> {
+  const blob = await bodyToBlob(data, mime);
+  const writable = await handle.createWritable();
+  await writable.write(blob);
+  await writable.close();
+}
+
+async function* directoryEntries(
+  directory: ProjectDirectoryHandle
+): AsyncIterableIterator<[string, ProjectFileSystemHandle]> {
+  if (directory.entries) {
+    yield* directory.entries();
+    return;
+  }
+  if (directory.values) {
+    for await (const handle of directory.values()) {
+      yield [handle.name, handle];
+    }
+    return;
+  }
+  throw new Error("Directory handle does not support iteration");
+}
+
+async function scanDirectory(
+  directory: ProjectDirectoryHandle,
+  basePath = ""
+): Promise<TreeNode[]> {
+  const dirs: TreeNode[] = [];
+  const files: TreeNode[] = [];
+
+  for await (const [name, handle] of directoryEntries(directory)) {
+    const path = basePath ? `${basePath}/${name}` : name;
+    if (handle.kind === "directory") {
+      dirs.push({
+        kind: "directory",
+        name,
+        path,
+        children: await scanDirectory(handle as ProjectDirectoryHandle, path),
+      });
+    } else {
+      files.push({ kind: "file", name, path });
+    }
+  }
+
+  dirs.sort((a, b) => a.name.localeCompare(b.name));
+  files.sort((a, b) => a.name.localeCompare(b.name));
+  return [...dirs, ...files];
+}
+
+function isSceneFileName(name: string): boolean {
+  return name.endsWith(".json");
+}
+
+function sceneIdFromFileName(name: string): string {
+  return name.slice(0, -".json".length);
+}
+
+function isScenePayload(value: unknown): value is SavedScenePayload {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.id === "string" &&
+    typeof record.name === "string" &&
+    "data" in record
+  );
+}
+
+class FileSystemProjectSceneStore implements ProjectSceneStore {
+  constructor(
+    private readonly getRoot: () => ProjectDirectoryHandle,
+    private readonly idGenerator: () => string,
+    private readonly now: () => Date
+  ) {}
+
+  async listScenes(): Promise<ProjectSceneSummary[]> {
+    let scenesDir: ProjectDirectoryHandle;
+    try {
+      scenesDir = await this.getRoot().getDirectoryHandle(SCENES_DIR);
+    } catch (error) {
+      if (isNotFoundError(error)) return [];
+      throw error;
+    }
+
+    const scenes: ProjectSceneSummary[] = [];
+    for await (const [name, handle] of directoryEntries(scenesDir)) {
+      if (handle.kind !== "file" || !isSceneFileName(name)) {
+        continue;
+      }
+      try {
+        const payload = await this.readScenePayload(sceneIdFromFileName(name));
+        scenes.push({
+          id: payload.id,
+          name: payload.name,
+          created_at: payload.created_at,
+          updated_at: payload.updated_at,
+        });
+      } catch {
+        // Ignore malformed scene files so one bad file does not hide the rest.
+      }
+    }
+
+    return scenes.sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  async loadScene(id: string): Promise<SavedScenePayload> {
+    return this.readScenePayload(id);
+  }
+
+  async createScene(name: string, data: unknown): Promise<SavedScenePayload> {
+    const id = this.idGenerator();
+    const now = this.now().toISOString();
+    const payload: SceneFilePayload = {
+      id,
+      name,
+      data,
+      created_at: now,
+      updated_at: now,
+    };
+    await this.writeScenePayload(payload);
+    return payload;
+  }
+
+  async updateScene(
+    id: string,
+    name: string,
+    data: unknown
+  ): Promise<SavedScenePayload> {
+    const existing = await this.readScenePayload(id);
+    const now = this.now().toISOString();
+    const payload: SceneFilePayload = {
+      ...existing,
+      name,
+      data,
+      updated_at: now,
+      created_at: existing.created_at || now,
+    };
+    await this.writeScenePayload(payload);
+    return payload;
+  }
+
+  async deleteScene(id: string): Promise<void> {
+    let scenesDir: ProjectDirectoryHandle;
+    try {
+      scenesDir = await this.getRoot().getDirectoryHandle(SCENES_DIR);
+    } catch (error) {
+      if (isNotFoundError(error)) return;
+      throw error;
+    }
+
+    try {
+      await scenesDir.removeEntry(`${id}.json`);
+    } catch (error) {
+      if (!isNotFoundError(error)) throw error;
+    }
+  }
+
+  private async readScenePayload(id: string): Promise<SceneFilePayload> {
+    const file = await getFileHandle(this.getRoot(), scenePath(id), {
+      create: false,
+    }).then((handle) => handle.getFile());
+    const parsed = JSON.parse(await file.text()) as unknown;
+    if (!isScenePayload(parsed)) {
+      throw new Error(`Scene file returned an invalid payload: ${id}`);
+    }
+    return {
+      id: parsed.id,
+      name: parsed.name,
+      data: parsed.data,
+      created_at:
+        typeof (parsed as { created_at?: unknown }).created_at === "string"
+          ? (parsed as { created_at: string }).created_at
+          : "",
+      updated_at:
+        typeof (parsed as { updated_at?: unknown }).updated_at === "string"
+          ? (parsed as { updated_at: string }).updated_at
+          : "",
+    };
+  }
+
+  private async writeScenePayload(payload: SceneFilePayload): Promise<void> {
+    const handle = await getFileHandle(this.getRoot(), scenePath(payload.id), {
+      create: true,
+    });
+    await writeFileHandle(
+      handle,
+      `${JSON.stringify(payload, null, 2)}\n`,
+      "application/json"
+    );
+  }
+}
+
+export class FileSystemProjectStorage implements ProjectStorage {
+  readonly scenes: ProjectSceneStore;
+  private root: ProjectDirectoryHandle | null;
+  private readonly handleStore: DirectoryHandleStore;
+  private readonly picker: DirectoryPicker;
+  private readonly idGenerator: () => string;
+  private readonly now: () => Date;
+  private readonly objectUrls = new Map<string, string>();
+  private readonly listeners = new Set<() => void>();
+  private version = 0;
+
+  constructor(options: FileSystemProjectStorageOptions = {}) {
+    this.root = options.directoryHandle ?? null;
+    this.handleStore =
+      options.handleStore ?? new IndexedDbDirectoryHandleStore();
+    this.picker = options.picker ?? defaultPicker;
+    this.idGenerator = options.idGenerator ?? (() => crypto.randomUUID());
+    this.now = options.now ?? (() => new Date());
+    this.scenes = new FileSystemProjectSceneStore(
+      this.getRoot,
+      this.idGenerator,
+      this.now
+    );
+  }
+
+  get isOpen(): boolean {
+    return this.root !== null;
+  }
+
+  get name(): string | null {
+    return this.root?.name ?? null;
+  }
+
+  get assetRootName(): string | null {
+    return this.root ? "assets" : null;
+  }
+
+  async open(): Promise<boolean> {
+    try {
+      const handle = await this.picker();
+      if (!(await ensurePermission(handle))) {
+        this.setRoot(null);
+        return false;
+      }
+      await this.handleStore.set(handle);
+      this.setRoot(handle);
+      return true;
+    } catch {
+      this.setRoot(null);
+      return false;
+    }
+  }
+
+  async restore(): Promise<boolean> {
+    try {
+      const handle = await this.handleStore.get();
+      if (!handle || !(await ensurePermission(handle))) {
+        this.setRoot(null);
+        return false;
+      }
+      this.setRoot(handle);
+      return true;
+    } catch {
+      this.setRoot(null);
+      return false;
+    }
+  }
+
+  close(): void {
+    this.setRoot(null);
+  }
+
+  async getFile(relativePath: string): Promise<File> {
+    return getFileHandle(this.getRoot(), relativePath, {
+      create: false,
+    }).then((handle) => handle.getFile());
+  }
+
+  async deleteFile(relativePath: string): Promise<void> {
+    const { directory, name } = await getParentDirectory(
+      this.getRoot(),
+      relativePath,
+      { create: false }
+    );
+    await directory.removeEntry(name);
+    this.revokeObjectURL(relativePath);
+    this.notify();
+  }
+
+  async renameFile(fromPath: string, toPath: string): Promise<void> {
+    const file = await this.getFile(fromPath);
+    await this.writeFile(toPath, file, file.type || "application/octet-stream");
+    await this.deleteFile(fromPath);
+  }
+
+  async writeFile(
+    relativePath: string,
+    data: BodyInit,
+    mime = "application/octet-stream"
+  ): Promise<void> {
+    const handle = await getFileHandle(this.getRoot(), relativePath, {
+      create: true,
+    });
+    await writeFileHandle(handle, data, mime);
+    this.revokeObjectURL(relativePath);
+    this.notify();
+  }
+
+  async writeTextFile(
+    relativePath: string,
+    text: string,
+    mime = "text/plain"
+  ): Promise<void> {
+    await this.writeFile(relativePath, text, mime);
+  }
+
+  async createObjectURL(relativePath: string): Promise<string> {
+    const existing = this.objectUrls.get(relativePath);
+    if (existing) {
+      return existing;
+    }
+
+    const file = await this.getFile(relativePath);
+    const url = URL.createObjectURL(file);
+    this.objectUrls.set(relativePath, url);
+    return url;
+  }
+
+  revokeObjectURL(relativePath: string): void {
+    const existing = this.objectUrls.get(relativePath);
+    if (!existing) {
+      return;
+    }
+    URL.revokeObjectURL(existing);
+    this.objectUrls.delete(relativePath);
+  }
+
+  revokeObjectURLs(): void {
+    for (const url of this.objectUrls.values()) {
+      URL.revokeObjectURL(url);
+    }
+    this.objectUrls.clear();
+  }
+
+  async importFile(file: File): Promise<string> {
+    const subfolder = inferSubfolder(file.name, file.type || "");
+    const tree = await this.listTree();
+    const folderNode = tree.find(
+      (node) => node.kind === "directory" && node.name === subfolder
+    );
+    const existing = new Set<string>();
+    if (folderNode?.kind === "directory") {
+      for (const child of folderNode.children) {
+        existing.add(child.name);
+      }
+    }
+
+    const finalName = deduplicateName(existing, file.name);
+    const path = `${subfolder}/${finalName}`;
+    await this.writeFile(path, file, file.type || "application/octet-stream");
+    return path;
+  }
+
+  async listTree(): Promise<TreeNode[]> {
+    if (!this.root) {
+      return [];
+    }
+    return (await scanDirectory(this.root)).filter(
+      (node) => !INTERNAL_ROOT_NAMES.has(node.name)
+    );
+  }
+
+  subscribe = (callback: () => void): (() => void) => {
+    this.listeners.add(callback);
+    return () => this.listeners.delete(callback);
+  };
+
+  getSnapshot = (): number => {
+    return this.version;
+  };
+
+  private getRoot = (): ProjectDirectoryHandle => {
+    if (!this.root) {
+      throw new Error("No project folder is open");
+    }
+    return this.root;
+  };
+
+  private setRoot(next: ProjectDirectoryHandle | null): void {
+    if (this.root === next) {
+      return;
+    }
+    this.revokeObjectURLs();
+    this.root = next;
+    this.notify();
+  }
+
+  private notify(): void {
+    this.version++;
+    for (const listener of this.listeners) listener();
+  }
+}

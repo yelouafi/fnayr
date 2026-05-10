@@ -10,7 +10,8 @@ pnpm monorepo with a Vite + React demo app, an API server, core packages, and a 
 
 ```bash
 pnpm install      # Install workspace dependencies
-pnpm dev          # Start API server and Vite demo (default demo URL: http://localhost:5173)
+pnpm dev          # Start the local Vite demo (default demo URL: http://localhost:5173)
+pnpm dev:full     # Start API server and Vite demo
 pnpm dev:client   # Start only the Vite demo
 pnpm dev:server   # Start only the API server
 pnpm build        # Production build to apps/demo/dist/
