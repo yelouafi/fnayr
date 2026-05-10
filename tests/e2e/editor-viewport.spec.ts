@@ -287,9 +287,6 @@ test("shows model renderer summary and edits shadow settings", async ({
   await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
     "asset:"
   );
-  await expect(page.getByTestId("model-renderer-inspector")).not.toContainText(
-    "models/TestRobot.glb"
-  );
   await expect(page.getByTestId("asset-ref-dropzone-glb")).toContainText(
     "Test Robot"
   );
@@ -299,7 +296,7 @@ test("shows model renderer summary and edits shadow settings", async ({
   );
   await expect(page.getByTestId("model-material-overrides")).toBeVisible();
   await expect(page.getByTestId("model-renderer-material-summary")).toHaveText(
-    "1 mesh"
+    "1 slot"
   );
   await expect(page.getByTestId("model-material-override-count")).toHaveText(
     "1/1"

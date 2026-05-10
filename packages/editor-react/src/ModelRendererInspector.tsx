@@ -260,10 +260,12 @@ export function ModelRendererInspector({
             <div
               data-testid="model-renderer-material-summary"
               className="truncate text-label text-muted"
-              title={`${summary.meshCount} meshes, ${summary.materialCount} materials`}
+              title={`${materialSlots.length} material slot${
+                materialSlots.length === 1 ? "" : "s"
+              }`}
             >
-              {summary.meshCount} mesh
-              {summary.meshCount === 1 ? "" : "es"}
+              {materialSlots.length} slot
+              {materialSlots.length === 1 ? "" : "s"}
             </div>
             <span
               data-testid="model-material-override-count"

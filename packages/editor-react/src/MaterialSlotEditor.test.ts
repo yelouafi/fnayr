@@ -106,6 +106,21 @@ describe("MaterialSlotEditor helpers", () => {
     ).toBe("Material asset, Painted Metal");
   });
 
+  it("describes missing material asset refs without exposing stable ids", () => {
+    const store = makeStore();
+
+    expect(
+      describeMaterialGraph(
+        {
+          kind: "material",
+          type: "material",
+          uri: "asset:materials-missing",
+        },
+        store
+      )
+    ).toBe("Material asset, Missing material");
+  });
+
   it("describes material asset refs with the renamed generated label", () => {
     const store = makeStore();
     store.setManifest({

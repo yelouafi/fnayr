@@ -196,12 +196,22 @@ export function assetDiagnosticsTitle(
     .map((diagnostic) => diagnostic.error)
     .filter((error): error is string => Boolean(error));
   if (errors.length > 0) {
-    return Array.from(new Set(errors)).join("\n");
+    return Array.from(new Set(errors.map(formatAssetDiagnosticError))).join(
+      "\n"
+    );
   }
 
   return `${diagnostics.length} runtime asset${
     diagnostics.length === 1 ? "" : "s"
   }`;
+}
+
+export function formatAssetDiagnosticError(error: string): string {
+  if (/^Unknown asset manifest id "[^"]+"$/.test(error)) {
+    return "Missing asset reference";
+  }
+
+  return error.replace(/\basset:[A-Za-z0-9_.:-]+/g, "asset reference");
 }
 
 export function assetDiagnosticErrors(
@@ -212,6 +222,7 @@ export function assetDiagnosticErrors(
       diagnostics
         .map((diagnostic) => diagnostic.error)
         .filter((error): error is string => Boolean(error))
+        .map(formatAssetDiagnosticError)
     )
   );
 }

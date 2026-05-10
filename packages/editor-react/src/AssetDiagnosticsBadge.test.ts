@@ -10,6 +10,7 @@ import {
   getAssetReferenceDisplay,
   getAssetReferenceUris,
   getDiagnosticsForAssetReference,
+  formatAssetDiagnosticError,
   shouldShowAssetStatus,
 } from "./AssetDiagnosticsBadge";
 
@@ -147,5 +148,16 @@ describe("AssetDiagnosticsBadge helpers", () => {
     expect(shouldShowAssetStatus("loading")).toBe(true);
     expect(shouldShowAssetStatus("error")).toBe(true);
     expect(shouldShowAssetStatus(null)).toBe(false);
+  });
+
+  it("formats technical asset errors for authoring UI", () => {
+    expect(
+      formatAssetDiagnosticError('Unknown asset manifest id "materials-painted"')
+    ).toBe("Missing asset reference");
+    expect(
+      formatAssetDiagnosticError(
+        "Could not load asset:materials-painted from cache"
+      )
+    ).toBe("Could not load asset reference from cache");
   });
 });

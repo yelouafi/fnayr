@@ -35,6 +35,7 @@ import {
   AssetStatusBadge,
   assetDiagnosticStatusClass,
   assetDiagnosticStatusLabel,
+  formatAssetDiagnosticError,
   getAssetReferenceDisplay,
   getWorstDiagnosticStatus,
   shouldShowAssetStatus,
@@ -250,7 +251,9 @@ function AssetDiagnosticRow({
             </div>
           )}
           {diagnostic.error && (
-            <div className="min-w-0 text-danger">{diagnostic.error}</div>
+            <div className="min-w-0 text-danger">
+              {formatAssetDiagnosticError(diagnostic.error)}
+            </div>
           )}
         </div>
       </div>

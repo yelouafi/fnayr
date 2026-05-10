@@ -98,7 +98,10 @@ export function getCatalogLabel(
   assetManifestStore: AssetManifestStore,
   uri: string
 ): string {
-  return getAssetReferenceDisplay(assetManifestStore, uri).label;
+  const display = getAssetReferenceDisplay(assetManifestStore, uri);
+  return display.label.startsWith("asset:")
+    ? "Missing material"
+    : display.label;
 }
 
 export function describeMaterialGraph(
@@ -227,9 +230,16 @@ export function MaterialSlotEditor({
   );
   const materialStatus = getWorstDiagnosticStatus(materialDiagnostics);
   const diagnosticErrors = assetDiagnosticErrors(materialDiagnostics);
+  const dropLabel = hasValue ? "Replace material asset" : "Assign material asset";
   const materialAssetDisplay = materialAssetUri
     ? getAssetReferenceDisplay(assetManifestStore, materialAssetUri)
     : null;
+  const materialAssetLabel = materialAssetDisplay?.label.startsWith("asset:")
+    ? "Missing material"
+    : materialAssetDisplay?.label;
+  const materialAssetTitle = materialAssetDisplay?.label.startsWith("asset:")
+    ? "Missing material"
+    : (materialAssetDisplay?.title ?? dropLabel);
   const summary = hasValue && value
     ? describeMaterialGraph(value, assetManifestStore)
     : emptyLabel;
@@ -243,7 +253,6 @@ export function MaterialSlotEditor({
     [assetManifestStore, materialAssetUri, pickerQuery]
   );
   const canClear = canDisable ? hasValue : value?.kind === "material";
-  const dropLabel = hasValue ? "Replace material asset" : "Assign material asset";
   const extractName =
     label.trim().toLowerCase() === "material"
       ? "Material"
@@ -481,9 +490,9 @@ export function MaterialSlotEditor({
         <div className="flex min-h-8 items-center gap-2 rounded border border-dashed border-subtle px-2 py-1.5">
           <span
             className="min-w-0 flex-1 truncate text-label text-muted"
-            title={materialAssetDisplay?.title ?? dropLabel}
+            title={materialAssetTitle}
           >
-            {materialAssetDisplay?.label ?? dropLabel}
+            {materialAssetLabel ?? dropLabel}
           </span>
           {value?.kind === "standard" && (
             <span className="shrink-0 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted">
