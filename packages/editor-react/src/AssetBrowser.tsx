@@ -34,7 +34,7 @@ import {
   useReloadAsset,
   useThumbnailCache,
 } from "./EditorReactContext";
-import type { TreeNode } from "@fnayr/editor-assets";
+import type { ProjectFolder, TreeNode } from "@fnayr/editor-assets";
 import type { ThumbnailCache } from "@fnayr/editor-assets";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
@@ -65,6 +65,21 @@ import { useAssetInspector } from "./AssetInspectorContext";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 
 export { getDiagnosticsForAssetUris } from "./AssetDiagnosticsBadge";
+
+function openProjectFolderLabel(projectFolder: ProjectFolder): string {
+  switch (projectFolder.status) {
+    case "opening":
+      return "Opening Project Folder...";
+    case "unsupported":
+      return "Unsupported Browser";
+    case "permission-denied":
+      return "Permission Needed";
+    case "invalid":
+      return "Invalid Project Folder";
+    default:
+      return "Open Project Folder...";
+  }
+}
 
 export type FolderOption = {
   path: string;
@@ -2170,7 +2185,7 @@ export function AssetBrowser({
           className="flex items-center gap-2 px-3 py-3 text-muted hover:text-accent text-body w-full cursor-pointer"
         >
           <FolderOpen size={14} strokeWidth={1.75} />
-          Open Project Folder...
+          {openProjectFolderLabel(projectFolder)}
         </button>
       </div>
     );

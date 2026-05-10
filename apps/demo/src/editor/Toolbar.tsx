@@ -12,6 +12,7 @@ import {
   captureEntityEditorGeneratedMaterialAssets,
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
+  type ProjectFolder,
 } from "@fnayr/editor-assets";
 import {
   useCommandStackState,
@@ -47,6 +48,27 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
     target instanceof HTMLSelectElement ||
     (target instanceof HTMLElement && target.isContentEditable)
   );
+}
+
+function projectFolderTitle(projectFolder: ProjectFolder): string {
+  if (projectFolder.isOpen) {
+    return `Project: ${projectFolder.name} (${projectFolder.assetRootName}/)`;
+  }
+
+  switch (projectFolder.status) {
+    case "opening":
+      return "Opening Project Folder";
+    case "unsupported":
+      return "File System Access API is not supported by this browser";
+    case "permission-denied":
+      return "Project folder permission denied";
+    case "invalid":
+      return projectFolder.lastError ?? "Invalid project folder";
+    case "error":
+      return projectFolder.lastError ?? "Could not open project folder";
+    default:
+      return "Open Project Folder";
+  }
 }
 
 export function ToolbarLeftGroup() {
@@ -409,11 +431,7 @@ export function ToolbarRightGroup() {
       <ToolbarSeparator />
       <ToolbarButton
         onClick={() => projectFolder.open()}
-        title={
-          projectFolder.isOpen
-            ? `Project: ${projectFolder.name} (${projectFolder.assetRootName}/)`
-            : "Open Project Folder"
-        }
+        title={projectFolderTitle(projectFolder)}
         active={projectFolder.isOpen}
       >
         <FolderRoot size={14} strokeWidth={1.75} />

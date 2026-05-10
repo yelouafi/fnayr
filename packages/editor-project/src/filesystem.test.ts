@@ -137,6 +137,21 @@ async function writeText(
   await writable.close();
 }
 
+async function readText(
+  root: ProjectDirectoryHandle,
+  path: string
+): Promise<string> {
+  const segments = path.split("/");
+  const name = segments.pop();
+  if (!name) throw new Error("Invalid test path");
+  let directory = root;
+  for (const segment of segments) {
+    directory = await directory.getDirectoryHandle(segment);
+  }
+  const file = await directory.getFileHandle(name);
+  return (await file.getFile()).text();
+}
+
 describe("FileSystemProjectStorage", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -155,7 +170,15 @@ describe("FileSystemProjectStorage", () => {
     expect(storage.isOpen).toBe(true);
     expect(storage.name).toBe("My Project");
     expect(storage.assetRootName).toBe("assets");
+    expect(storage.status).toBe("open");
+    expect(storage.metadata).toMatchObject({
+      version: 1,
+      name: "My Project",
+    });
     expect(store.handle).toBe(root);
+    await expect(readText(root, "project.fnayr.json")).resolves.toContain(
+      "\"version\": 1"
+    );
   });
 
   it("does not restore a saved directory when read-write permission is denied", async () => {
@@ -168,12 +191,47 @@ describe("FileSystemProjectStorage", () => {
 
     await expect(storage.restore()).resolves.toBe(false);
     expect(storage.isOpen).toBe(false);
+    expect(storage.status).toBe("permission-denied");
+  });
+
+  it("reports unsupported and invalid project states", async () => {
+    const unsupported = new Error("No picker");
+    unsupported.name = "NotSupportedError";
+    const storage = new FileSystemProjectStorage({
+      picker: async () => {
+        throw unsupported;
+      },
+    });
+
+    await expect(storage.open()).resolves.toBe(false);
+    expect(storage.status).toBe("unsupported");
+
+    const root = new MemoryDirectoryHandle("Broken Project");
+    await writeText(root, "project.fnayr.json", "{", "application/json");
+    const invalid = new FileSystemProjectStorage({
+      picker: async () => root,
+    });
+
+    await expect(invalid.open()).resolves.toBe(false);
+    expect(invalid.status).toBe("invalid");
+    expect(invalid.lastError).toMatch(/project\.fnayr\.json/);
   });
 
   it("imports files into inferred folders with deduplicated names and hides scenes from the asset tree", async () => {
     const root = new MemoryDirectoryHandle("My Project");
     const storage = new FileSystemProjectStorage({ directoryHandle: root });
 
+    await writeText(
+      root,
+      "project.fnayr.json",
+      JSON.stringify({
+        version: 1,
+        name: "My Project",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      }),
+      "application/json"
+    );
     await storage.importFile(new File(["a"], "brick.png", { type: "image/png" }));
     await storage.importFile(new File(["b"], "brick.png", { type: "image/png" }));
     await storage.scenes.createScene("Scene", { version: 1, entities: [] });

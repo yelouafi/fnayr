@@ -18,6 +18,8 @@ import type {
   ProjectSceneStore,
   ProjectSceneSummary,
   ProjectStorage,
+  ProjectMetadata,
+  ProjectStatus,
   SavedScenePayload,
 } from "./types";
 
@@ -35,7 +37,39 @@ type SceneFilePayload = SavedScenePayload & {
 };
 
 const SCENES_DIR = "scenes";
-const INTERNAL_ROOT_NAMES = new Set([SCENES_DIR, "project.fnayr.json"]);
+const PROJECT_FILE_PATH = "project.fnayr.json";
+const PROJECT_FORMAT_VERSION = 1;
+const INTERNAL_ROOT_NAMES = new Set([SCENES_DIR, PROJECT_FILE_PATH]);
+
+class ProjectFormatError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ProjectFormatError";
+  }
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function errorName(error: unknown): string {
+  return error instanceof Error || error instanceof DOMException
+    ? error.name
+    : "";
+}
+
+function statusForOpenError(error: unknown): ProjectStatus {
+  switch (errorName(error)) {
+    case "AbortError":
+      return "cancelled";
+    case "NotSupportedError":
+      return "unsupported";
+    case "ProjectFormatError":
+      return "invalid";
+    default:
+      return "error";
+  }
+}
 
 function isNotFoundError(error: unknown): boolean {
   return (
@@ -68,7 +102,9 @@ function defaultPicker(): Promise<ProjectDirectoryHandle> {
     }) => Promise<ProjectDirectoryHandle>;
   }).showDirectoryPicker;
   if (!picker) {
-    throw new Error("File System Access API is not available in this browser");
+    const error = new Error("File System Access API is not available in this browser");
+    error.name = "NotSupportedError";
+    throw error;
   }
   return picker({ mode: "readwrite" });
 }
@@ -201,11 +237,78 @@ function isScenePayload(value: unknown): value is SavedScenePayload {
   );
 }
 
+function isProjectMetadata(value: unknown): value is ProjectMetadata {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    record.version === PROJECT_FORMAT_VERSION &&
+    typeof record.name === "string" &&
+    typeof record.createdAt === "string" &&
+    typeof record.updatedAt === "string"
+  );
+}
+
+function createProjectMetadata(
+  root: ProjectDirectoryHandle,
+  now: () => Date
+): ProjectMetadata {
+  const timestamp = now().toISOString();
+  return {
+    version: PROJECT_FORMAT_VERSION,
+    name: root.name,
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  };
+}
+
+async function writeProjectMetadata(
+  root: ProjectDirectoryHandle,
+  metadata: ProjectMetadata
+): Promise<void> {
+  const handle = await getFileHandle(root, PROJECT_FILE_PATH, { create: true });
+  await writeFileHandle(
+    handle,
+    `${JSON.stringify(metadata, null, 2)}\n`,
+    "application/json"
+  );
+}
+
+async function ensureProjectMetadata(
+  root: ProjectDirectoryHandle,
+  now: () => Date
+): Promise<ProjectMetadata> {
+  try {
+    const file = await getFileHandle(root, PROJECT_FILE_PATH, {
+      create: false,
+    }).then((handle) => handle.getFile());
+    const parsed = JSON.parse(await file.text()) as unknown;
+    if (!isProjectMetadata(parsed)) {
+      throw new ProjectFormatError("Invalid project.fnayr.json format");
+    }
+    return parsed;
+  } catch (error) {
+    if (!isNotFoundError(error)) {
+      if (error instanceof SyntaxError) {
+        throw new ProjectFormatError("Invalid project.fnayr.json JSON");
+      }
+      throw error;
+    }
+
+    const metadata = createProjectMetadata(root, now);
+    await writeProjectMetadata(root, metadata);
+    return metadata;
+  }
+}
+
 class FileSystemProjectSceneStore implements ProjectSceneStore {
   constructor(
     private readonly getRoot: () => ProjectDirectoryHandle,
     private readonly idGenerator: () => string,
-    private readonly now: () => Date
+    private readonly now: () => Date,
+    private readonly touchProject: () => Promise<void>,
+    private readonly notifyMutation: () => void
   ) {}
 
   async listScenes(): Promise<ProjectSceneSummary[]> {
@@ -253,6 +356,8 @@ class FileSystemProjectSceneStore implements ProjectSceneStore {
       updated_at: now,
     };
     await this.writeScenePayload(payload);
+    await this.touchProject();
+    this.notifyMutation();
     return payload;
   }
 
@@ -271,6 +376,8 @@ class FileSystemProjectSceneStore implements ProjectSceneStore {
       created_at: existing.created_at || now,
     };
     await this.writeScenePayload(payload);
+    await this.touchProject();
+    this.notifyMutation();
     return payload;
   }
 
@@ -288,6 +395,8 @@ class FileSystemProjectSceneStore implements ProjectSceneStore {
     } catch (error) {
       if (!isNotFoundError(error)) throw error;
     }
+    await this.touchProject();
+    this.notifyMutation();
   }
 
   private async readScenePayload(id: string): Promise<SceneFilePayload> {
@@ -328,6 +437,9 @@ class FileSystemProjectSceneStore implements ProjectSceneStore {
 export class FileSystemProjectStorage implements ProjectStorage {
   readonly scenes: ProjectSceneStore;
   private root: ProjectDirectoryHandle | null;
+  private projectMetadata: ProjectMetadata | null = null;
+  private projectStatus: ProjectStatus;
+  private projectError: string | null = null;
   private readonly handleStore: DirectoryHandleStore;
   private readonly picker: DirectoryPicker;
   private readonly idGenerator: () => string;
@@ -338,6 +450,7 @@ export class FileSystemProjectStorage implements ProjectStorage {
 
   constructor(options: FileSystemProjectStorageOptions = {}) {
     this.root = options.directoryHandle ?? null;
+    this.projectStatus = this.root ? "open" : "closed";
     this.handleStore =
       options.handleStore ?? new IndexedDbDirectoryHandleStore();
     this.picker = options.picker ?? defaultPicker;
@@ -346,7 +459,9 @@ export class FileSystemProjectStorage implements ProjectStorage {
     this.scenes = new FileSystemProjectSceneStore(
       this.getRoot,
       this.idGenerator,
-      this.now
+      this.now,
+      this.touchProject,
+      () => this.notify()
     );
   }
 
@@ -355,25 +470,39 @@ export class FileSystemProjectStorage implements ProjectStorage {
   }
 
   get name(): string | null {
-    return this.root?.name ?? null;
+    return this.projectMetadata?.name ?? this.root?.name ?? null;
   }
 
   get assetRootName(): string | null {
     return this.root ? "assets" : null;
   }
 
+  get status(): ProjectStatus {
+    return this.projectStatus;
+  }
+
+  get lastError(): string | null {
+    return this.projectError;
+  }
+
+  get metadata(): ProjectMetadata | null {
+    return this.projectMetadata;
+  }
+
   async open(): Promise<boolean> {
+    this.setStatus("opening");
     try {
       const handle = await this.picker();
       if (!(await ensurePermission(handle))) {
-        this.setRoot(null);
+        this.setRoot(null, null, "permission-denied");
         return false;
       }
+      const metadata = await ensureProjectMetadata(handle, this.now);
       await this.handleStore.set(handle);
-      this.setRoot(handle);
+      this.setRoot(handle, metadata, "open");
       return true;
-    } catch {
-      this.setRoot(null);
+    } catch (error) {
+      this.setRoot(null, null, statusForOpenError(error), errorMessage(error));
       return false;
     }
   }
@@ -382,19 +511,20 @@ export class FileSystemProjectStorage implements ProjectStorage {
     try {
       const handle = await this.handleStore.get();
       if (!handle || !(await ensurePermission(handle))) {
-        this.setRoot(null);
+        this.setRoot(null, null, handle ? "permission-denied" : "closed");
         return false;
       }
-      this.setRoot(handle);
+      const metadata = await ensureProjectMetadata(handle, this.now);
+      this.setRoot(handle, metadata, "open");
       return true;
-    } catch {
-      this.setRoot(null);
+    } catch (error) {
+      this.setRoot(null, null, statusForOpenError(error), errorMessage(error));
       return false;
     }
   }
 
   close(): void {
-    this.setRoot(null);
+    this.setRoot(null, null, "closed");
   }
 
   async getFile(relativePath: string): Promise<File> {
@@ -411,6 +541,7 @@ export class FileSystemProjectStorage implements ProjectStorage {
     );
     await directory.removeEntry(name);
     this.revokeObjectURL(relativePath);
+    await this.touchProject();
     this.notify();
   }
 
@@ -430,6 +561,9 @@ export class FileSystemProjectStorage implements ProjectStorage {
     });
     await writeFileHandle(handle, data, mime);
     this.revokeObjectURL(relativePath);
+    if (relativePath !== PROJECT_FILE_PATH) {
+      await this.touchProject();
+    }
     this.notify();
   }
 
@@ -513,12 +647,46 @@ export class FileSystemProjectStorage implements ProjectStorage {
     return this.root;
   };
 
-  private setRoot(next: ProjectDirectoryHandle | null): void {
-    if (this.root === next) {
+  private touchProject = async (): Promise<void> => {
+    if (!this.root || !this.projectMetadata) {
+      return;
+    }
+    const metadata: ProjectMetadata = {
+      ...this.projectMetadata,
+      updatedAt: this.now().toISOString(),
+    };
+    await writeProjectMetadata(this.root, metadata);
+    this.projectMetadata = metadata;
+  };
+
+  private setRoot(
+    next: ProjectDirectoryHandle | null,
+    metadata: ProjectMetadata | null,
+    status: ProjectStatus,
+    error: string | null = null
+  ): void {
+    if (
+      this.root === next &&
+      this.projectMetadata === metadata &&
+      this.projectStatus === status &&
+      this.projectError === error
+    ) {
       return;
     }
     this.revokeObjectURLs();
     this.root = next;
+    this.projectMetadata = metadata;
+    this.projectStatus = status;
+    this.projectError = error;
+    this.notify();
+  }
+
+  private setStatus(status: ProjectStatus, error: string | null = null): void {
+    if (this.projectStatus === status && this.projectError === error) {
+      return;
+    }
+    this.projectStatus = status;
+    this.projectError = error;
     this.notify();
   }
 

@@ -18,6 +18,23 @@ export type SavedScenePayload = {
 
 export type ProjectObjectUrl = string | Promise<string>;
 
+export type ProjectStatus =
+  | "closed"
+  | "opening"
+  | "open"
+  | "unsupported"
+  | "permission-denied"
+  | "cancelled"
+  | "invalid"
+  | "error";
+
+export type ProjectMetadata = {
+  version: 1;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
 export interface ProjectSceneStore {
   listScenes(): Promise<ProjectSceneSummary[]>;
   loadScene(id: string): Promise<SavedScenePayload>;
@@ -34,6 +51,9 @@ export interface ProjectFileStore {
   readonly isOpen: boolean;
   readonly name: string | null;
   readonly assetRootName: string | null;
+  readonly status: ProjectStatus;
+  readonly lastError: string | null;
+  readonly metadata: ProjectMetadata | null;
 
   open(): Promise<boolean>;
   restore(): Promise<boolean>;

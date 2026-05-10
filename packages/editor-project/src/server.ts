@@ -2,6 +2,8 @@ import type {
   ProjectSceneStore,
   ProjectSceneSummary,
   ProjectStorage,
+  ProjectMetadata,
+  ProjectStatus,
   SavedScenePayload,
   TreeNode,
 } from "./types";
@@ -133,6 +135,8 @@ export class ServerProjectStorage implements ProjectStorage {
   private readonly projectName: string;
   private readonly projectAssetRootName: string;
   private connected = false;
+  private connectionStatus: ProjectStatus = "closed";
+  private errorMessage: string | null = null;
   private listeners = new Set<() => void>();
   private version = 0;
 
@@ -156,11 +160,24 @@ export class ServerProjectStorage implements ProjectStorage {
     return this.connected ? this.projectAssetRootName : null;
   }
 
+  get status(): ProjectStatus {
+    return this.connectionStatus;
+  }
+
+  get lastError(): string | null {
+    return this.errorMessage;
+  }
+
+  get metadata(): ProjectMetadata | null {
+    return null;
+  }
+
   async open(): Promise<boolean> {
+    this.setStatus("opening");
     try {
       const res = await this.fetchImpl(`${this.baseUrl}/api/health`);
       if (!res.ok) {
-        this.setConnected(false);
+        this.setConnected(false, "error", "Project health check failed");
         return false;
       }
 
@@ -169,20 +186,24 @@ export class ServerProjectStorage implements ProjectStorage {
         "Project health check"
       );
       if (health.status !== "ok") {
-        this.setConnected(false);
+        this.setConnected(false, "error", "Project health check failed");
         return false;
       }
 
-      this.setConnected(true);
+      this.setConnected(true, "open");
       return true;
-    } catch {
-      this.setConnected(false);
+    } catch (error) {
+      this.setConnected(
+        false,
+        "error",
+        error instanceof Error ? error.message : String(error)
+      );
       return false;
     }
   }
 
   close(): void {
-    this.setConnected(false);
+    this.setConnected(false, "closed");
   }
 
   async restore(): Promise<boolean> {
@@ -288,11 +309,30 @@ export class ServerProjectStorage implements ProjectStorage {
     return this.version;
   };
 
-  private setConnected(next: boolean): void {
-    if (this.connected === next) {
+  private setConnected(
+    next: boolean,
+    status: ProjectStatus,
+    error: string | null = null
+  ): void {
+    if (
+      this.connected === next &&
+      this.connectionStatus === status &&
+      this.errorMessage === error
+    ) {
       return;
     }
     this.connected = next;
+    this.connectionStatus = status;
+    this.errorMessage = error;
+    this.notify();
+  }
+
+  private setStatus(status: ProjectStatus, error: string | null = null): void {
+    if (this.connectionStatus === status && this.errorMessage === error) {
+      return;
+    }
+    this.connectionStatus = status;
+    this.errorMessage = error;
     this.notify();
   }
 
