@@ -38,6 +38,7 @@ type ModelRendererSummary = {
   resolvedUri: string;
   source: string;
   sub: string;
+  subLabel: string;
   meshCount: number;
   materialCount: number;
   overrideCount: number;
@@ -184,7 +185,16 @@ export function getModelRendererSummary(
   const uri = value.asset.uri ?? "";
   const entry = catalogEntryForUri(assetManifestStore, uri);
   const resolvedUri = uri ? assetManifestStore.resolveCatalogUri(uri) : "";
+  const sub = value.asset.sub ?? "";
   const subAssets = gltfSubAssets(assetManifestStore, uri);
+  const selectedSubAsset = sub
+    ? subAssets.find(
+        (subAsset): subAsset is GltfSubAsset =>
+          isGltfSubAsset(subAsset) &&
+          (subAsset.kind === "node" || subAsset.kind === "mesh") &&
+          subAsset.id === sub
+      )
+    : undefined;
   const meshCount = subAssets.filter(
     (subAsset): subAsset is GltfSubAssetRecord =>
       isRecord(subAsset) && subAsset.kind === "mesh"
@@ -202,7 +212,8 @@ export function getModelRendererSummary(
     source:
       entry?.uri ??
       (resolvedUri && !resolvedUri.startsWith("asset:") ? resolvedUri : ""),
-    sub: value.asset.sub ?? "",
+    sub,
+    subLabel: sub ? selectedSubAsset?.label ?? "Missing part" : "Whole model",
     meshCount,
     materialCount,
     overrideCount: Object.keys(materialOverrides).length,
@@ -299,8 +310,8 @@ export function ModelRendererInspector({
             testId="model-renderer-source"
           />
           <SummaryCell
-            label="sub"
-            value={summary.sub || "-"}
+            label="part"
+            value={summary.subLabel}
             testId="model-renderer-sub"
           />
           <SummaryCell
@@ -359,7 +370,6 @@ export function ModelRendererInspector({
                 testId={`model-material-override-${safeId}`}
                 label={slot.label}
                 sourceLabel={slot.sourceLabel}
-                idLabel={slot.id}
                 value={materialOverrides[slot.id]}
                 onChange={(material) =>
                   onChange(

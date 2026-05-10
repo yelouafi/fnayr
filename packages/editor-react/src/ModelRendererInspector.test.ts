@@ -45,6 +45,13 @@ describe("ModelRendererInspector", () => {
               version: 1,
               subAssets: [
                 {
+                  id: "node/Root",
+                  kind: "node",
+                  index: 0,
+                  label: "Root",
+                  mesh: 0,
+                },
+                {
                   id: "mesh/Body",
                   kind: "mesh",
                   index: 0,
@@ -100,6 +107,7 @@ describe("ModelRendererInspector", () => {
       resolvedUri: "models/Soldier.glb",
       source: "models/Soldier.glb",
       sub: "node/Root",
+      subLabel: "Root",
       meshCount: 2,
       materialCount: 2,
       overrideCount: 1,

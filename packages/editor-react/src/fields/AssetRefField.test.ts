@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { AssetManager } from "@fnayr/assets";
 import { AssetManifestStore, AssetUriResolver } from "@fnayr/editor-assets";
 import type { ProjectFolder } from "@fnayr/editor-assets";
-import { getAssetPickerOptions } from "./AssetRefField";
+import {
+  getAssetPickerOptions,
+  getGltfSubAssetPickerOptions,
+} from "./AssetRefField";
 
 function makeProjectFolder(): ProjectFolder {
   return {
@@ -87,5 +90,91 @@ describe("AssetRefField helpers", () => {
           selected: true,
         },
       ]);
+  });
+
+  it("builds friendly GLB part picker options without authoring-only subassets", () => {
+    const store = makeStore();
+    store.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "models-robot",
+          type: "glb",
+          uri: "models/robot.glb",
+          label: "Robot",
+          tags: [],
+          dependencies: [],
+          meta: {
+            gltf: {
+              version: 1,
+              subAssets: [
+                {
+                  id: "node/RobotRoot",
+                  kind: "node",
+                  index: 0,
+                  label: "RobotRoot",
+                },
+                {
+                  id: "mesh/RobotMesh",
+                  kind: "mesh",
+                  index: 0,
+                  label: "RobotMesh",
+                  materialIndices: [0],
+                },
+                {
+                  id: "material/RobotPaint",
+                  kind: "material",
+                  index: 0,
+                  label: "RobotPaint",
+                },
+                {
+                  id: "animation/Idle",
+                  kind: "animation",
+                  index: 0,
+                  label: "Idle",
+                },
+              ],
+            },
+          },
+        },
+      ],
+    });
+
+    expect(getGltfSubAssetPickerOptions(store, "asset:models-robot")).toEqual([
+      {
+        id: "",
+        label: "Whole model",
+        kind: "model",
+        selected: true,
+      },
+      {
+        id: "node/RobotRoot",
+        label: "RobotRoot",
+        kind: "node",
+        selected: false,
+      },
+      {
+        id: "mesh/RobotMesh",
+        label: "RobotMesh",
+        kind: "mesh",
+        selected: false,
+      },
+    ]);
+
+    expect(
+      getGltfSubAssetPickerOptions(
+        store,
+        "asset:models-robot",
+        "mesh",
+        "mesh/RobotMesh"
+      )
+    ).toEqual([
+      {
+        id: "mesh/RobotMesh",
+        label: "RobotMesh",
+        kind: "mesh",
+        selected: true,
+      },
+    ]);
   });
 });

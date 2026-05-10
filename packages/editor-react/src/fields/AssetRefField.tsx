@@ -54,6 +54,13 @@ export type AssetPickerOption = {
   selected: boolean;
 };
 
+export type GltfSubAssetPickerOption = {
+  id: string;
+  label: string;
+  kind: "model" | "node" | "mesh";
+  selected: boolean;
+};
+
 const acceptByType: Record<string, string> = {
   texture: "image/*",
   glb: ".glb,.gltf",
@@ -88,6 +95,26 @@ function testIdPart(value: string): string {
 
 function normalizePickerQuery(value: string): string {
   return value.trim().toLowerCase();
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function catalogEntryForUri(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+) {
+  if (!uri) {
+    return undefined;
+  }
+  if (uri.startsWith("asset:")) {
+    return assetManifestStore.getEntry(uri.slice("asset:".length));
+  }
+  return (
+    assetManifestStore.getEntryByUri(assetManifestStore.resolveCatalogUri(uri)) ??
+    assetManifestStore.getEntryByUri(uri)
+  );
 }
 
 export function getAssetPickerOptions(
@@ -136,6 +163,56 @@ export function getAssetPickerOptions(
     );
 }
 
+export function getGltfSubAssetPickerOptions(
+  assetManifestStore: AssetManifestStore,
+  uri: string,
+  query = "",
+  selectedSub = ""
+): GltfSubAssetPickerOption[] {
+  const normalizedQuery = normalizePickerQuery(query);
+  const entry = catalogEntryForUri(assetManifestStore, uri);
+  const gltf = isRecord(entry?.meta?.gltf)
+    ? (entry.meta.gltf as Record<string, unknown>)
+    : undefined;
+  const subAssets = Array.isArray(gltf?.subAssets) ? gltf.subAssets : [];
+  const options: GltfSubAssetPickerOption[] = [
+    {
+      id: "",
+      label: "Whole model",
+      kind: "model",
+      selected: selectedSub === "",
+    },
+  ];
+
+  for (const subAsset of subAssets) {
+    if (!isRecord(subAsset)) {
+      continue;
+    }
+    if (subAsset.kind !== "node" && subAsset.kind !== "mesh") {
+      continue;
+    }
+    if (typeof subAsset.id !== "string" || typeof subAsset.label !== "string") {
+      continue;
+    }
+    options.push({
+      id: subAsset.id,
+      label: subAsset.label,
+      kind: subAsset.kind,
+      selected: selectedSub === subAsset.id,
+    });
+  }
+
+  if (!normalizedQuery) {
+    return options;
+  }
+
+  return options.filter((option) =>
+    [option.label, option.kind, option.id].some((value) =>
+      normalizePickerQuery(value).includes(normalizedQuery)
+    )
+  );
+}
+
 export function AssetRefField({ value, schema, onChange }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const manualUriEditRef = useRef(false);
@@ -150,13 +227,15 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const [importing, setImporting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const [subPickerOpen, setSubPickerOpen] = useState(false);
+  const [subPickerQuery, setSubPickerQuery] = useState("");
 
   const assetType = value.type as string | undefined;
   const useAssetPicker = assetType === "glb";
   const assetNoun = assetType === "glb" ? "model" : assetType ?? "asset";
   const accept = assetType ? acceptByType[assetType] : undefined;
   const uri = (value.uri as string) ?? "";
-  const sub = typeof value.sub === "string" ? value.sub : undefined;
+  const sub = typeof value.sub === "string" ? value.sub : "";
   const assetPath = uri ? assetManifestStore.resolveCatalogUri(uri) : "";
   const inspectorAssetType = assetTypeForReference(assetType, assetPath || uri);
   const canOpenAssignedAsset = canInspectAssetPath(assetPath);
@@ -189,6 +268,30 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         : [],
     [assetManifestStore, assetType, pickerQuery, uri, useAssetPicker]
   );
+  const subPickerOptions = useMemo(
+    () =>
+      useAssetPicker
+        ? getGltfSubAssetPickerOptions(
+            assetManifestStore,
+            uri,
+            subPickerQuery,
+            sub
+          )
+        : [],
+    [assetManifestStore, sub, subPickerQuery, uri, useAssetPicker]
+  );
+  const selectedSubOption = useMemo(
+    () =>
+      useAssetPicker
+        ? getGltfSubAssetPickerOptions(assetManifestStore, uri, "", sub).find(
+            (option) => option.selected
+          )
+        : undefined,
+    [assetManifestStore, sub, uri, useAssetPicker]
+  );
+  const subLabel = uri
+    ? selectedSubOption?.label ?? "Missing part"
+    : "Choose a model first";
   const assetTitle = assetDisplay
     ? [assetLabel, assetDisplay.path]
         .filter(
@@ -402,6 +505,28 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     });
   }
 
+  function openSubPicker(event: React.MouseEvent<HTMLButtonElement>): void {
+    event.stopPropagation();
+    if (!uri) {
+      return;
+    }
+    setSubPickerQuery("");
+    setSubPickerOpen(true);
+  }
+
+  function closeSubPicker(): void {
+    setSubPickerOpen(false);
+    setSubPickerQuery("");
+  }
+
+  function assignSubAsset(option: GltfSubAssetPickerOption): void {
+    closeSubPicker();
+    onChange({
+      ...value,
+      sub: option.id,
+    });
+  }
+
   async function openAssignedAsset(): Promise<void> {
     if (!canOpenAssignedAsset) {
       return;
@@ -417,6 +542,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const remainingFields = Object.entries(schema.properties).filter(
     ([key, propSchema]) =>
       key !== "uri" &&
+      (!useAssetPicker || key !== "sub") &&
       propSchema.type !== "literal" &&
       !propSchema.meta?.hidden
   );
@@ -547,6 +673,35 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           ))}
         </div>
 
+        <button
+          type="button"
+          data-testid={`asset-ref-sub-picker-button-${assetType}`}
+          disabled={!uri}
+          aria-label={`Select ${assetNoun} part`}
+          title={uri ? `Select ${assetNoun} part` : "Choose a model first"}
+          onClick={openSubPicker}
+          className={`flex h-7 items-center gap-2 rounded px-1.5 text-left text-body transition-colors ${
+            uri
+              ? "cursor-pointer text-secondary hover:bg-surface/60 hover:text-primary"
+              : "cursor-not-allowed text-muted/70"
+          }`}
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-subtle bg-surface">
+            <Box className="h-3 w-3 text-muted" aria-hidden="true" />
+          </span>
+          <span className="shrink-0 text-label font-medium text-muted">
+            part
+          </span>
+          <span
+            data-testid={`asset-ref-sub-label-${assetType}`}
+            className="min-w-0 flex-1 truncate"
+            title={subLabel}
+          >
+            {subLabel}
+          </span>
+          <CircleDot className="h-3 w-3 shrink-0 text-muted" aria-hidden="true" />
+        </button>
+
         {pickerOpen && (
           <div
             className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
@@ -632,6 +787,111 @@ export function AssetRefField({ value, schema, onChange }: Props) {
                       />
                       <span className="min-w-0 flex-1 truncate text-body">
                         {option.label}
+                      </span>
+                      {option.selected && (
+                        <CircleDot
+                          className="h-3.5 w-3.5 shrink-0 text-accent"
+                          aria-hidden="true"
+                        />
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {subPickerOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Select ${assetNoun} part`}
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) {
+                closeSubPicker();
+              }
+            }}
+          >
+            <div
+              data-testid={`asset-ref-sub-picker-${assetType}`}
+              className="flex max-h-[calc(100vh-4rem)] w-[320px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
+              onMouseDown={(event) => event.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 border-b border-subtle px-3 py-1.5">
+                <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+                  Select {assetNoun} part
+                </span>
+                <button
+                  type="button"
+                  aria-label={`Close ${assetNoun} part picker`}
+                  title="Close"
+                  onClick={closeSubPicker}
+                  className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface hover:text-primary"
+                >
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              </div>
+              <div className="border-b border-subtle px-2 py-1.5">
+                <div className="flex items-center gap-2 rounded border border-subtle bg-input px-2">
+                  <Search
+                    className="h-3.5 w-3.5 shrink-0 text-muted"
+                    aria-hidden="true"
+                  />
+                  <input
+                    data-testid={`asset-ref-sub-picker-search-${assetType}`}
+                    type="search"
+                    autoFocus
+                    value={subPickerQuery}
+                    placeholder="Search parts"
+                    onChange={(event) => setSubPickerQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        closeSubPicker();
+                      }
+                    }}
+                    className="min-w-0 flex-1 bg-transparent py-1 text-body text-primary outline-none placeholder:text-muted"
+                  />
+                </div>
+              </div>
+              <div
+                data-testid={`asset-ref-sub-picker-list-${assetType}`}
+                className="min-h-0 flex-1 overflow-y-auto py-0.5"
+              >
+                {subPickerOptions.length === 0 ? (
+                  <div
+                    data-testid={`asset-ref-sub-picker-empty-${assetType}`}
+                    className="px-3 py-5 text-center text-label text-muted"
+                  >
+                    No model parts
+                  </div>
+                ) : (
+                  subPickerOptions.map((option) => (
+                    <button
+                      type="button"
+                      key={option.id || "whole-model"}
+                      data-testid={`asset-ref-sub-picker-option-${
+                        option.id ? testIdPart(option.id) : "whole-model"
+                      }`}
+                      data-selected={option.selected ? "true" : undefined}
+                      title={option.label}
+                      onClick={() => assignSubAsset(option)}
+                      className={`flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface hover:text-primary ${
+                        option.selected
+                          ? "bg-accent-dim/50 text-primary"
+                          : "text-secondary"
+                      }`}
+                    >
+                      <Box
+                        className="h-3.5 w-3.5 shrink-0 text-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-body">
+                        {option.label}
+                      </span>
+                      <span className="shrink-0 rounded border border-subtle px-1 py-0.5 text-[10px] uppercase leading-none text-muted">
+                        {option.kind === "model" ? "all" : option.kind}
                       </span>
                       {option.selected && (
                         <CircleDot

@@ -811,6 +811,36 @@ test("indexes GLB sub-assets into the asset manifest", async ({
     "data-uri",
     "asset:models-robot"
   );
+  await expect(page.getByTestId("asset-ref-sub-label-glb")).toHaveText(
+    "Whole model"
+  );
+  await page.getByTestId("asset-ref-sub-picker-button-glb").click();
+  await expect(page.getByTestId("asset-ref-sub-picker-glb")).toBeVisible();
+  await expect(page.getByTestId("asset-ref-sub-picker-glb")).not.toContainText(
+    "mesh/"
+  );
+  await expect(page.getByTestId("asset-ref-sub-picker-glb")).not.toContainText(
+    "node/"
+  );
+  await page.getByTestId("asset-ref-sub-picker-search-glb").fill("RobotMesh");
+  await page.getByTestId("asset-ref-sub-picker-option-mesh-RobotMesh").click();
+  await expect(page.getByTestId("asset-ref-sub-picker-glb")).toHaveCount(0);
+  await expect(page.getByTestId("asset-ref-sub-label-glb")).toHaveText(
+    "RobotMesh"
+  );
+  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+    "mesh/RobotMesh"
+  );
+  await expect
+    .poll(async () =>
+      page.evaluate(() => {
+        const editor = (window as any).__editor;
+        const entity = editor.store.getSelectedEntity();
+        return editor.world.getComponent(entity, "ModelRenderer")?.asset?.sub;
+      })
+    )
+    .toBe("mesh/RobotMesh");
+
   const materialOverrideDropzone = page.getByTestId(
     "model-material-override-dropzone-mesh-RobotMesh"
   );
@@ -881,6 +911,12 @@ test("indexes GLB sub-assets into the asset manifest", async ({
   await expect(page.getByTestId("asset-ref-dropzone-glb").first()).toHaveAttribute(
     "data-uri",
     "asset:models-robot"
+  );
+  await expect(page.getByTestId("asset-ref-sub-label-glb").first()).toHaveText(
+    "RobotMesh"
+  );
+  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+    "mesh/RobotMesh"
   );
   await expect
     .poll(async () =>

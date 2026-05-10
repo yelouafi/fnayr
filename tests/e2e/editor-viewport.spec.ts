@@ -226,6 +226,13 @@ test("shows model renderer summary and edits shadow settings", async ({
               version: 1,
               subAssets: [
                 {
+                  id: "node/Root",
+                  kind: "node",
+                  index: 0,
+                  label: "Root",
+                  mesh: 0,
+                },
+                {
                   id: "mesh/Body",
                   kind: "mesh",
                   index: 0,
@@ -285,7 +292,10 @@ test("shows model renderer summary and edits shadow settings", async ({
   await expect(page.getByTestId("model-renderer-source")).toHaveText(
     "models/TestRobot.glb"
   );
-  await expect(page.getByTestId("model-renderer-sub")).toHaveText("node/Root");
+  await expect(page.getByTestId("model-renderer-sub")).toHaveText("Root");
+  await expect(page.getByTestId("model-renderer-summary")).not.toContainText(
+    "node/Root"
+  );
   await expect(page.getByTestId("model-renderer-mesh-count")).toHaveText("1");
   await expect(page.getByTestId("model-renderer-material-count")).toHaveText(
     "1"
@@ -303,6 +313,9 @@ test("shows model renderer summary and edits shadow settings", async ({
   await expect(
     page.getByTestId("model-material-override-mesh-Body")
   ).toContainText("Paint");
+  await expect(
+    page.getByTestId("model-material-override-mesh-Body")
+  ).not.toContainText("mesh/Body");
   await expect(
     page.getByTestId("model-material-override-summary-mesh-Body")
   ).toContainText("Material asset");
