@@ -14,6 +14,7 @@ import {
   IndexedDbDirectoryHandleStore,
   type DirectoryHandleStore,
 } from "./indexedDbHandles";
+import { ProjectSceneError } from "./types";
 import type {
   ProjectSceneStore,
   ProjectSceneSummary,
@@ -400,26 +401,53 @@ class FileSystemProjectSceneStore implements ProjectSceneStore {
   }
 
   private async readScenePayload(id: string): Promise<SceneFilePayload> {
-    const file = await getFileHandle(this.getRoot(), scenePath(id), {
-      create: false,
-    }).then((handle) => handle.getFile());
-    const parsed = JSON.parse(await file.text()) as unknown;
-    if (!isScenePayload(parsed)) {
-      throw new Error(`Scene file returned an invalid payload: ${id}`);
+    try {
+      const file = await getFileHandle(this.getRoot(), scenePath(id), {
+        create: false,
+      }).then((handle) => handle.getFile());
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(await file.text()) as unknown;
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new ProjectSceneError(
+            "invalid",
+            `Scene file contains invalid JSON: ${id}`,
+            id
+          );
+        }
+        throw error;
+      }
+      if (!isScenePayload(parsed)) {
+        throw new ProjectSceneError(
+          "invalid",
+          `Scene file returned an invalid payload: ${id}`,
+          id
+        );
+      }
+      return {
+        id: parsed.id,
+        name: parsed.name,
+        data: parsed.data,
+        created_at:
+          typeof (parsed as { created_at?: unknown }).created_at === "string"
+            ? (parsed as { created_at: string }).created_at
+            : "",
+        updated_at:
+          typeof (parsed as { updated_at?: unknown }).updated_at === "string"
+            ? (parsed as { updated_at: string }).updated_at
+            : "",
+      };
+    } catch (error) {
+      if (isNotFoundError(error)) {
+        throw new ProjectSceneError(
+          "not-found",
+          `Scene file not found: ${id}`,
+          id
+        );
+      }
+      throw error;
     }
-    return {
-      id: parsed.id,
-      name: parsed.name,
-      data: parsed.data,
-      created_at:
-        typeof (parsed as { created_at?: unknown }).created_at === "string"
-          ? (parsed as { created_at: string }).created_at
-          : "",
-      updated_at:
-        typeof (parsed as { updated_at?: unknown }).updated_at === "string"
-          ? (parsed as { updated_at: string }).updated_at
-          : "",
-    };
   }
 
   private async writeScenePayload(payload: SceneFilePayload): Promise<void> {

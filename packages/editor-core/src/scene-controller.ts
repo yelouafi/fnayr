@@ -10,6 +10,7 @@ import {
   serializeEditorScene,
   type ReplaceEditorSceneResult,
 } from "./scene-persistence";
+import { isProjectSceneError } from "@fnayr/editor-project";
 import type {
   ProjectSceneStore,
   ProjectSceneSummary,
@@ -127,8 +128,22 @@ export class EditorSceneController<R extends ComponentRegistry> {
       return false;
     }
 
-    await this.openScene(lastId);
-    return true;
+    await this.projectReady;
+    if (!this.projectFolder.isOpen) {
+      return false;
+    }
+
+    try {
+      await this.openScene(lastId);
+      return true;
+    } catch (error) {
+      if (isProjectSceneError(error, "not-found")) {
+        this.store.clearLastSceneId();
+        this.setState({ phase: "idle", lastError: null });
+        return false;
+      }
+      throw error;
+    }
   }
 
   async listScenes(): Promise<EditorSceneSummary[]> {

@@ -287,6 +287,10 @@ export class EditorStore<
     return localStorage.getItem(EditorStore.LAST_SCENE_KEY);
   }
 
+  clearLastSceneId(): void {
+    localStorage.removeItem(EditorStore.LAST_SCENE_KEY);
+  }
+
   getSceneSnapshot = (): number => {
     return this.sceneVersion;
   };

@@ -1,3 +1,4 @@
+import { ProjectSceneError } from "./types";
 import type {
   ProjectSceneStore,
   ProjectSceneSummary,
@@ -69,13 +70,20 @@ class ServerProjectSceneStore implements ProjectSceneStore {
 
   async loadScene(id: string): Promise<SavedScenePayload> {
     const res = await this.fetchImpl(`${this.baseUrl}/api/scenes/${id}`);
+    if (res.status === 404) {
+      throw new ProjectSceneError("not-found", `Scene not found: ${id}`, id);
+    }
     if (!res.ok) {
       throw new Error("Failed to load scene");
     }
 
     const json = await readJsonResponse<unknown>(res, "Scene");
     if (!isScenePayload(json)) {
-      throw new Error("Scene returned an invalid payload");
+      throw new ProjectSceneError(
+        "invalid",
+        `Scene returned an invalid payload: ${id}`,
+        id
+      );
     }
     return json;
   }

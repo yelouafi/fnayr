@@ -7,6 +7,7 @@ import {
   type EditorSceneAssetManifestStore,
   type EditorSceneProjectFolder,
 } from "./scene-controller";
+import { ProjectSceneError } from "@fnayr/editor-project";
 import type { ProjectSceneStore } from "@fnayr/editor-project";
 import { testRegistry } from "./test-registry.test-utils";
 
@@ -209,6 +210,73 @@ describe("EditorSceneController", () => {
     expect(store.getSceneId()).toBe("scene-last");
     expect(store.getSceneName()).toBe("Last Scene");
     expect(findEntityByName(world, "Autoloaded")).toBeDefined();
+  });
+
+  it("clears stale last-scene ids when autoload target is missing", async () => {
+    stubLocalStorage({ "editor-last-scene-id": "scene-missing" });
+    const loadScene = vi.fn(async () => {
+      throw new ProjectSceneError(
+        "not-found",
+        "Scene file not found: scene-missing",
+        "scene-missing"
+      );
+    });
+    const { store, controller } = createHarness({
+      sceneStore: createSceneStore({ loadScene }),
+    });
+
+    await expect(controller.autoloadLastScene()).resolves.toBe(false);
+
+    expect(loadScene).toHaveBeenCalledOnce();
+    expect(loadScene).toHaveBeenCalledWith("scene-missing");
+    expect(store.getLastSceneId()).toBeNull();
+    expect(store.getSceneId()).toBeNull();
+    expect(controller.getState()).toEqual({ phase: "idle", lastError: null });
+  });
+
+  it("skips autoload quietly when the project folder did not restore", async () => {
+    stubLocalStorage({ "editor-last-scene-id": "scene-last" });
+    const loadScene = vi.fn();
+    const { store, assetManifestStore, controller } = createHarness({
+      projectOpen: false,
+      sceneStore: createSceneStore({ loadScene }),
+    });
+
+    await expect(controller.autoloadLastScene()).resolves.toBe(false);
+
+    expect(loadScene).not.toHaveBeenCalled();
+    expect(assetManifestStore.load).not.toHaveBeenCalled();
+    expect(store.getLastSceneId()).toBe("scene-last");
+    expect(controller.getState()).toEqual({ phase: "idle", lastError: null });
+  });
+
+  it("keeps the current scene intact when opening malformed scene data fails", async () => {
+    const loadScene = vi.fn(async () => {
+      throw new ProjectSceneError(
+        "invalid",
+        "Scene file contains invalid JSON: scene-bad",
+        "scene-bad"
+      );
+    });
+    const { world, store, controller } = createHarness({
+      sceneStore: createSceneStore({ loadScene }),
+    });
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Current Scene Object" });
+    store.setScene("scene-current", "Current Scene");
+
+    await expect(controller.openScene("scene-bad")).rejects.toThrow(
+      "Scene file contains invalid JSON: scene-bad"
+    );
+
+    expect(loadScene).toHaveBeenCalledWith("scene-bad");
+    expect(findEntityByName(world, "Current Scene Object")).toBe(entity);
+    expect(store.getSceneId()).toBe("scene-current");
+    expect(store.getSceneName()).toBe("Current Scene");
+    expect(controller.getState()).toEqual({
+      phase: "idle",
+      lastError: "Scene file contains invalid JSON: scene-bad",
+    });
   });
 
   it("saves existing scenes and reports when a new scene needs a name", async () => {

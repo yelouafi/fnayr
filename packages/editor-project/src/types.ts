@@ -35,6 +35,38 @@ export type ProjectMetadata = {
   updatedAt: string;
 };
 
+export type ProjectSceneErrorCode =
+  | "not-found"
+  | "invalid"
+  | "permission-denied"
+  | "error";
+
+export class ProjectSceneError extends Error {
+  readonly code: ProjectSceneErrorCode;
+  readonly sceneId: string | undefined;
+
+  constructor(
+    code: ProjectSceneErrorCode,
+    message: string,
+    sceneId?: string
+  ) {
+    super(message);
+    this.name = "ProjectSceneError";
+    this.code = code;
+    this.sceneId = sceneId;
+  }
+}
+
+export function isProjectSceneError(
+  error: unknown,
+  code?: ProjectSceneErrorCode
+): error is ProjectSceneError {
+  return (
+    error instanceof ProjectSceneError &&
+    (code === undefined || error.code === code)
+  );
+}
+
 export interface ProjectSceneStore {
   listScenes(): Promise<ProjectSceneSummary[]>;
   loadScene(id: string): Promise<SavedScenePayload>;

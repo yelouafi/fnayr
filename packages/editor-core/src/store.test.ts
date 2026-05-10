@@ -141,6 +141,11 @@ describe("EditorStore scene dirty state", () => {
     expect(store.getLastSceneId()).toBe("scene-1");
     expect(store.isSceneDirty()).toBe(false);
 
+    store.clearLastSceneId();
+    expect(store.getLastSceneId()).toBeNull();
+    expect(store.getSceneId()).toBe("scene-1");
+    expect(store.getSceneName()).toBe("Saved Scene");
+
     store.dispose();
   });
 });

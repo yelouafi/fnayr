@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FileSystemProjectStorage } from "./filesystem";
+import { ProjectSceneError } from "./types";
 import type {
   ProjectDirectoryHandle,
   ProjectFileHandle,
@@ -322,6 +323,53 @@ describe("FileSystemProjectStorage", () => {
 
     await storage.scenes.deleteScene("scene-1");
     await expect(storage.scenes.listScenes()).resolves.toEqual([]);
+  });
+
+  it("treats an empty project as a valid project with no scenes", async () => {
+    const root = new MemoryDirectoryHandle("Empty Project");
+    const storage = new FileSystemProjectStorage({ directoryHandle: root });
+
+    await expect(storage.listTree()).resolves.toEqual([]);
+    await expect(storage.scenes.listScenes()).resolves.toEqual([]);
+  });
+
+  it("reports a missing scene file as a project scene error", async () => {
+    const root = new MemoryDirectoryHandle("My Project");
+    const storage = new FileSystemProjectStorage({ directoryHandle: root });
+
+    let error: unknown;
+    try {
+      await storage.scenes.loadScene("missing");
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ProjectSceneError);
+    expect(error).toMatchObject({
+      code: "not-found",
+      sceneId: "missing",
+      message: "Scene file not found: missing",
+    });
+  });
+
+  it("reports malformed scene files as project scene errors when loaded", async () => {
+    const root = new MemoryDirectoryHandle("My Project");
+    const storage = new FileSystemProjectStorage({ directoryHandle: root });
+    await writeText(root, "scenes/bad.json", "{", "application/json");
+
+    let error: unknown;
+    try {
+      await storage.scenes.loadScene("bad");
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ProjectSceneError);
+    expect(error).toMatchObject({
+      code: "invalid",
+      sceneId: "bad",
+      message: "Scene file contains invalid JSON: bad",
+    });
   });
 
   it("ignores malformed scene JSON files when listing scenes", async () => {

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ServerProjectStorage } from "./server";
+import { ProjectSceneError } from "./types";
 
 function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -154,6 +155,28 @@ describe("ServerProjectStorage", () => {
     );
     expect(fetch).toHaveBeenNthCalledWith(5, "/api/scenes/scene-2", {
       method: "DELETE",
+    });
+  });
+
+  it("reports missing server scenes as project scene errors", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 404 }))
+    );
+
+    const storage = new ServerProjectStorage();
+    let error: unknown;
+    try {
+      await storage.scenes.loadScene("missing");
+    } catch (caught) {
+      error = caught;
+    }
+
+    expect(error).toBeInstanceOf(ProjectSceneError);
+    expect(error).toMatchObject({
+      code: "not-found",
+      sceneId: "missing",
+      message: "Scene not found: missing",
     });
   });
 });
