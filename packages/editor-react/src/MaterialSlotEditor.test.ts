@@ -5,6 +5,7 @@ import { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   defaultMaterialGraph,
   describeMaterialGraph,
+  getMaterialAssetPickerOptions,
 } from "./MaterialSlotEditor";
 import type { ProjectFolder } from "@fnayr/editor-assets";
 
@@ -137,5 +138,70 @@ describe("MaterialSlotEditor helpers", () => {
         store
       )
     ).toBe("Material asset, Red Box Material");
+  });
+
+  it("builds searchable material-only picker options with stable refs", () => {
+    const store = makeStore();
+    store.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "textures-albedo",
+          type: "texture",
+          uri: "textures/albedo.png",
+          label: "albedo",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+        {
+          id: "materials-blue",
+          type: "material",
+          uri: "materials/blue.material.json",
+          label: "Blue Paint",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+        {
+          id: "materials-red",
+          type: "material",
+          uri: "materials/red.material.json",
+          label: "Red Paint",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+      ],
+    });
+
+    expect(getMaterialAssetPickerOptions(store)).toEqual([
+      {
+        id: "materials-blue",
+        label: "Blue Paint",
+        path: "materials/blue.material.json",
+        stableUri: "asset:materials-blue",
+        selected: false,
+      },
+      {
+        id: "materials-red",
+        label: "Red Paint",
+        path: "materials/red.material.json",
+        stableUri: "asset:materials-red",
+        selected: false,
+      },
+    ]);
+
+    expect(
+      getMaterialAssetPickerOptions(store, "red", "materials/red.material.json")
+    ).toEqual([
+      {
+        id: "materials-red",
+        label: "Red Paint",
+        path: "materials/red.material.json",
+        stableUri: "asset:materials-red",
+        selected: true,
+      },
+    ]);
   });
 });

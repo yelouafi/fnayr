@@ -1277,13 +1277,29 @@ test("creates, edits, textures, and applies material assets from the editor", as
   const materialEntry = page.getByTestId(materialEntryTestId);
   await expect(materialEntry).toBeVisible();
 
-  await page.getByText("Box", { exact: true }).click();
+  await page.getByRole("button", { name: "Box", exact: true }).click();
   await expect(page.getByTestId("material-asset-editor")).toHaveCount(0);
-  await materialEntry.click();
-  await expect(page.getByTestId("material-asset-apply-target")).toContainText(
-    "Target: Box"
+  const meshMaterialSlot = page.getByTestId("mesh-renderer-material-slot");
+  if (!(await meshMaterialSlot.isVisible().catch(() => false))) {
+    await page.getByTestId("component-header-MeshRenderer").click();
+  }
+  await expect(meshMaterialSlot).toBeVisible();
+  await page.getByTestId("mesh-renderer-material-slot-picker-button").click();
+  await expect(
+    page.getByTestId("mesh-renderer-material-slot-picker")
+  ).toBeVisible();
+  await page
+    .getByTestId("mesh-renderer-material-slot-picker-search")
+    .fill(materialName);
+  await page
+    .getByTestId(`mesh-renderer-material-slot-picker-option-${materialId}`)
+    .click();
+  await expect(
+    page.getByTestId("mesh-renderer-material-slot-picker")
+  ).toHaveCount(0);
+  await expect(page.getByTestId("mesh-renderer-material-summary")).toContainText(
+    materialName
   );
-  await page.getByTestId("material-asset-apply-selected").click();
 
   await expect
     .poll(async () =>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ExternalLink, FilePlus2, X } from "lucide-react";
+import { CircleDot, ExternalLink, FilePlus2, Search, X } from "lucide-react";
 import {
   MaterialGraph,
   type MaterialGraphData,
@@ -44,6 +44,14 @@ type MaterialSlotEditorProps = {
   summaryTestId?: string;
   dropzoneTestId?: string;
   removeTestId?: string;
+};
+
+export type MaterialAssetPickerOption = {
+  id: string;
+  label: string;
+  path: string;
+  stableUri: string;
+  selected: boolean;
 };
 
 const materialTextureKeys = [
@@ -129,6 +137,51 @@ function materialAssetFromDragPayload(
   };
 }
 
+function normalizePickerQuery(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+export function getMaterialAssetPickerOptions(
+  assetManifestStore: AssetManifestStore,
+  query = "",
+  selectedUri = ""
+): MaterialAssetPickerOption[] {
+  const selectedPath = selectedUri
+    ? assetManifestStore.resolveCatalogUri(selectedUri)
+    : "";
+  const normalizedQuery = normalizePickerQuery(query);
+
+  return assetManifestStore.manifest.assets
+    .filter((entry) => entry.type === "material")
+    .map((entry) => {
+      const stableUri = assetManifestStore.stableUriForEntry(entry);
+      return {
+        id: entry.id,
+        label: entry.label,
+        path: entry.uri,
+        stableUri,
+        selected:
+          selectedUri === stableUri ||
+          selectedUri === entry.uri ||
+          selectedPath === entry.uri,
+      };
+    })
+    .filter((option) => {
+      if (!normalizedQuery) {
+        return true;
+      }
+      return [option.label, option.path, option.stableUri, option.id].some(
+        (value) => normalizePickerQuery(value).includes(normalizedQuery)
+      );
+    })
+    .sort(
+      (a, b) =>
+        a.label.localeCompare(b.label) ||
+        a.path.localeCompare(b.path) ||
+        a.id.localeCompare(b.id)
+    );
+}
+
 export function MaterialSlotEditor({
   testId,
   label,
@@ -150,6 +203,8 @@ export function MaterialSlotEditor({
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerQuery, setPickerQuery] = useState("");
   const hasValue = value !== undefined && value !== null;
   const embeddedMaterial = value?.kind === "standard" ? value : undefined;
   const materialAssetUri =
@@ -178,6 +233,15 @@ export function MaterialSlotEditor({
   const summary = hasValue && value
     ? describeMaterialGraph(value, assetManifestStore)
     : emptyLabel;
+  const materialPickerOptions = useMemo(
+    () =>
+      getMaterialAssetPickerOptions(
+        assetManifestStore,
+        pickerQuery,
+        materialAssetUri
+      ),
+    [assetManifestStore, materialAssetUri, pickerQuery]
+  );
   const canClear = canDisable ? hasValue : value?.kind === "material";
   const dropLabel = hasValue ? "Replace material asset" : "Assign material asset";
   const extractName =
@@ -203,6 +267,26 @@ export function MaterialSlotEditor({
 
   function clearSlot(): void {
     onChange(undefined);
+  }
+
+  function openPicker(): void {
+    setPickerQuery("");
+    setPickerOpen(true);
+  }
+
+  function closePicker(): void {
+    setPickerOpen(false);
+    setPickerQuery("");
+  }
+
+  function assignMaterialAsset(option: MaterialAssetPickerOption): void {
+    setTypeWarning(null);
+    closePicker();
+    onChange({
+      kind: "material",
+      type: "material",
+      uri: option.stableUri,
+    });
   }
 
   function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
@@ -337,6 +421,16 @@ export function MaterialSlotEditor({
             {idLabel}
           </span>
         )}
+        <button
+          type="button"
+          data-testid={`${testId}-picker-button`}
+          aria-label={`Select ${label} material asset`}
+          title="Select material asset"
+          onClick={openPicker}
+          className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded border border-subtle text-muted hover:bg-surface-hover hover:text-primary"
+        >
+          <CircleDot className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
         {canOpenAssignedMaterial && (
           <button
             type="button"
@@ -406,6 +500,104 @@ export function MaterialSlotEditor({
           </div>
         ))}
       </div>
+      {pickerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Select ${label} material asset`}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closePicker();
+            }
+          }}
+        >
+          <div
+            data-testid={`${testId}-picker`}
+            className="flex max-h-[calc(100vh-5rem)] w-[360px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+              <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
+                Select material
+              </span>
+              <button
+                type="button"
+                aria-label="Close material picker"
+                title="Close"
+                onClick={closePicker}
+                className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface hover:text-primary"
+              >
+                <X className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            </div>
+            <div className="border-b border-subtle px-3 py-2">
+              <div className="flex items-center gap-2 rounded border border-subtle bg-input px-2">
+                <Search
+                  className="h-3.5 w-3.5 shrink-0 text-muted"
+                  aria-hidden="true"
+                />
+                <input
+                  data-testid={`${testId}-picker-search`}
+                  type="search"
+                  autoFocus
+                  value={pickerQuery}
+                  placeholder="Search materials"
+                  onChange={(event) => setPickerQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      closePicker();
+                    }
+                  }}
+                  className="min-w-0 flex-1 bg-transparent py-1.5 text-body text-primary outline-none placeholder:text-muted"
+                />
+              </div>
+            </div>
+            <div
+              data-testid={`${testId}-picker-list`}
+              className="min-h-0 flex-1 overflow-y-auto py-1"
+            >
+              {materialPickerOptions.length === 0 ? (
+                <div
+                  data-testid={`${testId}-picker-empty`}
+                  className="px-3 py-5 text-center text-label text-muted"
+                >
+                  No material assets
+                </div>
+              ) : (
+                materialPickerOptions.map((option) => (
+                  <button
+                    type="button"
+                    key={option.id}
+                    data-testid={`${testId}-picker-option-${testIdPart(option.id)}`}
+                    data-selected={option.selected ? "true" : undefined}
+                    onClick={() => assignMaterialAsset(option)}
+                    className={`grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 text-left hover:bg-surface hover:text-primary ${
+                      option.selected
+                        ? "bg-accent-dim/50 text-primary"
+                        : "text-secondary"
+                    }`}
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-body">
+                        {option.label}
+                      </span>
+                      <span className="block truncate font-mono text-label text-muted">
+                        {option.stableUri}
+                      </span>
+                    </span>
+                    {option.selected && (
+                      <span className="rounded border border-accent/40 bg-accent-dim px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent">
+                        assigned
+                      </span>
+                    )}
+                  </button>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
