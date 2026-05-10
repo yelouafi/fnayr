@@ -88,7 +88,10 @@ export type GltfSubAssetItem = {
 
 export type FolderContentNode = TreeNode | GltfSubAssetItem;
 
-type AssetActionKind = "rename" | "replace" | "clear" | "delete";
+const ASSET_BROWSER_FILE_DRAG_MIME =
+  "application/x-fnayr-asset-browser-file";
+
+type AssetActionKind = "replace" | "clear" | "delete";
 
 type AssetActionState = {
   kind: AssetActionKind;
@@ -112,9 +115,6 @@ type AssetActionContext = {
 
 type AssetActionPreview = {
   canConfirm: boolean;
-  normalizedMovePath?: string | null;
-  destinationExists?: boolean;
-  samePath?: boolean;
   replacementUri?: string;
   replacementPath?: string;
   replacementType?: AssetType | null;
@@ -128,6 +128,13 @@ type AssetActionStatus = {
 
 type CreateMaterialActionState = {
   name: string;
+  busy: boolean;
+  error: string | null;
+};
+
+type AssetMoveConflictState = {
+  sourcePath: string;
+  targetPath: string;
   busy: boolean;
   error: string | null;
 };
@@ -216,6 +223,18 @@ export function normalizeAssetMovePath(
   return nextPath && nextPath !== currentPath ? nextPath : null;
 }
 
+export function normalizeAssetRenamePath(
+  currentPath: string,
+  input: string
+): string | null {
+  const trimmed = input.trim().replace(/^\/+/, "");
+  if (!trimmed || trimmed.includes("/") || trimmed.includes("\\")) {
+    return null;
+  }
+
+  return normalizeAssetMovePath(currentPath, trimmed);
+}
+
 function normalizeAssetMovePathCandidate(
   currentPath: string,
   input: string
@@ -228,6 +247,21 @@ function normalizeAssetMovePathCandidate(
   return trimmed.includes("/")
     ? trimmed
     : [folderPathForFile(currentPath), trimmed].filter(Boolean).join("/");
+}
+
+function assetPathInFolder(sourcePath: string, folderPath: string): string {
+  return [folderPath, fileNameForPath(sourcePath)].filter(Boolean).join("/");
+}
+
+function hasAssetFileDrag(dataTransfer: DataTransfer): boolean {
+  return Array.from(dataTransfer.types).includes(
+    ASSET_BROWSER_FILE_DRAG_MIME
+  );
+}
+
+function getAssetFileDragPath(dataTransfer: DataTransfer): string | null {
+  const path = dataTransfer.getData(ASSET_BROWSER_FILE_DRAG_MIME).trim();
+  return path && !path.includes("..") ? path : null;
 }
 
 function treeContainsFile(nodes: readonly TreeNode[], path: string): boolean {
@@ -270,8 +304,6 @@ function errorMessage(error: unknown, fallback: string): string {
 
 function actionLabel(kind: AssetActionKind): string {
   switch (kind) {
-    case "rename":
-      return "Rename / Move Asset";
     case "replace":
       return "Replace Scene References";
     case "clear":
@@ -283,8 +315,6 @@ function actionLabel(kind: AssetActionKind): string {
 
 function actionConfirmLabel(kind: AssetActionKind): string {
   switch (kind) {
-    case "rename":
-      return "Apply";
     case "replace":
       return "Replace";
     case "clear":
@@ -297,8 +327,6 @@ function actionConfirmLabel(kind: AssetActionKind): string {
 function actionIcon(kind: AssetActionKind, size = 14) {
   const props = { size, strokeWidth: 1.75 };
   switch (kind) {
-    case "rename":
-      return <Pencil {...props} />;
     case "replace":
       return <Replace {...props} />;
     case "clear":
@@ -518,7 +546,7 @@ type FileEntryProps = {
   diagnostics: AssetDiagnostic[];
   usageCount: number;
   onDelete: (path: string) => void;
-  onRename: (path: string) => void;
+  onRename: (path: string, nextName: string) => Promise<void>;
   onClearReferences: (path: string) => void;
   onReplaceReferences: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
@@ -552,6 +580,57 @@ function FileEntry({
     : node.path;
   const isGltfContainer = assetType === "glb" && subAssets.length > 0;
   const diagnosticStatus = getWorstDiagnosticStatus(diagnostics);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState(node.name);
+  const [renameError, setRenameError] = useState<string | null>(null);
+  const renameInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!renaming) {
+      setRenameDraft(node.name);
+      setRenameError(null);
+    }
+  }, [node.name, renaming]);
+
+  useEffect(() => {
+    if (!renaming) {
+      return;
+    }
+    renameInputRef.current?.focus();
+    renameInputRef.current?.select();
+  }, [renaming]);
+
+  const beginRename = () => {
+    setRenameDraft(node.name);
+    setRenameError(null);
+    setRenaming(true);
+  };
+
+  const cancelRename = () => {
+    setRenameDraft(node.name);
+    setRenameError(null);
+    setRenaming(false);
+  };
+
+  const commitRename = async () => {
+    const nextName = renameDraft.trim();
+    if (nextName === node.name) {
+      cancelRename();
+      return;
+    }
+    if (!normalizeAssetRenamePath(node.path, nextName)) {
+      setRenameError("Use a file name, not a path");
+      return;
+    }
+
+    try {
+      await onRename(node.path, nextName);
+      setRenaming(false);
+      setRenameError(null);
+    } catch (error) {
+      setRenameError(errorMessage(error, "Rename failed"));
+    }
+  };
 
   const setFileDragPayload = (e: React.DragEvent, subAsset?: GltfSubAsset) => {
     const inferredType = inferAssetType(node.name);
@@ -569,23 +648,40 @@ function FileEntry({
     if (typeMime) {
       e.dataTransfer.setData(typeMime, "1");
     }
-    e.dataTransfer.effectAllowed = "copy";
+    if (!subAsset) {
+      e.dataTransfer.setData(ASSET_BROWSER_FILE_DRAG_MIME, node.path);
+    }
+    e.dataTransfer.effectAllowed = subAsset ? "copy" : "copyMove";
   };
 
   return (
     <div className="w-[132px] shrink-0">
       <div
         data-testid={`asset-entry-${testIdPart(node.path)}`}
-        draggable
+        draggable={!renaming}
         onDragStart={(e) => setFileDragPayload(e)}
-        onClick={() => onInspectFile(node.path, assetType)}
+        onClick={() => {
+          if (!renaming) {
+            onInspectFile(node.path, assetType);
+          }
+        }}
         onDoubleClick={() => {
-          if (isGltfContainer) {
+          if (!renaming && isGltfContainer) {
             onOpenContainer(virtualGltfFolderPath(node.path));
           }
         }}
+        onKeyDown={(event) => {
+          if (event.key === "F2" && !renaming) {
+            event.preventDefault();
+            event.stopPropagation();
+            beginRename();
+          }
+        }}
+        tabIndex={0}
         title={isGltfContainer ? `${node.name} contents` : node.name}
-        className={`group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-grab text-label ${
+        className={`group relative flex h-[74px] flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle text-label outline-none focus-visible:border-focus ${
+          renaming ? "cursor-default" : "cursor-grab"
+        } ${
           selected
             ? "border-accent/50 bg-accent-dim text-primary"
             : "border-transparent"
@@ -602,9 +698,45 @@ function FileEntry({
             {iconForFile(node.name, 18)}
           </span>
         )}
-        <span className="w-full truncate text-center" title={node.name}>
-          {node.name}
-        </span>
+        {renaming ? (
+          <input
+            ref={renameInputRef}
+            data-testid={`asset-rename-input-${testIdPart(node.path)}`}
+            value={renameDraft}
+            onChange={(event) => {
+              setRenameDraft(event.target.value);
+              setRenameError(null);
+            }}
+            onBlur={() => {
+              void commitRename();
+            }}
+            onClick={(event) => event.stopPropagation()}
+            onMouseDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === "Enter") {
+                event.preventDefault();
+                void commitRename();
+              } else if (event.key === "Escape") {
+                event.preventDefault();
+                cancelRename();
+              }
+            }}
+            className="h-5 w-full rounded border border-focus bg-input px-1 text-center text-label text-primary outline-none"
+          />
+        ) : (
+          <span className="w-full truncate text-center" title={node.name}>
+            {node.name}
+          </span>
+        )}
+        {renameError && renaming && (
+          <span
+            className="absolute bottom-0.5 left-1 right-1 truncate rounded bg-danger-dim px-1 text-center text-[10px] leading-4 text-danger"
+            title={renameError}
+          >
+            {renameError}
+          </span>
+        )}
         {((diagnosticStatus && diagnosticStatus !== "ready") ||
           usageCount > 0 ||
           isGltfContainer) && (
@@ -642,56 +774,58 @@ function FileEntry({
             )}
           </div>
         )}
-        <div className="absolute right-1 top-1 flex items-center gap-0.5 rounded border border-subtle bg-panel/95 p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onRename(node.path);
-            }}
-            className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
-            title="Rename or move asset"
-          >
-            <Pencil size={10} strokeWidth={2} />
-          </button>
-          {usageCount > 0 && (
+        {!renaming && (
+          <div className="absolute right-1 top-1 flex items-center gap-0.5 rounded border border-subtle bg-panel/95 p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100">
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onReplaceReferences(node.path);
+                beginRename();
               }}
               className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
-              title="Replace scene references"
+              title="Rename asset"
             >
-              <Replace size={10} strokeWidth={2} />
+              <Pencil size={10} strokeWidth={2} />
             </button>
-          )}
-          {usageCount > 0 && (
+            {usageCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onReplaceReferences(node.path);
+                }}
+                className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-primary hover:bg-surface cursor-pointer"
+                title="Replace scene references"
+              >
+                <Replace size={10} strokeWidth={2} />
+              </button>
+            )}
+            {usageCount > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onClearReferences(node.path);
+                }}
+                className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim cursor-pointer"
+                title="Clear scene references"
+              >
+                <Unlink2 size={10} strokeWidth={2} />
+              </button>
+            )}
             <button
               type="button"
               onClick={(e) => {
                 e.stopPropagation();
-                onClearReferences(node.path);
+                onDelete(node.path);
               }}
               className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim cursor-pointer"
-              title="Clear scene references"
+              title="Remove asset"
             >
-              <Unlink2 size={10} strokeWidth={2} />
+              <Trash2 size={10} strokeWidth={2} />
             </button>
-          )}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onDelete(node.path);
-            }}
-            className="flex h-5 w-5 items-center justify-center rounded text-muted hover:text-danger hover:bg-danger-dim cursor-pointer"
-            title="Remove asset"
-          >
-            <Trash2 size={10} strokeWidth={2} />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -855,13 +989,11 @@ function AssetActionDialog({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const showInput = action.kind === "rename" || action.kind === "replace";
+  const showInput = action.kind === "replace";
   const confirmClass =
     action.kind === "delete" || action.kind === "clear"
       ? "border-danger/40 bg-danger-dim text-danger hover:bg-danger-dim/70"
       : "border-accent/40 bg-accent-dim text-accent hover:bg-accent-dim/70";
-  const inputLabel =
-    action.kind === "rename" ? "destination path" : "replacement uri or path";
   const confirmDisabled = !preview.canConfirm || action.busy;
 
   return (
@@ -897,7 +1029,7 @@ function AssetActionDialog({
           {showInput && (
             <label className="mb-3 block">
               <span className="mb-1 block text-label font-medium text-muted">
-                {inputLabel}
+                replacement uri or path
               </span>
               <input
                 data-testid="asset-action-input"
@@ -915,44 +1047,6 @@ function AssetActionDialog({
           )}
 
           <div className="grid gap-2">
-            {action.kind === "rename" && (
-              <div className="rounded border border-subtle bg-surface/40 px-2 py-1.5 text-label text-muted">
-                <div>
-                  Destination:{" "}
-                  <span className="font-mono text-secondary">
-                    {preview.normalizedMovePath ?? "Invalid path"}
-                  </span>
-                </div>
-                {preview.destinationExists && (
-                  <div className="mt-1 text-amber-300">
-                    Destination exists and will be replaced.
-                  </div>
-                )}
-                {preview.samePath && (
-                  <div className="mt-1 text-muted/70">
-                    Enter a different destination to move or rename.
-                  </div>
-                )}
-                {context.catalogEntries.length > 0 && (
-                  <div className="mt-1">
-                    Stable refs stay on{" "}
-                    <span className="font-mono text-secondary">
-                      {context.catalogEntries
-                        .map((entry) => entry.stableUri)
-                        .join(", ")}
-                    </span>
-                    .
-                  </div>
-                )}
-                {context.rawUsages.length > 0 && (
-                  <div className="mt-1 text-amber-300">
-                    Raw path refs become a scene edit; undo affects those refs,
-                    not the file move.
-                  </div>
-                )}
-              </div>
-            )}
-
             {action.kind === "replace" && (
               <div className="rounded border border-subtle bg-surface/40 px-2 py-1.5 text-label text-muted">
                 <div>
@@ -985,23 +1079,15 @@ function AssetActionDialog({
               </div>
             )}
 
-            {action.kind === "rename" ? (
-              <AssetUsageList
-                title="Raw scene refs rewritten"
-                usages={context.rawUsages}
-                emptyLabel="No raw path refs need rewriting."
-              />
-            ) : (
-              <AssetUsageList
-                title={
-                  action.kind === "delete"
-                    ? "Scene refs left unresolved"
-                    : "Scene refs affected"
-                }
-                usages={context.usages}
-                emptyLabel="No scene refs found."
-              />
-            )}
+            <AssetUsageList
+              title={
+                action.kind === "delete"
+                  ? "Scene refs left unresolved"
+                  : "Scene refs affected"
+              }
+              usages={context.usages}
+              emptyLabel="No scene refs found."
+            />
 
             {action.kind === "delete" && (
               <div className="rounded border border-subtle bg-surface/40 px-2 py-1.5 text-label text-muted">
@@ -1163,20 +1249,145 @@ function CreateMaterialDialog({
   );
 }
 
+function AssetMoveConflictDialog({
+  action,
+  onCancel,
+  onConfirm,
+}: {
+  action: AssetMoveConflictState;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+      <div
+        data-testid="asset-move-conflict-dialog"
+        className="flex w-full max-w-md flex-col overflow-hidden rounded border border-subtle bg-panel shadow-xl"
+      >
+        <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded border border-subtle bg-surface text-muted">
+            <Replace size={14} strokeWidth={1.75} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-body font-medium text-primary">
+              Replace Existing Asset
+            </div>
+            <div className="truncate text-label text-muted">
+              {fileNameForPath(action.targetPath)}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={action.busy}
+            className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted hover:bg-surface hover:text-primary disabled:cursor-default disabled:opacity-50"
+            title="Close"
+          >
+            <X size={13} strokeWidth={2} />
+          </button>
+        </div>
+
+        <div className="grid gap-2 px-3 py-3 text-label text-muted">
+          <div className="rounded border border-danger/30 bg-danger-dim px-2 py-1.5 text-danger">
+            An asset already exists at the destination. Replacing it will remove
+            that manifest entry and move this asset into its place.
+          </div>
+          <div className="rounded border border-subtle bg-surface/40 px-2 py-1.5">
+            <div>
+              From:{" "}
+              <span className="font-mono text-secondary">
+                {action.sourcePath}
+              </span>
+            </div>
+            <div className="mt-1">
+              To:{" "}
+              <span className="font-mono text-secondary">
+                {action.targetPath}
+              </span>
+            </div>
+          </div>
+          {action.error && (
+            <div
+              data-testid="asset-move-conflict-error"
+              className="rounded border border-danger/30 bg-danger-dim px-2 py-1.5 text-danger"
+            >
+              {action.error}
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-subtle px-3 py-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={action.busy}
+            className="cursor-pointer rounded border border-subtle px-2.5 py-1 text-label text-muted hover:bg-surface hover:text-primary disabled:cursor-default disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            data-testid="asset-move-conflict-confirm"
+            onClick={onConfirm}
+            disabled={action.busy}
+            className="cursor-pointer rounded border border-danger/40 bg-danger-dim px-2.5 py-1 text-label font-medium text-danger hover:bg-danger-dim/70 disabled:cursor-default disabled:opacity-50"
+          >
+            {action.busy ? "Working..." : "Replace"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 type FolderButtonProps = {
   option: FolderOption;
   selected: boolean;
   onSelect: (path: string) => void;
+  moveDropTargetPath: string | null;
+  onMoveDragOver: (
+    folder: FolderOption,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onMoveDragLeave: (
+    folder: FolderOption,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onMoveDrop: (
+    folder: FolderOption,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
 };
 
-function FolderButton({ option, selected, onSelect }: FolderButtonProps) {
+function FolderButton({
+  option,
+  selected,
+  onSelect,
+  moveDropTargetPath,
+  onMoveDragOver,
+  onMoveDragLeave,
+  onMoveDrop,
+}: FolderButtonProps) {
   const testId = option.path ? testIdPart(option.path) : "root";
+  const isMoveTarget = moveDropTargetPath === option.path;
+  const canDropAssets = option.virtualKind !== "glb";
   return (
     <button
       data-testid={`asset-folder-${testId}`}
       onClick={() => onSelect(option.path)}
+      onDragOver={
+        canDropAssets ? (event) => onMoveDragOver(option, event) : undefined
+      }
+      onDragLeave={
+        canDropAssets ? (event) => onMoveDragLeave(option, event) : undefined
+      }
+      onDrop={canDropAssets ? (event) => onMoveDrop(option, event) : undefined}
       className={`flex w-full items-center gap-1.5 px-2 py-1 text-left text-body hover:bg-surface/60 cursor-pointer ${
-        selected ? "bg-selected text-primary" : "text-secondary"
+        isMoveTarget
+          ? "bg-accent-dim text-accent"
+          : selected
+            ? "bg-selected text-primary"
+            : "text-secondary"
       }`}
       style={{ paddingLeft: `${8 + option.depth * 12}px` }}
       title={(option.sourcePath ?? option.path) || option.name}
@@ -1202,15 +1413,42 @@ type FolderCardProps = {
   node: TreeNode & { kind: "directory" };
   onSelect: (path: string) => void;
   selected: boolean;
+  moveDropTargetPath: string | null;
+  onMoveDragOver: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onMoveDragLeave: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onMoveDrop: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
 };
 
-function FolderCard({ node, onSelect, selected }: FolderCardProps) {
+function FolderCard({
+  node,
+  onSelect,
+  selected,
+  moveDropTargetPath,
+  onMoveDragOver,
+  onMoveDragLeave,
+  onMoveDrop,
+}: FolderCardProps) {
+  const isMoveTarget = moveDropTargetPath === node.path;
   return (
     <button
       data-testid={`asset-folder-card-${testIdPart(node.path)}`}
       onClick={() => onSelect(node.path)}
+      onDragOver={(event) => onMoveDragOver(node.path, event)}
+      onDragLeave={(event) => onMoveDragLeave(node.path, event)}
+      onDrop={(event) => onMoveDrop(node.path, event)}
       className={`flex h-[74px] w-[132px] shrink-0 flex-col items-center justify-center gap-1 rounded border px-2 py-2 text-secondary hover:text-primary hover:bg-surface/60 hover:border-subtle cursor-pointer text-label ${
-        selected
+        isMoveTarget
+          ? "border-accent/60 bg-accent-dim text-accent"
+          : selected
           ? "border-accent/50 bg-accent-dim text-primary"
           : "border-transparent"
       }`}
@@ -1231,7 +1469,7 @@ type FolderContentsProps = {
   assetDiagnostics: AssetDiagnostic[];
   usageCountForFile: (path: string) => number;
   onDelete: (path: string) => void;
-  onRename: (path: string) => void;
+  onRename: (path: string, nextName: string) => Promise<void>;
   onClearReferences: (path: string) => void;
   onReplaceReferences: (path: string) => void;
   onInspectFile: (path: string, assetType: AssetType | null) => void;
@@ -1250,6 +1488,19 @@ type FolderContentsProps = {
   selectedAssetPath?: string | null;
   selectedSubAssetPath?: string | null;
   selectedFolderPath?: string | null;
+  moveDropTargetPath: string | null;
+  onFolderMoveDragOver: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onFolderMoveDragLeave: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
+  onFolderMoveDrop: (
+    path: string,
+    event: React.DragEvent<HTMLButtonElement>
+  ) => void;
 };
 
 function FolderContents({
@@ -1269,6 +1520,10 @@ function FolderContents({
   selectedAssetPath,
   selectedSubAssetPath,
   selectedFolderPath,
+  moveDropTargetPath,
+  onFolderMoveDragOver,
+  onFolderMoveDragLeave,
+  onFolderMoveDrop,
 }: FolderContentsProps) {
   if (nodes.length === 0) {
     return (
@@ -1290,6 +1545,10 @@ function FolderContents({
             node={node}
             onSelect={onSelectFolder}
             selected={node.path === selectedFolderPath}
+            moveDropTargetPath={moveDropTargetPath}
+            onMoveDragOver={onFolderMoveDragOver}
+            onMoveDragLeave={onFolderMoveDragLeave}
+            onMoveDrop={onFolderMoveDrop}
           />
         ) : node.kind === "gltf-subasset" ? (
           <GltfSubAssetEntry
@@ -1361,6 +1620,11 @@ export function AssetBrowser({
     useState<AssetActionStatus | null>(null);
   const [createMaterialAction, setCreateMaterialAction] =
     useState<CreateMaterialActionState | null>(null);
+  const [moveConflictAction, setMoveConflictAction] =
+    useState<AssetMoveConflictState | null>(null);
+  const [moveDropTargetPath, setMoveDropTargetPath] = useState<string | null>(
+    null
+  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const assetManifestVersion = assetManifestStore.getSnapshot();
 
@@ -1452,26 +1716,6 @@ export function AssetBrowser({
       return null;
     }
 
-    if (assetAction.kind === "rename") {
-      const normalizedMovePath = normalizeAssetMovePath(
-        assetAction.path,
-        assetAction.input
-      );
-      const previewPath = normalizeAssetMovePathCandidate(
-        assetAction.path,
-        assetAction.input
-      );
-      const samePath = previewPath === assetAction.path;
-      return {
-        canConfirm: normalizedMovePath !== null && !samePath,
-        normalizedMovePath: previewPath,
-        samePath,
-        destinationExists: previewPath
-          ? !samePath && treeContainsFile(tree, previewPath)
-          : false,
-      };
-    }
-
     if (assetAction.kind === "replace") {
       const replacementInput = assetAction.input.trim();
       const replacementUri = replacementInput
@@ -1502,7 +1746,7 @@ export function AssetBrowser({
       canConfirm:
         assetAction.kind === "delete" || assetActionContext.usages.length > 0,
     };
-  }, [assetAction, assetActionContext, assetManifestStore, tree]);
+  }, [assetAction, assetActionContext, assetManifestStore]);
 
   const handleSelectFolder = (path: string) => {
     setSelectedFolderPath(path);
@@ -1648,7 +1892,7 @@ export function AssetBrowser({
     setAssetAction({
       kind,
       path,
-      input: kind === "rename" ? path : "",
+      input: "",
       busy: false,
       error: null,
     });
@@ -1671,8 +1915,93 @@ export function AssetBrowser({
     ]);
   }
 
-  function handleRename(path: string): void {
-    openAssetAction("rename", path);
+  async function moveAssetFile(sourcePath: string, targetPath: string): Promise<void> {
+    const previousUris = getAssetUrisForFile(assetManifestStore, sourcePath);
+    const type = assetTypeForFile(assetManifestStore, sourcePath);
+    await projectFolder.renameFile(sourcePath, targetPath);
+    thumbnailCache.invalidate(sourcePath);
+    thumbnailCache.invalidate(targetPath);
+
+    const replacedEntries = assetManifestStore.getEntriesByUri(targetPath);
+    if (replacedEntries.length > 0) {
+      assetManifestStore.removeEntriesByUri(targetPath);
+    }
+    const renamedEntries = assetManifestStore.renameUri(sourcePath, targetPath);
+    if (renamedEntries.length > 0 || replacedEntries.length > 0) {
+      await assetManifestStore.save();
+    }
+
+    commandStack.execute(
+      createReplaceAssetReferencesCommand(
+        world,
+        { uris: [sourcePath] },
+        { uri: targetPath },
+        `Update ${fileNameForPath(sourcePath)} references`
+      )
+    );
+
+    if (type) {
+      reloadAsset(type, [
+        ...previousUris,
+        ...getAssetUrisForFile(assetManifestStore, targetPath),
+      ]);
+    }
+
+    await refresh();
+    setSelectedFolderPath(folderPathForFile(targetPath));
+    await inspectFileAsset(
+      targetPath,
+      assetTypeForFile(assetManifestStore, targetPath)
+    );
+
+    const verb =
+      folderPathForFile(sourcePath) === folderPathForFile(targetPath)
+        ? "Renamed"
+        : "Moved";
+    setAssetActionStatus({
+      tone: "success",
+      message: `${verb} ${sourcePath} to ${targetPath}`,
+    });
+  }
+
+  async function requestAssetMove(
+    sourcePath: string,
+    targetPath: string,
+    options: { throwOnError?: boolean } = {}
+  ): Promise<void> {
+    if (sourcePath === targetPath) {
+      return;
+    }
+
+    setCreateMaterialAction(null);
+    setAssetAction(null);
+    if (treeContainsFile(tree, targetPath)) {
+      setMoveConflictAction({
+        sourcePath,
+        targetPath,
+        busy: false,
+        error: null,
+      });
+      return;
+    }
+
+    try {
+      await moveAssetFile(sourcePath, targetPath);
+    } catch (error) {
+      const message = errorMessage(error, "Failed to move asset");
+      setAssetActionStatus({ tone: "error", message });
+      if (options.throwOnError) {
+        throw error;
+      }
+    }
+  }
+
+  async function handleRename(path: string, nextName: string): Promise<void> {
+    const nextPath = normalizeAssetRenamePath(path, nextName);
+    if (!nextPath) {
+      throw new Error("Use a file name, not a path");
+    }
+    await requestAssetMove(path, nextPath, { throwOnError: true });
   }
 
   function handleClearReferences(path: string): void {
@@ -1685,6 +2014,30 @@ export function AssetBrowser({
 
   function handleDelete(path: string): void {
     openAssetAction("delete", path);
+  }
+
+  async function confirmMoveConflict(): Promise<void> {
+    if (!moveConflictAction || moveConflictAction.busy) {
+      return;
+    }
+
+    setMoveConflictAction((current) =>
+      current ? { ...current, busy: true, error: null } : current
+    );
+
+    try {
+      await moveAssetFile(
+        moveConflictAction.sourcePath,
+        moveConflictAction.targetPath
+      );
+      setMoveConflictAction(null);
+    } catch (error) {
+      const message = errorMessage(error, "Failed to move asset");
+      setMoveConflictAction((current) =>
+        current ? { ...current, busy: false, error: message } : current
+      );
+      setAssetActionStatus({ tone: "error", message });
+    }
   }
 
   async function confirmAssetAction(): Promise<void> {
@@ -1704,52 +2057,7 @@ export function AssetBrowser({
 
     try {
       let statusMessage = "";
-      if (assetAction.kind === "rename") {
-        const nextPath = assetActionPreview.normalizedMovePath;
-        if (!nextPath) {
-          throw new Error("Enter a different destination path");
-        }
-
-        const previousUris = assetActionContext.uris;
-        const type = assetActionContext.assetType;
-        await projectFolder.renameFile(assetAction.path, nextPath);
-        thumbnailCache.invalidate(assetAction.path);
-        thumbnailCache.invalidate(nextPath);
-        const replacedEntries = assetManifestStore.getEntriesByUri(nextPath);
-        if (replacedEntries.length > 0) {
-          assetManifestStore.removeEntriesByUri(nextPath);
-        }
-        const renamedEntries = assetManifestStore.renameUri(
-          assetAction.path,
-          nextPath
-        );
-        if (renamedEntries.length > 0 || replacedEntries.length > 0) {
-          await assetManifestStore.save();
-        }
-
-        commandStack.execute(
-          createReplaceAssetReferencesCommand(
-            world,
-            { uris: [assetAction.path] },
-            { uri: nextPath },
-            `Update ${fileNameForPath(assetAction.path)} references`
-          )
-        );
-
-        if (type) {
-          reloadAsset(type, [
-            ...previousUris,
-            ...getAssetUrisForFile(assetManifestStore, nextPath),
-          ]);
-        }
-        await refresh();
-        setSelectedFolderPath(folderPathForFile(nextPath));
-        await inspectFileAsset(
-          nextPath,
-          assetTypeForFile(assetManifestStore, nextPath)
-        );
-        statusMessage = `Renamed ${assetAction.path} to ${nextPath}`;
-      } else if (assetAction.kind === "replace") {
+      if (assetAction.kind === "replace") {
         const replacementUri = assetActionPreview.replacementUri ?? "";
         if (!replacementUri) {
           throw new Error("Enter a replacement asset URI or path");
@@ -1811,6 +2119,50 @@ export function AssetBrowser({
       );
       setAssetActionStatus({ tone: "error", message });
     }
+  }
+
+  function handleFolderMoveDragOver(
+    targetFolderPath: string,
+    event: React.DragEvent
+  ): void {
+    if (!hasAssetFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    setMoveDropTargetPath(targetFolderPath);
+  }
+
+  function handleFolderMoveDragLeave(
+    targetFolderPath: string,
+    event: React.DragEvent
+  ): void {
+    if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+      setMoveDropTargetPath((current) =>
+        current === targetFolderPath ? null : current
+      );
+    }
+  }
+
+  function handleFolderMoveDrop(
+    targetFolderPath: string,
+    event: React.DragEvent
+  ): void {
+    if (!hasAssetFileDrag(event.dataTransfer)) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    setMoveDropTargetPath(null);
+
+    const sourcePath = getAssetFileDragPath(event.dataTransfer);
+    if (!sourcePath) {
+      return;
+    }
+
+    const targetPath = assetPathInFolder(sourcePath, targetFolderPath);
+    void requestAssetMove(sourcePath, targetPath);
   }
 
   const handleDragOver = (e: React.DragEvent) => {
@@ -1992,6 +2344,16 @@ export function AssetBrowser({
                 option={option}
                 selected={option.path === selectedFolder.path}
                 onSelect={handleSelectFolder}
+                moveDropTargetPath={moveDropTargetPath}
+                onMoveDragOver={(folder, event) =>
+                  handleFolderMoveDragOver(folder.path, event)
+                }
+                onMoveDragLeave={(folder, event) =>
+                  handleFolderMoveDragLeave(folder.path, event)
+                }
+                onMoveDrop={(folder, event) =>
+                  handleFolderMoveDrop(folder.path, event)
+                }
               />
             ))}
           </div>
@@ -2016,6 +2378,10 @@ export function AssetBrowser({
               selectedAssetPath={selectedAssetPath}
               selectedSubAssetPath={selectedSubAssetPath}
               selectedFolderPath={inspectedFolderPath}
+              moveDropTargetPath={moveDropTargetPath}
+              onFolderMoveDragOver={handleFolderMoveDragOver}
+              onFolderMoveDragLeave={handleFolderMoveDragLeave}
+              onFolderMoveDrop={handleFolderMoveDrop}
             />
           </div>
         </div>
@@ -2044,6 +2410,13 @@ export function AssetBrowser({
           onNameChange={updateCreateMaterialName}
           onCancel={() => setCreateMaterialAction(null)}
           onConfirm={() => void confirmCreateMaterial()}
+        />
+      )}
+      {moveConflictAction && (
+        <AssetMoveConflictDialog
+          action={moveConflictAction}
+          onCancel={() => setMoveConflictAction(null)}
+          onConfirm={() => void confirmMoveConflict()}
         />
       )}
     </div>

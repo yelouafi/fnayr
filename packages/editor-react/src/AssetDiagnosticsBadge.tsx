@@ -52,6 +52,12 @@ export function getWorstDiagnosticStatus(
     )[0];
 }
 
+export function shouldShowAssetStatus(
+  status: AssetDiagnosticStatus | null | undefined
+): status is Exclude<AssetDiagnosticStatus, "ready"> {
+  return status !== null && status !== undefined && status !== "ready";
+}
+
 export function getAssetReferenceUris(
   assetManifestStore: AssetManifestStore,
   uri: string
@@ -70,6 +76,69 @@ export function getAssetReferenceUris(
     : "";
 
   return Array.from(new Set([uri, resolvedUri, stableUri].filter(Boolean)));
+}
+
+function fileNameForAssetPath(path: string): string {
+  const cleaned = path.split("#")[0]?.split("?")[0] ?? path;
+  return cleaned.split("/").filter(Boolean).pop() ?? path;
+}
+
+export type AssetReferenceDisplay = {
+  label: string;
+  path: string;
+  title: string;
+  uri: string;
+};
+
+export function getAssetReferenceDisplay(
+  assetManifestStore: AssetManifestStore,
+  uri: string
+): AssetReferenceDisplay {
+  if (!uri) {
+    return {
+      label: "None",
+      path: "",
+      title: "No asset assigned",
+      uri,
+    };
+  }
+
+  const resolvedUri = assetManifestStore.resolveCatalogUri(uri);
+  const catalogEntry = uri.startsWith("asset:")
+    ? assetManifestStore.getEntry(uri.slice("asset:".length))
+    : assetManifestStore.getEntryByUri(resolvedUri) ??
+      assetManifestStore.getEntryByUri(uri);
+  const stableUri = catalogEntry
+    ? assetManifestStore.stableUriForEntry(catalogEntry)
+    : uri.startsWith("asset:")
+      ? uri
+      : "";
+  const path =
+    resolvedUri && resolvedUri !== uri
+      ? resolvedUri
+      : uri.startsWith("asset:")
+        ? ""
+        : uri;
+  const label =
+    catalogEntry?.label?.trim() ||
+    (path ? fileNameForAssetPath(path) : fileNameForAssetPath(uri)) ||
+    uri;
+  const title = Array.from(
+    new Set(
+      [
+        label,
+        path && path !== label ? path : "",
+        stableUri ? `Stable id: ${stableUri}` : "",
+      ].filter(Boolean)
+    )
+  ).join("\n");
+
+  return {
+    label,
+    path,
+    title,
+    uri,
+  };
 }
 
 export function canInspectAssetPath(path: string): boolean {
@@ -165,7 +234,7 @@ export function AssetDiagnosticIcon({
 
 export function AssetStatusBadge({
   status,
-  label = assetDiagnosticStatusLabel(status),
+  label,
   testId,
   title,
   className = "",
@@ -176,6 +245,10 @@ export function AssetStatusBadge({
   title?: string;
   className?: string;
 }) {
+  if (!shouldShowAssetStatus(status)) {
+    return null;
+  }
+
   return (
     <span
       data-testid={testId}
@@ -185,7 +258,7 @@ export function AssetStatusBadge({
       title={title}
     >
       <AssetDiagnosticIcon status={status} />
-      {label}
+      {label ?? assetDiagnosticStatusLabel(status)}
     </span>
   );
 }

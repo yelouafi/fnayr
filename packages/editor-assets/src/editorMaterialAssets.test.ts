@@ -103,4 +103,146 @@ describe("editor material assets", () => {
       color: [0.8, 0.8, 0.8, 1],
     });
   });
+
+  it("falls back to embedded material data when the catalog entry is missing", () => {
+    const folder = makeProjectFolder();
+    const store = makeStore(folder);
+
+    const graph = getEditorMaterialGraph(store, "default", true);
+
+    expect(graph).toMatchObject({
+      kind: "standard",
+      color: [0.8, 0.8, 0.8, 1],
+    });
+  });
+
+  it("can return bootstrap fallback stable refs before the catalog is ready", () => {
+    const folder = makeProjectFolder();
+    const store = makeStore(folder);
+
+    const graph = getEditorMaterialGraph(store, "default", true, {
+      allowMissingCatalogRef: true,
+    });
+
+    expect(graph).toEqual({
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-default-material",
+    });
+  });
+
+  it("resolves default editor materials by stable id after their files move", () => {
+    const folder = makeProjectFolder();
+    const store = makeStore(folder);
+    store.setRaw({
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/red",
+          label: "Red",
+        },
+      ],
+    });
+
+    const graph = getEditorMaterialGraph(store, "box", true);
+
+    expect(graph).toEqual({
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-box-material",
+    });
+  });
+
+  it("does not recreate a moved default editor material at its original path", async () => {
+    const existingFiles = new Set([
+      "materials/red",
+      editorMaterialAssetSpecs.ground.path,
+      editorMaterialAssetSpecs.default.path,
+    ]);
+    const folder = makeProjectFolder(existingFiles);
+    const store = makeStore(folder);
+    store.setRaw({
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/red",
+          label: "Red",
+        },
+        {
+          id: "materials-ground-material",
+          type: "material",
+          uri: editorMaterialAssetSpecs.ground.path,
+          label: "Ground Material",
+        },
+        {
+          id: "materials-default-material",
+          type: "material",
+          uri: editorMaterialAssetSpecs.default.path,
+          label: "Default Material",
+        },
+      ],
+    });
+
+    const graphs = await ensureEditorMaterialAssets(folder, store);
+
+    expect(graphs.box).toEqual({
+      kind: "material",
+      type: "material",
+      uri: "asset:materials-box-material",
+    });
+    expect(store.getEntry("materials-box-material")).toMatchObject({
+      uri: "materials/red",
+      label: "Red",
+    });
+    expect(
+      store.getEntryByUri(editorMaterialAssetSpecs.box.path)
+    ).toBeUndefined();
+    expect(folder.writeTextFile).not.toHaveBeenCalled();
+  });
+
+  it("restores a moved default editor material at its manifest path", async () => {
+    const existingFiles = new Set([
+      editorMaterialAssetSpecs.ground.path,
+      editorMaterialAssetSpecs.default.path,
+    ]);
+    const folder = makeProjectFolder(existingFiles);
+    const store = makeStore(folder);
+    store.setRaw({
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/red",
+          label: "Red",
+        },
+        {
+          id: "materials-ground-material",
+          type: "material",
+          uri: editorMaterialAssetSpecs.ground.path,
+          label: "Ground Material",
+        },
+        {
+          id: "materials-default-material",
+          type: "material",
+          uri: editorMaterialAssetSpecs.default.path,
+          label: "Default Material",
+        },
+      ],
+    });
+
+    await ensureEditorMaterialAssets(folder, store);
+
+    expect(folder.writeTextFile).toHaveBeenCalledWith(
+      "materials/red",
+      expect.stringContaining('"color": ['),
+      "application/json"
+    );
+    expect(folder.writeTextFile).not.toHaveBeenCalledWith(
+      editorMaterialAssetSpecs.box.path,
+      expect.any(String),
+      expect.any(String)
+    );
+  });
 });

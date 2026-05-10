@@ -104,4 +104,38 @@ describe("MaterialSlotEditor helpers", () => {
       )
     ).toBe("Material asset, Painted Metal");
   });
+
+  it("describes material asset refs with the renamed generated label", () => {
+    const store = makeStore();
+    store.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/box.material.json",
+          label: "Box Material",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+      ],
+    });
+
+    store.renameUri(
+      "materials/box.material.json",
+      "materials/red-box.material.json"
+    );
+
+    expect(
+      describeMaterialGraph(
+        {
+          kind: "material",
+          type: "material",
+          uri: "asset:materials-box-material",
+        },
+        store
+      )
+    ).toBe("Material asset, Red Box Material");
+  });
 });

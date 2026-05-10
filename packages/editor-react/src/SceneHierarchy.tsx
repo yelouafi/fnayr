@@ -2,8 +2,11 @@ import {
   useState,
   useRef,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
+  type CSSProperties,
+  type RefObject,
   type ReactNode,
 } from "react";
 import {
@@ -110,12 +113,77 @@ export const EMPTY_SCENE_ENTITY_PRESET: SceneEntityPreset =
 export const SCENE_ENTITY_PRESETS: SceneEntityPreset[] = ENTITY_TEMPLATES;
 
 function AddEntityTemplateMenu({
+  anchorRef,
   onCreate,
 }: {
+  anchorRef: RefObject<HTMLElement>;
   onCreate: (template: EntityTemplateSpec) => void;
 }) {
+  const [style, setStyle] = useState<CSSProperties>({
+    visibility: "hidden",
+  });
+
+  useLayoutEffect(() => {
+    function updatePosition(): void {
+      const anchor = anchorRef.current;
+      if (!anchor) {
+        return;
+      }
+
+      const rect = anchor.getBoundingClientRect();
+      const gap = 6;
+      const viewportPadding = 8;
+      const viewportWidth = document.documentElement.clientWidth;
+      const viewportHeight = document.documentElement.clientHeight;
+      const menuWidth = Math.min(220, viewportWidth - viewportPadding * 2);
+      const menuMaxHeight = 320;
+      const menuMinHeight = 120;
+      const spaceBelow = viewportHeight - rect.bottom - gap - viewportPadding;
+      const spaceAbove = rect.top - gap - viewportPadding;
+      const openAbove = spaceBelow < menuMinHeight && spaceAbove > spaceBelow;
+      const maxHeight = Math.min(
+        menuMaxHeight,
+        Math.max(menuMinHeight, openAbove ? spaceAbove : spaceBelow)
+      );
+      const left = Math.min(
+        Math.max(viewportPadding, rect.right - menuWidth),
+        viewportWidth - menuWidth - viewportPadding
+      );
+
+      setStyle(
+        openAbove
+          ? {
+              bottom: viewportHeight - rect.top + gap,
+              left,
+              maxHeight,
+              visibility: "visible",
+              width: menuWidth,
+            }
+          : {
+              left,
+              maxHeight,
+              top: rect.bottom + gap,
+              visibility: "visible",
+              width: menuWidth,
+            }
+      );
+    }
+
+    updatePosition();
+    window.addEventListener("resize", updatePosition);
+    window.addEventListener("scroll", updatePosition, true);
+    return () => {
+      window.removeEventListener("resize", updatePosition);
+      window.removeEventListener("scroll", updatePosition, true);
+    };
+  }, [anchorRef]);
+
   return (
-    <div className="absolute right-0 top-full mt-1.5 max-h-80 min-w-[170px] overflow-auto rounded-md border border-border bg-panel py-1 shadow-xl shadow-black/40 z-20">
+    <div
+      data-testid="add-entity-template-menu"
+      className="fixed z-50 overflow-auto rounded-md border border-border bg-panel py-1 shadow-xl shadow-black/40"
+      style={style}
+    >
       {ENTITY_TEMPLATES.map((template) => (
         <button
           key={template.id}
@@ -1062,6 +1130,7 @@ export function SceneHierarchy() {
             </button>
             {isChildAddMenuOpen(entity) && (
               <AddEntityTemplateMenu
+                anchorRef={addMenuRef}
                 onCreate={(template) => handleCreateEntity(template, entity)}
               />
             )}
@@ -1141,7 +1210,10 @@ export function SceneHierarchy() {
             <Plus size={13} strokeWidth={2} />
           </button>
           {isRootAddMenuOpen() && (
-            <AddEntityTemplateMenu onCreate={(template) => handleCreateEntity(template)} />
+            <AddEntityTemplateMenu
+              anchorRef={addMenuRef}
+              onCreate={(template) => handleCreateEntity(template)}
+            />
           )}
         </div>
       </div>

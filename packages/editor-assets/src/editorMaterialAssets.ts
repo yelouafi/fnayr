@@ -64,12 +64,20 @@ export type EditorMaterialGraphs = Record<
   MaterialGraphData
 >;
 
+export type EditorMaterialGraphOptions = {
+  allowMissingCatalogRef?: boolean;
+};
+
 function materialRef(uri: string): MaterialAssetRefData {
   return {
     kind: "material",
     type: "material",
     uri,
   };
+}
+
+function stableIdFromUri(uri: string): string | undefined {
+  return uri.startsWith("asset:") ? uri.slice("asset:".length) : undefined;
 }
 
 function manifestSnapshot(assetManifestStore: AssetManifestStore): string {
@@ -91,25 +99,55 @@ async function fileExists(
 export function getEditorMaterialGraph(
   assetManifestStore: AssetManifestStore,
   key: EditorMaterialAssetKey,
-  projectOpen = true
+  projectOpen = true,
+  options: EditorMaterialGraphOptions = {}
 ): MaterialGraphData {
   const spec = editorMaterialAssetSpecs[key];
   if (!projectOpen) {
     return cloneStandardMaterialData(spec.material);
   }
-  return materialRef(
-    assetManifestStore.getStableUriForPath(spec.path) ?? spec.fallbackStableUri
-  );
+
+  const stableId = stableIdFromUri(spec.fallbackStableUri);
+  if (stableId && assetManifestStore.getEntry(stableId)) {
+    return materialRef(spec.fallbackStableUri);
+  }
+
+  const stableUri = assetManifestStore.getStableUriForPath(spec.path);
+  if (stableUri) {
+    return materialRef(stableUri);
+  }
+
+  if (options.allowMissingCatalogRef) {
+    return materialRef(spec.fallbackStableUri);
+  }
+
+  return cloneStandardMaterialData(spec.material);
 }
 
 export function getEditorMaterialGraphs(
   assetManifestStore: AssetManifestStore,
-  projectOpen = true
+  projectOpen = true,
+  options: EditorMaterialGraphOptions = {}
 ): EditorMaterialGraphs {
   return {
-    box: getEditorMaterialGraph(assetManifestStore, "box", projectOpen),
-    ground: getEditorMaterialGraph(assetManifestStore, "ground", projectOpen),
-    default: getEditorMaterialGraph(assetManifestStore, "default", projectOpen),
+    box: getEditorMaterialGraph(
+      assetManifestStore,
+      "box",
+      projectOpen,
+      options
+    ),
+    ground: getEditorMaterialGraph(
+      assetManifestStore,
+      "ground",
+      projectOpen,
+      options
+    ),
+    default: getEditorMaterialGraph(
+      assetManifestStore,
+      "default",
+      projectOpen,
+      options
+    ),
   };
 }
 
@@ -123,22 +161,30 @@ export async function ensureEditorMaterialAssets(
 
   let manifestChanged = false;
   for (const spec of Object.values(editorMaterialAssetSpecs)) {
-    if (!(await fileExists(projectFolder, spec.path))) {
+    const stableId = stableIdFromUri(spec.fallbackStableUri);
+    const stableEntry = stableId
+      ? assetManifestStore.getEntry(stableId)
+      : undefined;
+    const path = stableEntry?.uri ?? spec.path;
+
+    if (!(await fileExists(projectFolder, path))) {
       await projectFolder.writeTextFile(
-        spec.path,
+        path,
         stringifyMaterialAsset(materialAssetFromStandardMaterial(spec.material)),
         "application/json"
       );
     }
 
-    const before = manifestSnapshot(assetManifestStore);
-    assetManifestStore.upsertImportedAsset({
-      uri: spec.path,
-      type: "material",
-      label: spec.label,
-      meta: editorGeneratedMaterialMeta("default-scene", { protected: true }),
-    });
-    manifestChanged ||= before !== manifestSnapshot(assetManifestStore);
+    if (!stableEntry) {
+      const before = manifestSnapshot(assetManifestStore);
+      assetManifestStore.upsertImportedAsset({
+        uri: spec.path,
+        type: "material",
+        label: spec.label,
+        meta: editorGeneratedMaterialMeta("default-scene", { protected: true }),
+      });
+      manifestChanged ||= before !== manifestSnapshot(assetManifestStore);
+    }
   }
 
   if (manifestChanged) {

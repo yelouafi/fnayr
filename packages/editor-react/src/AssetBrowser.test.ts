@@ -12,6 +12,7 @@ import {
   createFolderBreadcrumbs,
   getDiagnosticsForAssetUris,
   normalizeAssetMovePath,
+  normalizeAssetRenamePath,
   virtualGltfFolderPath,
 } from "./AssetBrowser";
 
@@ -231,5 +232,18 @@ describe("AssetBrowser helpers", () => {
       null
     );
     expect(normalizeAssetMovePath("textures/old.png", "../bad.png")).toBeNull();
+  });
+
+  it("normalizes inline asset rename values as filenames only", () => {
+    expect(normalizeAssetRenamePath("textures/old.png", "new.png")).toBe(
+      "textures/new.png"
+    );
+    expect(
+      normalizeAssetRenamePath("textures/old.png", "textures/new.png")
+    ).toBeNull();
+    expect(
+      normalizeAssetRenamePath("textures/old.png", "../bad.png")
+    ).toBeNull();
+    expect(normalizeAssetRenamePath("textures/old.png", "old.png")).toBeNull();
   });
 });

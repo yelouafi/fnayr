@@ -24,6 +24,7 @@ import {
 function makeAssetManifestStore(): AssetManifestStore {
   return {
     manifest: { version: 1, assets: [] },
+    getEntry: vi.fn(() => undefined),
     getStableUriForPath: vi.fn((path: string) =>
       path === "materials/default.material.json"
         ? "asset:materials-default"

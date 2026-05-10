@@ -44,6 +44,47 @@ function labelFromPath(path: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
+function humanizeLabel(value: string): string {
+  return value
+    .trim()
+    .replace(/[_\-.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\b[a-z]/g, (letter) => letter.toUpperCase());
+}
+
+function materialStemFromLabel(label: string): string {
+  return label.endsWith(".material")
+    ? label.slice(0, -".material".length)
+    : label;
+}
+
+function renamedLabelForPath(
+  currentLabel: string,
+  fromUri: string,
+  toUri: string
+): string {
+  const previousLabel = labelFromPath(fromUri);
+  const nextLabel = labelFromPath(toUri);
+  const previousMaterialStem = materialStemFromLabel(previousLabel);
+  const nextMaterialStem = materialStemFromLabel(nextLabel);
+  const candidates: Array<[string, string]> = [
+    [previousLabel, nextLabel],
+    [humanizeLabel(previousLabel), humanizeLabel(nextLabel)],
+  ];
+
+  if (previousMaterialStem !== previousLabel) {
+    candidates.push(
+      [humanizeLabel(previousMaterialStem), humanizeLabel(nextMaterialStem)],
+      [
+        `${humanizeLabel(previousMaterialStem)} Material`,
+        `${humanizeLabel(nextMaterialStem)} Material`,
+      ]
+    );
+  }
+
+  return candidates.find(([label]) => label === currentLabel)?.[1] ?? currentLabel;
+}
+
 function assetIdFromPath(path: string): string {
   const withoutExtension = path
     .split("/")
@@ -192,8 +233,6 @@ export class AssetManifestStore {
       return [];
     }
 
-    const previousDefaultLabel = labelFromPath(fromUri);
-    const nextDefaultLabel = labelFromPath(toUri);
     const renamed: AssetManifestEntry[] = [];
     let changed = false;
 
@@ -203,10 +242,7 @@ export class AssetManifestStore {
           ? {
               ...entry,
               uri: toUri,
-              label:
-                entry.label === previousDefaultLabel
-                  ? nextDefaultLabel
-                  : entry.label,
+              label: renamedLabelForPath(entry.label, fromUri, toUri),
             }
           : entry;
       const dependencies = nextEntry.dependencies.map((dependency) =>

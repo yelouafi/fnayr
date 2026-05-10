@@ -26,6 +26,7 @@ import {
   assetDiagnosticErrors,
   assetDiagnosticsTitle,
   canInspectAssetPath,
+  getAssetReferenceDisplay,
   getAssetReferenceUris,
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
@@ -89,13 +90,7 @@ export function getCatalogLabel(
   assetManifestStore: AssetManifestStore,
   uri: string
 ): string {
-  const catalogPrefix = "asset:";
-  const entry = uri.startsWith(catalogPrefix)
-    ? assetManifestStore.getEntry(uri.slice(catalogPrefix.length))
-    : assetManifestStore.getEntryByUri(
-        assetManifestStore.resolveCatalogUri(uri)
-      ) ?? assetManifestStore.getEntryByUri(uri);
-  return entry?.label ?? entry?.id ?? uri;
+  return getAssetReferenceDisplay(assetManifestStore, uri).label;
 }
 
 export function describeMaterialGraph(
@@ -177,6 +172,9 @@ export function MaterialSlotEditor({
   );
   const materialStatus = getWorstDiagnosticStatus(materialDiagnostics);
   const diagnosticErrors = assetDiagnosticErrors(materialDiagnostics);
+  const materialAssetDisplay = materialAssetUri
+    ? getAssetReferenceDisplay(assetManifestStore, materialAssetUri)
+    : null;
   const summary = hasValue && value
     ? describeMaterialGraph(value, assetManifestStore)
     : emptyLabel;
@@ -387,8 +385,11 @@ export function MaterialSlotEditor({
         }`}
       >
         <div className="flex min-h-8 items-center gap-2 rounded border border-dashed border-subtle px-2 py-1.5">
-          <span className="min-w-0 flex-1 truncate text-label text-muted">
-            {materialAssetUri || dropLabel}
+          <span
+            className="min-w-0 flex-1 truncate text-label text-muted"
+            title={materialAssetDisplay?.title ?? dropLabel}
+          >
+            {materialAssetDisplay?.label ?? dropLabel}
           </span>
           {value?.kind === "standard" && (
             <span className="shrink-0 rounded border border-subtle bg-surface px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted">

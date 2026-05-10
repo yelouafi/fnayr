@@ -7,8 +7,10 @@ import {
   type ProjectFolder,
 } from "@fnayr/editor-assets";
 import {
+  getAssetReferenceDisplay,
   getAssetReferenceUris,
   getDiagnosticsForAssetReference,
+  shouldShowAssetStatus,
 } from "./AssetDiagnosticsBadge";
 
 function makeProjectFolder(): ProjectFolder {
@@ -111,5 +113,39 @@ describe("AssetDiagnosticsBadge helpers", () => {
         "mesh/Body"
       )
     ).toEqual([matchingStable, matchingResolved]);
+  });
+
+  it("formats stable asset refs with the catalog label and project path", () => {
+    const store = makeAssetManifestStore();
+    store.setManifest({
+      version: 1,
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/red",
+          label: "Red",
+          tags: [],
+          dependencies: [],
+          meta: {},
+        },
+      ],
+    });
+
+    expect(
+      getAssetReferenceDisplay(store, "asset:materials-box-material")
+    ).toEqual({
+      label: "Red",
+      path: "materials/red",
+      title: "Red\nmaterials/red\nStable id: asset:materials-box-material",
+      uri: "asset:materials-box-material",
+    });
+  });
+
+  it("treats ready asset status as non-visual", () => {
+    expect(shouldShowAssetStatus("ready")).toBe(false);
+    expect(shouldShowAssetStatus("loading")).toBe(true);
+    expect(shouldShowAssetStatus("error")).toBe(true);
+    expect(shouldShowAssetStatus(null)).toBe(false);
   });
 });

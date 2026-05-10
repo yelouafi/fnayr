@@ -403,6 +403,64 @@ describe("AssetManifestStore", () => {
     expect(store.resolveCatalogUri("asset:base")).toBe("textures/renamed.png");
   });
 
+  it("updates generated material labels when renamed", () => {
+    const folder = makeProjectFolder();
+    const store = new AssetManifestStore(
+      folder,
+      new AssetManager(),
+      new AssetUriResolver(folder)
+    );
+
+    store.setRaw({
+      assets: [
+        {
+          id: "materials-box-material",
+          type: "material",
+          uri: "materials/box.material.json",
+          label: "Box Material",
+        },
+        {
+          id: "materials-painted-metal",
+          type: "material",
+          uri: "materials/painted-metal.material.json",
+          label: "Painted Metal",
+        },
+        {
+          id: "materials-custom",
+          type: "material",
+          uri: "materials/custom.material.json",
+          label: "Hand Authored Label",
+        },
+      ],
+    });
+
+    store.renameUri(
+      "materials/box.material.json",
+      "materials/red-box.material.json"
+    );
+    store.renameUri(
+      "materials/painted-metal.material.json",
+      "materials/blue-metal.material.json"
+    );
+    store.renameUri(
+      "materials/custom.material.json",
+      "materials/renamed-custom.material.json"
+    );
+
+    expect(store.getEntry("materials-box-material")).toMatchObject({
+      uri: "materials/red-box.material.json",
+      label: "Red Box Material",
+    });
+    expect(store.getEntry("materials-painted-metal")).toMatchObject({
+      uri: "materials/blue-metal.material.json",
+      label: "Blue Metal",
+    });
+    expect(store.getEntry("materials-custom")).toMatchObject({
+      uri: "materials/renamed-custom.material.json",
+      label: "Hand Authored Label",
+    });
+  });
+
   it("composes stable manifest URIs with the project folder resolver", async () => {
     const folder = makeProjectFolder();
     const assetManager = new AssetManager();

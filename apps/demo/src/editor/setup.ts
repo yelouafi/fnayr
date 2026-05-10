@@ -183,7 +183,8 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const projectConnected = await projectConnectionReady;
   const editorMaterials = getEditorMaterialGraphs(
     assetManifestStore,
-    projectConnected
+    projectConnected,
+    { allowMissingCatalogRef: true }
   );
   const sceneController = new EditorSceneController({
     registry: editorRegistry,

@@ -35,7 +35,9 @@ import {
   AssetStatusBadge,
   assetDiagnosticStatusClass,
   assetDiagnosticStatusLabel,
+  getAssetReferenceDisplay,
   getWorstDiagnosticStatus,
+  shouldShowAssetStatus,
 } from "./AssetDiagnosticsBadge";
 import { AssetInspector } from "./AssetInspector";
 import { useAssetInspector } from "./AssetInspectorContext";
@@ -163,7 +165,12 @@ function AssetDiagnosticsPanel({
   diagnostics: AssetDiagnostic[];
   onRetry: (diagnostic: AssetDiagnostic) => void;
 }) {
-  if (diagnostics.length === 0) {
+  const assetManifestStore = useAssetManifestStore();
+  const visibleDiagnostics = diagnostics.filter((diagnostic) =>
+    shouldShowAssetStatus(diagnostic.status)
+  );
+
+  if (visibleDiagnostics.length === 0) {
     return null;
   }
 
@@ -176,55 +183,86 @@ function AssetDiagnosticsPanel({
         <span>Assets</span>
       </div>
       <div className="flex flex-col gap-1.5">
-        {diagnostics.map((diagnostic) => (
-          <div
+        {visibleDiagnostics.map((diagnostic) => (
+          <AssetDiagnosticRow
             key={`${diagnostic.componentType}:${diagnostic.pathKey}:${diagnostic.uri}:${diagnostic.sub ?? ""}`}
-            data-testid={`asset-diagnostic-${diagnostic.componentType}-${diagnostic.pathKey.replace(/[^a-zA-Z0-9_-]+/g, "-")}`}
-            className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded border border-subtle bg-surface/40 px-2 py-1.5"
-          >
-            <div className="min-w-0">
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${assetDiagnosticStatusClass(
-                    diagnostic.status
-                  )}`}
-                >
-                  <AssetDiagnosticIcon status={diagnostic.status} />
-                  {assetDiagnosticStatusLabel(diagnostic.status)}
-                </span>
-                <span className="truncate text-label font-medium text-secondary">
-                  {diagnostic.label}
-                </span>
-              </div>
-              <div className="mt-1 grid gap-0.5 text-label text-muted">
-                <div className="min-w-0 truncate font-mono">
-                  {diagnostic.type}:{diagnostic.uri}
-                  {diagnostic.sub ? `#${diagnostic.sub}` : ""}
-                </div>
-                {diagnostic.resolvedUri !== diagnostic.uri && (
-                  <div className="min-w-0 truncate font-mono text-muted/80">
-                    {diagnostic.resolvedUri}
-                  </div>
-                )}
-                {diagnostic.error && (
-                  <div className="min-w-0 text-danger">
-                    {diagnostic.error}
-                  </div>
-                )}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => onRetry(diagnostic)}
-              disabled={diagnostic.status !== "error"}
-              title="Retry asset"
-              className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-primary disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted"
-            >
-              <RefreshCw size={12} strokeWidth={2} />
-            </button>
-          </div>
+            diagnostic={diagnostic}
+            assetManifestStore={assetManifestStore}
+            onRetry={onRetry}
+          />
         ))}
       </div>
+    </div>
+  );
+}
+
+function AssetDiagnosticRow({
+  diagnostic,
+  assetManifestStore,
+  onRetry,
+}: {
+  diagnostic: AssetDiagnostic;
+  assetManifestStore: AssetManifestStore;
+  onRetry: (diagnostic: AssetDiagnostic) => void;
+}) {
+  const assetDisplay = getAssetReferenceDisplay(
+    assetManifestStore,
+    diagnostic.uri
+  );
+  const assetPath = assetDisplay.path || diagnostic.resolvedUri;
+  const title = [
+    assetDisplay.title,
+    diagnostic.sub ? `Sub asset: ${diagnostic.sub}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  return (
+    <div
+      data-testid={`asset-diagnostic-${diagnostic.componentType}-${diagnostic.pathKey.replace(/[^a-zA-Z0-9_-]+/g, "-")}`}
+      className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded border border-subtle bg-surface/40 px-2 py-1.5"
+    >
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span
+            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium leading-none ${assetDiagnosticStatusClass(
+              diagnostic.status
+            )}`}
+          >
+            <AssetDiagnosticIcon status={diagnostic.status} />
+            {assetDiagnosticStatusLabel(diagnostic.status)}
+          </span>
+          <span
+            className="truncate text-label font-medium text-secondary"
+            title={title}
+          >
+            {assetDisplay.label}
+            {diagnostic.sub ? ` #${diagnostic.sub}` : ""}
+          </span>
+          <span className="shrink-0 text-label text-muted">
+            {diagnostic.type}
+          </span>
+        </div>
+        <div className="mt-1 grid gap-0.5 text-label text-muted">
+          {assetPath && assetPath !== assetDisplay.label && (
+            <div className="min-w-0 truncate font-mono text-muted/80">
+              {assetPath}
+            </div>
+          )}
+          {diagnostic.error && (
+            <div className="min-w-0 text-danger">{diagnostic.error}</div>
+          )}
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={() => onRetry(diagnostic)}
+        disabled={diagnostic.status !== "error"}
+        title="Retry asset"
+        className="flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-surface hover:text-primary disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-muted"
+      >
+        <RefreshCw size={12} strokeWidth={2} />
+      </button>
     </div>
   );
 }
