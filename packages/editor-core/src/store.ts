@@ -283,6 +283,15 @@ export class EditorStore<
     this.notifyScene();
   }
 
+  setSceneName(name: string | null): void {
+    if (this.sceneName === name) {
+      return;
+    }
+    this.sceneName = name;
+    this.sceneVersion++;
+    this.notifyScene();
+  }
+
   getLastSceneId(): string | null {
     return localStorage.getItem(EditorStore.LAST_SCENE_KEY);
   }

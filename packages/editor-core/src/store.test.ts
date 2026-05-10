@@ -148,4 +148,23 @@ describe("EditorStore scene dirty state", () => {
 
     store.dispose();
   });
+
+  it("renames scene metadata without changing dirty state or last scene id", () => {
+    const world = createWorld(testRegistry);
+    const store = new EditorStore(world);
+
+    store.setScene("scene-1", "Saved Scene");
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Edited" });
+    expect(store.isSceneDirty()).toBe(true);
+
+    store.setSceneName("Renamed Scene");
+
+    expect(store.getSceneId()).toBe("scene-1");
+    expect(store.getSceneName()).toBe("Renamed Scene");
+    expect(store.getLastSceneId()).toBe("scene-1");
+    expect(store.isSceneDirty()).toBe(true);
+
+    store.dispose();
+  });
 });

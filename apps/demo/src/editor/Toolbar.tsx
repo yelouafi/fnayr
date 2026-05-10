@@ -1,11 +1,15 @@
 import { useEffect, useRef } from "react";
 import {
+  Copy,
+  FilePlus2,
   Save,
   SaveAll,
   FolderOpen,
   FolderRoot,
   FolderSync,
+  Pencil,
   Redo2,
+  Trash2,
   Undo2,
 } from "lucide-react";
 import {
@@ -41,6 +45,7 @@ import {
   type EntityClipboard,
 } from "./selectionActions";
 import type { editorRegistry } from "./editorRegistry";
+import type { EditorSceneSummary } from "@fnayr/editor-core";
 
 function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return (
@@ -70,6 +75,29 @@ function projectFolderTitle(projectFolder: ProjectFolder): string {
     default:
       return "Open Project Folder";
   }
+}
+
+function pickSceneFromPrompt(
+  scenes: readonly EditorSceneSummary[],
+  title: string
+): EditorSceneSummary | null {
+  if (scenes.length === 0) {
+    window.alert("No saved scenes found.");
+    return null;
+  }
+
+  const listStr = scenes
+    .map((scene, index) => `${index + 1}. ${scene.name}`)
+    .join("\n");
+  const choice = window.prompt(`${title} (1-${scenes.length}):\n${listStr}`);
+  if (!choice) {
+    return null;
+  }
+
+  const index = parseInt(choice, 10) - 1;
+  return Number.isNaN(index) || index < 0 || index >= scenes.length
+    ? null
+    : (scenes[index] ?? null);
 }
 
 export function ToolbarLeftGroup() {
@@ -295,28 +323,91 @@ export function ToolbarLeftGroup() {
     await saveSceneAs();
   }
 
+  async function handleNewScene() {
+    if (!(await confirmSceneAction("creating a new scene"))) {
+      return;
+    }
+
+    closeAssetInspector();
+    try {
+      await sceneController.newScene();
+    } catch (err) {
+      console.error("Failed to create new scene:", err);
+    }
+  }
+
   async function handleLoad() {
     try {
       const scenes = await sceneController.listScenes();
-      if (scenes.length === 0) {
-        window.alert("No saved scenes found.");
-        return;
-      }
-
-      const listStr = scenes.map((s, i) => `${i + 1}. ${s.name}`).join("\n");
-      const choice = window.prompt(`Pick a scene (1-${scenes.length}):\n${listStr}`);
-      if (!choice) return;
-      const idx = parseInt(choice, 10) - 1;
-      if (isNaN(idx) || idx < 0 || idx >= scenes.length) return;
+      const scene = pickSceneFromPrompt(scenes, "Open scene");
+      if (!scene) return;
 
       if (!(await confirmSceneAction("opening another scene"))) {
         return;
       }
 
       closeAssetInspector();
-      await sceneController.openScene(scenes[idx].id);
+      await sceneController.openScene(scene.id);
     } catch (err) {
       console.error("Failed to load scene:", err);
+    }
+  }
+
+  async function handleRenameScene() {
+    const sceneId = store.getSceneId();
+    const currentName = store.getSceneName() ?? "";
+    if (!sceneId) {
+      window.alert("Save the scene before renaming it.");
+      return;
+    }
+
+    const name = window.prompt("Scene name:", currentName);
+    if (!name) return;
+
+    try {
+      await sceneController.renameScene(sceneId, name);
+    } catch (err) {
+      console.error("Failed to rename scene:", err);
+    }
+  }
+
+  async function handleDuplicateScene() {
+    try {
+      const scenes = await sceneController.listScenes();
+      const scene = pickSceneFromPrompt(scenes, "Duplicate scene");
+      if (!scene) return;
+
+      const name = window.prompt("Duplicate scene as:", `${scene.name} Copy`);
+      if (!name) return;
+
+      await sceneController.duplicateScene(scene.id, name);
+    } catch (err) {
+      console.error("Failed to duplicate scene:", err);
+    }
+  }
+
+  async function handleDeleteScene() {
+    try {
+      const scenes = await sceneController.listScenes();
+      const scene = pickSceneFromPrompt(scenes, "Delete scene");
+      if (!scene) return;
+
+      const isCurrentScene = store.getSceneId() === scene.id;
+      if (
+        isCurrentScene &&
+        !(await confirmSceneAction("deleting the current scene"))
+      ) {
+        return;
+      }
+
+      if (!window.confirm(`Delete scene "${scene.name}"?`)) {
+        return;
+      }
+
+      closeAssetInspector();
+      await sceneController.deleteScene(scene.id);
+    } catch (err) {
+      console.error("Failed to delete scene:", err);
     }
   }
 
@@ -347,6 +438,17 @@ export function ToolbarLeftGroup() {
         <Redo2 size={14} strokeWidth={1.75} />
       </ToolbarButton>
       <ToolbarSeparator />
+      <ToolbarButton
+        onClick={handleNewScene}
+        disabled={sceneBusy}
+        title={
+          sceneState.phase === "loading"
+            ? "Scene operation in progress"
+            : "New Scene"
+        }
+      >
+        <FilePlus2 size={14} strokeWidth={1.75} />
+      </ToolbarButton>
       <ToolbarButton
         onClick={handleSave}
         disabled={
@@ -383,6 +485,31 @@ export function ToolbarLeftGroup() {
         }
       >
         <FolderOpen size={14} strokeWidth={1.75} />
+      </ToolbarButton>
+      <ToolbarButton
+        onClick={handleRenameScene}
+        disabled={sceneBusy || store.getSceneId() === null}
+        title={
+          store.getSceneId() === null
+            ? "Save the scene before renaming"
+            : "Rename Scene..."
+        }
+      >
+        <Pencil size={14} strokeWidth={1.75} />
+      </ToolbarButton>
+      <ToolbarButton
+        onClick={handleDuplicateScene}
+        disabled={sceneBusy}
+        title="Duplicate Scene..."
+      >
+        <Copy size={14} strokeWidth={1.75} />
+      </ToolbarButton>
+      <ToolbarButton
+        onClick={handleDeleteScene}
+        disabled={sceneBusy}
+        title="Delete Scene..."
+      >
+        <Trash2 size={14} strokeWidth={1.75} />
       </ToolbarButton>
     </div>
   );

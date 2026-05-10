@@ -90,6 +90,13 @@ function lookAtRotation(
   ];
 }
 
+function cloneSceneData(data: unknown): unknown {
+  if (typeof structuredClone === "function") {
+    return structuredClone(data);
+  }
+  return JSON.parse(JSON.stringify(data)) as unknown;
+}
+
 export type EditorSession = {
   world: EcsWorld<Registry>;
   binding: ThreeBinding<Registry>;
@@ -191,6 +198,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     projectConnected,
     { allowMissingCatalogRef: true }
   );
+  let newSceneTemplateData: unknown = { version: 1, entities: [] };
   const sceneController = new EditorSceneController({
     registry: editorRegistry,
     world,
@@ -211,6 +219,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
       }
       return result.data;
     },
+    createNewSceneData: () => cloneSceneData(newSceneTemplateData),
   });
   const slots: Map<string, SlotEntry> = new Map();
 
@@ -446,6 +455,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   world.endFrame();
   store.markClean();
   commandStack.markClean();
+  newSceneTemplateData = sceneController.serializeScene();
 
   // RAF loop — no scheduler, just render sync + render
   let rafId = 0;

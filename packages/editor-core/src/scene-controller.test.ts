@@ -79,6 +79,7 @@ function createHarness(options: {
   sceneStore?: ProjectSceneStore;
   loadManifest?: () => Promise<boolean>;
   prepareSceneDataForSave?: (data: unknown) => unknown;
+  createNewSceneData?: () => unknown;
 }) {
   const world = createWorld(testRegistry);
   const hierarchy = new Hierarchy(world);
@@ -102,6 +103,7 @@ function createHarness(options: {
     sceneStore,
     projectReady: options.projectReady ?? Promise.resolve(),
     prepareSceneDataForSave: options.prepareSceneDataForSave,
+    createNewSceneData: options.createNewSceneData,
   });
 
   return { world, hierarchy, store, assetManifestStore, sceneStore, controller };
@@ -281,6 +283,37 @@ describe("EditorSceneController", () => {
     });
   });
 
+  it("resets to a clean new scene from the configured starter data", async () => {
+    stubLocalStorage({ "editor-last-scene-id": "scene-current" });
+    const { world, store, controller } = createHarness({
+      createNewSceneData: () => ({
+        version: 1,
+        entities: [
+          {
+            id: 1,
+            components: {
+              Meta: { name: "Starter Camera" },
+            },
+          },
+        ],
+      }),
+    });
+    const stale = world.createEntity();
+    world.setComponent(stale, "Meta", { name: "Edited Object" });
+    store.selectEntity(stale);
+    store.setScene("scene-current", "Current Scene");
+
+    await expect(controller.newScene()).resolves.toBeUndefined();
+
+    expect(findEntityByName(world, "Edited Object")).toBeUndefined();
+    expect(findEntityByName(world, "Starter Camera")).toBeDefined();
+    expect(store.getSelectedEntity()).toBeNull();
+    expect(store.getSceneId()).toBeNull();
+    expect(store.getSceneName()).toBeNull();
+    expect(store.getLastSceneId()).toBeNull();
+    expect(store.isSceneDirty()).toBe(false);
+  });
+
   it("saves existing scenes and reports when a new scene needs a name", async () => {
     const updateScene = vi.fn(async (id: string, name: string, data: unknown) => ({
       id,
@@ -319,6 +352,116 @@ describe("EditorSceneController", () => {
         },
       ],
     });
+    expect(store.isSceneDirty()).toBe(false);
+  });
+
+  it("renames scenes without rewriting dirty current scene data", async () => {
+    const savedData = { version: 1, entities: [] };
+    const loadScene = vi.fn(async () => ({
+      id: "scene-1",
+      name: "Old Scene",
+      data: savedData,
+    }));
+    const updateScene = vi.fn(async (id: string, name: string, data: unknown) => ({
+      id,
+      name,
+      data,
+    }));
+    const { world, store, controller } = createHarness({
+      sceneStore: createSceneStore({ loadScene, updateScene }),
+    });
+
+    store.setScene("scene-1", "Old Scene");
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Unsaved Edit" });
+    expect(store.isSceneDirty()).toBe(true);
+
+    await expect(controller.renameScene("scene-1", " Renamed Scene ")).resolves.toMatchObject({
+      id: "scene-1",
+      name: "Renamed Scene",
+    });
+
+    expect(loadScene).toHaveBeenCalledWith("scene-1");
+    expect(updateScene).toHaveBeenCalledWith(
+      "scene-1",
+      "Renamed Scene",
+      savedData
+    );
+    expect(store.getSceneName()).toBe("Renamed Scene");
+    expect(store.isSceneDirty()).toBe(true);
+  });
+
+  it("duplicates saved scene data without changing the open scene", async () => {
+    const savedData = { version: 1, entities: [{ id: 7, components: {} }] };
+    const loadScene = vi.fn(async () => ({
+      id: "scene-source",
+      name: "Source",
+      data: savedData,
+    }));
+    const createScene = vi.fn(async (name: string, data: unknown) => ({
+      id: "scene-copy",
+      name,
+      data,
+    }));
+    const { store, controller } = createHarness({
+      sceneStore: createSceneStore({ loadScene, createScene }),
+    });
+    store.setScene("scene-current", "Current Scene");
+
+    await expect(controller.duplicateScene("scene-source", " Source Copy ")).resolves.toMatchObject({
+      id: "scene-copy",
+      name: "Source Copy",
+      data: savedData,
+    });
+
+    expect(loadScene).toHaveBeenCalledWith("scene-source");
+    expect(createScene).toHaveBeenCalledWith("Source Copy", savedData);
+    expect(store.getSceneId()).toBe("scene-current");
+    expect(store.getSceneName()).toBe("Current Scene");
+  });
+
+  it("deletes non-current scenes without touching the open scene", async () => {
+    const deleteScene = vi.fn(async () => undefined);
+    const { world, store, controller } = createHarness({
+      sceneStore: createSceneStore({ deleteScene }),
+      createNewSceneData: () => ({
+        version: 1,
+        entities: [{ id: 1, components: { Meta: { name: "Starter" } } }],
+      }),
+    });
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Current Object" });
+    store.setScene("scene-current", "Current Scene");
+
+    await expect(controller.deleteScene("scene-other")).resolves.toBeUndefined();
+
+    expect(deleteScene).toHaveBeenCalledWith("scene-other");
+    expect(findEntityByName(world, "Current Object")).toBe(entity);
+    expect(findEntityByName(world, "Starter")).toBeUndefined();
+    expect(store.getSceneId()).toBe("scene-current");
+  });
+
+  it("deletes the current scene and returns to a clean new scene", async () => {
+    const deleteScene = vi.fn(async () => undefined);
+    const { world, store, controller } = createHarness({
+      sceneStore: createSceneStore({ deleteScene }),
+      createNewSceneData: () => ({
+        version: 1,
+        entities: [{ id: 1, components: { Meta: { name: "Starter" } } }],
+      }),
+    });
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Current Object" });
+    store.setScene("scene-current", "Current Scene");
+
+    await expect(controller.deleteScene("scene-current")).resolves.toBeUndefined();
+
+    expect(deleteScene).toHaveBeenCalledWith("scene-current");
+    expect(findEntityByName(world, "Current Object")).toBeUndefined();
+    expect(findEntityByName(world, "Starter")).toBeDefined();
+    expect(store.getSceneId()).toBeNull();
+    expect(store.getSceneName()).toBeNull();
+    expect(store.getLastSceneId()).toBeNull();
     expect(store.isSceneDirty()).toBe(false);
   });
 

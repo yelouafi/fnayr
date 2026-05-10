@@ -47,6 +47,7 @@ export type EditorSceneControllerOptions<R extends ComponentRegistry> = {
   projectReady: Promise<void>;
   commandStack?: EditorCommandStack<R>;
   prepareSceneDataForSave?: (data: unknown) => unknown;
+  createNewSceneData?: () => unknown;
 };
 
 function errorMessage(error: unknown): string {
@@ -66,6 +67,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
   private readonly prepareSceneDataForSave:
     | ((data: unknown) => unknown)
     | undefined;
+  private readonly createNewSceneData: () => unknown;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
   private lastError: string | null = null;
@@ -83,6 +85,8 @@ export class EditorSceneController<R extends ComponentRegistry> {
     this.projectReady = options.projectReady;
     this.commandStack = options.commandStack;
     this.prepareSceneDataForSave = options.prepareSceneDataForSave;
+    this.createNewSceneData =
+      options.createNewSceneData ?? (() => ({ version: 1, entities: [] }));
   }
 
   subscribe = (callback: () => void): (() => void) => {
@@ -173,6 +177,13 @@ export class EditorSceneController<R extends ComponentRegistry> {
     });
   }
 
+  async newScene(): Promise<void> {
+    return this.run("loading", async () => {
+      this.loadSceneData(this.createNewSceneData());
+      this.store.setScene(null, null);
+    });
+  }
+
   async saveScene(): Promise<EditorSceneSaveResult> {
     const sceneId = this.store.getSceneId();
     if (!sceneId) {
@@ -189,6 +200,55 @@ export class EditorSceneController<R extends ComponentRegistry> {
         this.store.markClean();
       }
       return "saved";
+    });
+  }
+
+  async renameScene(id: string, name: string): Promise<SavedScenePayload | null> {
+    const sceneName = name.trim();
+    if (!id || !sceneName) {
+      return null;
+    }
+
+    return this.run("saving", async () => {
+      const existing = await this.sceneStore.loadScene(id);
+      const updated = await this.sceneStore.updateScene(
+        id,
+        sceneName,
+        existing.data
+      );
+      if (this.store.getSceneId() === id) {
+        this.store.setSceneName(updated.name);
+      }
+      return updated;
+    });
+  }
+
+  async duplicateScene(
+    id: string,
+    name: string
+  ): Promise<SavedScenePayload | null> {
+    const sceneName = name.trim();
+    if (!id || !sceneName) {
+      return null;
+    }
+
+    return this.run("saving", async () => {
+      const existing = await this.sceneStore.loadScene(id);
+      return this.sceneStore.createScene(sceneName, existing.data);
+    });
+  }
+
+  async deleteScene(id: string): Promise<void> {
+    if (!id) {
+      return;
+    }
+
+    return this.run("saving", async () => {
+      await this.sceneStore.deleteScene(id);
+      if (this.store.getSceneId() === id) {
+        this.loadSceneData(this.createNewSceneData());
+        this.store.setScene(null, null);
+      }
     });
   }
 
