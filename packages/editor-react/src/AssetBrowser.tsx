@@ -53,7 +53,9 @@ import {
   type AssetUsage,
 } from "@fnayr/editor-core";
 import {
-  AssetStatusBadge,
+  AssetDiagnosticIcon,
+  assetDiagnosticStatusClass,
+  assetDiagnosticsTitle,
   getDiagnosticsForAssetUris,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
@@ -485,6 +487,30 @@ function iconForFile(name: string, size = 14) {
   }
 }
 
+function AssetCardChip({
+  children,
+  className,
+  testId,
+  title,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  testId?: string;
+  title?: string;
+}) {
+  return (
+    <span
+      data-testid={testId}
+      title={title}
+      className={`inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded border px-1 text-[10px] font-medium leading-none shadow-sm ${
+        className ?? ""
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
 type FileEntryProps = {
   node: TreeNode & { kind: "file" };
   thumbnailCache: ThumbnailCache;
@@ -579,38 +605,44 @@ function FileEntry({
         <span className="w-full truncate text-center" title={node.name}>
           {node.name}
         </span>
-        {diagnosticStatus && (
-          <AssetStatusBadge
-            testId={`asset-health-${testIdPart(node.path)}`}
-            status={diagnosticStatus}
-            title={`${diagnostics.length} runtime reference${diagnostics.length === 1 ? "" : "s"}`}
-            className="absolute left-1 top-1"
-          />
+        {((diagnosticStatus && diagnosticStatus !== "ready") ||
+          usageCount > 0 ||
+          isGltfContainer) && (
+          <div className="absolute left-1 top-1 flex max-w-[calc(100%-2rem)] items-center gap-0.5 overflow-hidden opacity-100 transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+            {diagnosticStatus && diagnosticStatus !== "ready" && (
+              <AssetCardChip
+                testId={`asset-health-${testIdPart(node.path)}`}
+                title={assetDiagnosticsTitle(diagnostics)}
+                className={assetDiagnosticStatusClass(diagnosticStatus)}
+              >
+                <AssetDiagnosticIcon status={diagnosticStatus} size={10} />
+              </AssetCardChip>
+            )}
+            {usageCount > 0 && (
+              <AssetCardChip
+                testId={`asset-usage-count-${testIdPart(node.path)}`}
+                title={`${usageCount} scene reference${
+                  usageCount === 1 ? "" : "s"
+                }`}
+                className="border-subtle bg-panel/95 text-secondary"
+              >
+                <Link2 size={9} strokeWidth={2} />
+                <span className="font-mono">{usageCount}</span>
+              </AssetCardChip>
+            )}
+            {isGltfContainer && (
+              <AssetCardChip
+                testId={`asset-container-count-${testIdPart(node.path)}`}
+                title={`${subAssets.length} virtual assets`}
+                className="border-subtle bg-panel/95 text-muted"
+              >
+                <Box size={9} strokeWidth={2} />
+                <span className="font-mono">{subAssets.length}</span>
+              </AssetCardChip>
+            )}
+          </div>
         )}
-        <span
-          data-testid={`asset-usage-count-${testIdPart(node.path)}`}
-          className={`absolute bottom-1 left-1 inline-flex items-center gap-0.5 rounded bg-surface px-1 text-[10px] leading-4 ${
-            usageCount > 0 ? "text-secondary" : "text-muted/70"
-          }`}
-          title={
-            usageCount > 0
-              ? `${usageCount} scene reference${usageCount === 1 ? "" : "s"}`
-              : "Unused in scene"
-          }
-        >
-          {usageCount > 0 && <Link2 size={9} strokeWidth={2} />}
-          {usageCount > 0 ? usageCount : "unused"}
-        </span>
-        {isGltfContainer && (
-          <span
-            data-testid={`asset-container-count-${testIdPart(node.path)}`}
-            className="absolute bottom-1 right-1 rounded bg-surface px-1 font-mono text-[10px] leading-4 text-muted/80"
-            title={`${subAssets.length} virtual assets`}
-          >
-            {subAssets.length}
-          </span>
-        )}
-        <div className="absolute right-1 top-1 flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+        <div className="absolute right-1 top-1 flex items-center gap-0.5 rounded border border-subtle bg-panel/95 p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100">
           <button
             type="button"
             onClick={(e) => {
@@ -739,13 +771,16 @@ function GltfSubAssetEntry({
       <span className="w-full truncate text-center" title={item.name}>
         {item.name}
       </span>
-      {diagnosticStatus && (
-        <AssetStatusBadge
-          testId={`asset-health-${testIdPart(item.path)}`}
-          status={diagnosticStatus}
-          title={`${diagnostics.length} runtime reference${diagnostics.length === 1 ? "" : "s"}`}
-          className="absolute left-1 top-1"
-        />
+      {diagnosticStatus && diagnosticStatus !== "ready" && (
+        <div className="absolute left-1 top-1">
+          <AssetCardChip
+            testId={`asset-health-${testIdPart(item.path)}`}
+            title={assetDiagnosticsTitle(diagnostics)}
+            className={assetDiagnosticStatusClass(diagnosticStatus)}
+          >
+            <AssetDiagnosticIcon status={diagnosticStatus} size={10} />
+          </AssetCardChip>
+        </div>
       )}
       <span className="absolute bottom-1 right-1 rounded bg-surface px-1 text-[10px] leading-4 text-muted/80">
         {item.subAsset.kind}
