@@ -514,10 +514,10 @@ export function MaterialSlotEditor({
         >
           <div
             data-testid={`${testId}-picker`}
-            className="flex max-h-[calc(100vh-5rem)] w-[360px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
+            className="flex max-h-[calc(100vh-4rem)] w-[320px] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded border border-border bg-panel shadow-xl shadow-black/40"
             onMouseDown={(event) => event.stopPropagation()}
           >
-            <div className="flex items-center gap-2 border-b border-subtle px-3 py-2">
+            <div className="flex items-center gap-2 border-b border-subtle px-3 py-1.5">
               <span className="min-w-0 flex-1 truncate text-body font-medium text-primary">
                 Select material
               </span>
@@ -531,7 +531,7 @@ export function MaterialSlotEditor({
                 <X className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
             </div>
-            <div className="border-b border-subtle px-3 py-2">
+            <div className="border-b border-subtle px-2 py-1.5">
               <div className="flex items-center gap-2 rounded border border-subtle bg-input px-2">
                 <Search
                   className="h-3.5 w-3.5 shrink-0 text-muted"
@@ -549,13 +549,13 @@ export function MaterialSlotEditor({
                       closePicker();
                     }
                   }}
-                  className="min-w-0 flex-1 bg-transparent py-1.5 text-body text-primary outline-none placeholder:text-muted"
+                  className="min-w-0 flex-1 bg-transparent py-1 text-body text-primary outline-none placeholder:text-muted"
                 />
               </div>
             </div>
             <div
               data-testid={`${testId}-picker-list`}
-              className="min-h-0 flex-1 overflow-y-auto py-1"
+              className="min-h-0 flex-1 overflow-y-auto py-0.5"
             >
               {materialPickerOptions.length === 0 ? (
                 <div
@@ -571,25 +571,22 @@ export function MaterialSlotEditor({
                     key={option.id}
                     data-testid={`${testId}-picker-option-${testIdPart(option.id)}`}
                     data-selected={option.selected ? "true" : undefined}
+                    title={option.label}
                     onClick={() => assignMaterialAsset(option)}
-                    className={`grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3 py-1.5 text-left hover:bg-surface hover:text-primary ${
+                    className={`flex h-7 w-full cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface hover:text-primary ${
                       option.selected
                         ? "bg-accent-dim/50 text-primary"
                         : "text-secondary"
                     }`}
                   >
-                    <span className="min-w-0">
-                      <span className="block truncate text-body">
-                        {option.label}
-                      </span>
-                      <span className="block truncate font-mono text-label text-muted">
-                        {option.stableUri}
-                      </span>
+                    <span className="min-w-0 flex-1 truncate text-body">
+                      {option.label}
                     </span>
                     {option.selected && (
-                      <span className="rounded border border-accent/40 bg-accent-dim px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent">
-                        assigned
-                      </span>
+                      <CircleDot
+                        className="h-3.5 w-3.5 shrink-0 text-accent"
+                        aria-hidden="true"
+                      />
                     )}
                   </button>
                 ))

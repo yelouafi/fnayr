@@ -1288,6 +1288,9 @@ test("creates, edits, textures, and applies material assets from the editor", as
   await expect(
     page.getByTestId("mesh-renderer-material-slot-picker")
   ).toBeVisible();
+  await expect(
+    page.getByTestId("mesh-renderer-material-slot-picker")
+  ).not.toContainText("asset:");
   await page
     .getByTestId("mesh-renderer-material-slot-picker-search")
     .fill(materialName);
