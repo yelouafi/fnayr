@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ProjectFolder } from "./ProjectFolder";
+import { ServerProjectStorage } from "./ProjectFolder";
 
 function jsonResponse(value: unknown, status = 200): Response {
   return new Response(JSON.stringify(value), {
@@ -15,7 +15,7 @@ function htmlResponse(): Response {
   });
 }
 
-describe("ProjectFolder", () => {
+describe("ServerProjectStorage", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -23,7 +23,7 @@ describe("ProjectFolder", () => {
   it("does not connect when the health endpoint returns the app HTML fallback", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(htmlResponse()));
 
-    const folder = new ProjectFolder();
+    const folder = new ServerProjectStorage();
 
     await expect(folder.open()).resolves.toBe(false);
     expect(folder.isOpen).toBe(false);
@@ -35,7 +35,7 @@ describe("ProjectFolder", () => {
       vi.fn().mockResolvedValue(jsonResponse({ status: "ok" }))
     );
 
-    const folder = new ProjectFolder();
+    const folder = new ServerProjectStorage();
 
     await expect(folder.open()).resolves.toBe(true);
     expect(folder.isOpen).toBe(true);
@@ -50,7 +50,7 @@ describe("ProjectFolder", () => {
         .mockResolvedValueOnce(htmlResponse())
     );
 
-    const folder = new ProjectFolder();
+    const folder = new ServerProjectStorage();
     await folder.open();
 
     await expect(folder.listTree()).resolves.toEqual([]);
@@ -70,7 +70,7 @@ describe("ProjectFolder", () => {
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     vi.stubGlobal("fetch", fetch);
 
-    const folder = new ProjectFolder();
+    const folder = new ServerProjectStorage();
     await folder.open();
     await folder.renameFile("textures/old.png", "textures/new.png");
 

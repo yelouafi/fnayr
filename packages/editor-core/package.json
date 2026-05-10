@@ -19,7 +19,8 @@
     "test:run": "vitest run"
   },
   "dependencies": {
-    "@fnayr/ecs": "workspace:*"
+    "@fnayr/ecs": "workspace:*",
+    "@fnayr/editor-project": "workspace:*"
   },
   "devDependencies": {
     "fast-check": "^4.5.3",

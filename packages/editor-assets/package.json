@@ -30,6 +30,7 @@
     "@fnayr/assets": "workspace:*",
     "@fnayr/ecs": "workspace:*",
     "@fnayr/editor-core": "workspace:*",
+    "@fnayr/editor-project": "workspace:*",
     "@fnayr/shared": "workspace:*",
     "@fnayr/three-engine": "workspace:*",
     "three": "^0.182.0"

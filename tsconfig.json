@@ -7,6 +7,7 @@
     { "path": "./packages/ecs" },
     { "path": "./packages/editor-assets" },
     { "path": "./packages/editor-core" },
+    { "path": "./packages/editor-project" },
     { "path": "./packages/editor-three" },
     { "path": "./packages/three-engine" },
     { "path": "./packages/shared" }

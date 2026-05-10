@@ -10,6 +10,11 @@ import {
   serializeEditorScene,
   type ReplaceEditorSceneResult,
 } from "./scene-persistence";
+import type {
+  ProjectSceneStore,
+  ProjectSceneSummary,
+  SavedScenePayload,
+} from "@fnayr/editor-project";
 
 export type EditorSceneControllerPhase = "idle" | "loading" | "saving";
 
@@ -18,14 +23,9 @@ export type EditorSceneControllerState = {
   lastError: string | null;
 };
 
-export type EditorSceneSummary = {
-  id: string;
-  name: string;
-};
+export type EditorSceneSummary = ProjectSceneSummary;
 
 export type EditorSceneSaveResult = "saved" | "needs-name";
-
-type FetchLike = typeof fetch;
 
 export type EditorSceneProjectFolder = {
   readonly isOpen: boolean;
@@ -42,47 +42,13 @@ export type EditorSceneControllerOptions<R extends ComponentRegistry> = {
   store: EditorStore<R>;
   projectFolder: EditorSceneProjectFolder;
   assetManifestStore: EditorSceneAssetManifestStore;
+  sceneStore: ProjectSceneStore;
   projectReady: Promise<void>;
   commandStack?: EditorCommandStack<R>;
-  fetchImpl?: FetchLike;
-};
-
-type SavedScenePayload = {
-  id: string;
-  name: string;
-  data: unknown;
 };
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
-}
-
-function isScenePayload(value: unknown): value is SavedScenePayload {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.id === "string" &&
-    typeof record.name === "string" &&
-    "data" in record
-  );
-}
-
-function isSceneSummary(value: unknown): value is EditorSceneSummary {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const record = value as Record<string, unknown>;
-  return typeof record.id === "string" && typeof record.name === "string";
-}
-
-async function readJson(res: Response, label: string): Promise<unknown> {
-  try {
-    return await res.json();
-  } catch {
-    throw new Error(`${label} returned invalid JSON`);
-  }
 }
 
 export class EditorSceneController<R extends ComponentRegistry> {
@@ -92,9 +58,9 @@ export class EditorSceneController<R extends ComponentRegistry> {
   private readonly store: EditorStore<R>;
   private readonly projectFolder: EditorSceneProjectFolder;
   private readonly assetManifestStore: EditorSceneAssetManifestStore;
+  private readonly sceneStore: ProjectSceneStore;
   private readonly projectReady: Promise<void>;
   private readonly commandStack: EditorCommandStack<R> | undefined;
-  private readonly fetchImpl: FetchLike;
   private readonly listeners = new Set<() => void>();
   private phase: EditorSceneControllerPhase = "idle";
   private lastError: string | null = null;
@@ -108,9 +74,9 @@ export class EditorSceneController<R extends ComponentRegistry> {
     this.store = options.store;
     this.projectFolder = options.projectFolder;
     this.assetManifestStore = options.assetManifestStore;
+    this.sceneStore = options.sceneStore;
     this.projectReady = options.projectReady;
     this.commandStack = options.commandStack;
-    this.fetchImpl = options.fetchImpl ?? fetch.bind(globalThis);
   }
 
   subscribe = (callback: () => void): (() => void) => {
@@ -166,34 +132,14 @@ export class EditorSceneController<R extends ComponentRegistry> {
   }
 
   async listScenes(): Promise<EditorSceneSummary[]> {
-    return this.run("loading", async () => {
-      const res = await this.fetchImpl("/api/scenes");
-      if (!res.ok) {
-        throw new Error("Failed to fetch scene list");
-      }
-
-      const json = await readJson(res, "Scene list");
-      if (!Array.isArray(json)) {
-        throw new Error("Scene list returned an invalid payload");
-      }
-      return json.filter(isSceneSummary);
-    });
+    return this.run("loading", () => this.sceneStore.listScenes());
   }
 
   async openScene(id: string): Promise<SavedScenePayload> {
     return this.run("loading", async () => {
       await this.prepareProjectAssets();
 
-      const res = await this.fetchImpl(`/api/scenes/${id}`);
-      if (!res.ok) {
-        throw new Error("Failed to load scene");
-      }
-
-      const json = await readJson(res, "Scene");
-      if (!isScenePayload(json)) {
-        throw new Error("Scene returned an invalid payload");
-      }
-
+      const json = await this.sceneStore.loadScene(id);
       this.loadSceneData(json.data);
       this.store.setScene(json.id, json.name);
       return json;
@@ -209,14 +155,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
     return this.run<EditorSceneSaveResult>("saving", async () => {
       const name = this.store.getSceneName() ?? "Scene";
       const data = this.serializeScene();
-      const res = await this.fetchImpl(`/api/scenes/${sceneId}`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, data }),
-      });
-      if (!res.ok) {
-        throw new Error("Failed to update scene");
-      }
+      await this.sceneStore.updateScene(sceneId, name, data);
       if (this.commandStack) {
         this.commandStack.markClean();
       } else {
@@ -234,19 +173,7 @@ export class EditorSceneController<R extends ComponentRegistry> {
 
     return this.run("saving", async () => {
       const data = this.serializeScene();
-      const res = await this.fetchImpl("/api/scenes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: sceneName, data }),
-      });
-      if (!res.ok) {
-        throw new Error("Failed to create scene");
-      }
-
-      const json = await readJson(res, "Created scene");
-      if (!isScenePayload(json)) {
-        throw new Error("Created scene returned an invalid payload");
-      }
+      const json = await this.sceneStore.createScene(sceneName, data);
       this.store.setScene(json.id, json.name);
       this.commandStack?.markClean();
       return json;

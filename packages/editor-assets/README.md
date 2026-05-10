@@ -12,12 +12,13 @@ import {
   AssetManifestStore,
   AssetUriResolver,
   createEditorAssetRequestSystem,
-  ProjectFolder,
+  type ProjectFolder,
   type SlotEntry,
   upsertImportedFileAsset,
 } from "@fnayr/editor-assets";
+import { ServerProjectStorage } from "@fnayr/editor-project";
 
-const projectFolder = new ProjectFolder();
+const projectFolder: ProjectFolder = new ServerProjectStorage();
 const assetManager = new AssetManager();
 const resolver = new AssetUriResolver(projectFolder);
 const manifest = new AssetManifestStore(projectFolder, assetManager, resolver);
@@ -58,7 +59,7 @@ assetRequestSystem.retryFailed("texture::textures/missing.png");
 
 This package owns:
 
-- project folder API access and object URL resolution
+- project file access contracts and object URL resolution
 - editor asset manifest loading, normalization, saving, and warmup preloads
 - editor asset request/resolve adapters over ECS asset-ref slots
 - asset diagnostics over editor slots, asset cache entries, and manifest resolution

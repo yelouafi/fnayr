@@ -58,10 +58,11 @@ import {
   ensureEditorMaterialAssets,
   editorMaterialAssetSpecs,
   getEditorMaterialGraphs,
-  ProjectFolder,
   ThumbnailCache,
+  type ProjectFolder,
   type SlotEntry,
 } from "@fnayr/editor-assets";
+import { ServerProjectStorage } from "@fnayr/editor-project";
 
 type Registry = typeof editorRegistry;
 
@@ -137,7 +138,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   const camera = createEditorViewportCamera();
 
   // Project folder + URI resolver + thumbnail cache
-  const projectFolder = new ProjectFolder();
+  const projectFolder = new ServerProjectStorage();
   const resolver = new AssetUriResolver(projectFolder);
   const thumbnailCache = new ThumbnailCache(projectFolder);
 
@@ -196,6 +197,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     store,
     projectFolder,
     assetManifestStore,
+    sceneStore: projectFolder.scenes,
     projectReady,
     commandStack,
   });
