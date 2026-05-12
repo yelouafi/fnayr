@@ -1,4 +1,10 @@
-import { type ChangeEvent, useEffect, useRef, useState } from "react";
+import {
+  type ChangeEvent,
+  type ReactNode,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   AlertTriangle,
   Lock,
@@ -280,9 +286,11 @@ function AssetDiagnosticRow({
 function ComponentAuthoringDiagnosticsPanel({
   diagnostics,
   onRepair,
+  disabled = false,
 }: {
   diagnostics: ComponentAuthoringDiagnostic[];
   onRepair: (diagnostic: ComponentAuthoringDiagnostic) => void;
+  disabled?: boolean;
 }) {
   if (diagnostics.length === 0) {
     return null;
@@ -308,7 +316,8 @@ function ComponentAuthoringDiagnosticsPanel({
             <button
               type="button"
               onClick={() => onRepair(diagnostic)}
-              className="rounded border border-subtle px-1.5 py-0.5 text-label text-secondary hover:bg-surface hover:text-primary"
+              disabled={disabled}
+              className="rounded border border-subtle px-1.5 py-0.5 text-label text-secondary hover:bg-surface hover:text-primary disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-secondary"
               title={diagnostic.repairLabel}
             >
               Repair
@@ -333,6 +342,26 @@ function EmptyInspector({ label }: { label: string }) {
         <span className="text-label">{label}</span>
       </div>
     </div>
+  );
+}
+
+function InspectorEditFieldset({
+  locked,
+  children,
+}: {
+  locked: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <fieldset
+      disabled={locked}
+      aria-disabled={locked}
+      className={`m-0 min-w-0 border-0 p-0 ${
+        locked ? "pointer-events-none opacity-70" : ""
+      }`}
+    >
+      {children}
+    </fieldset>
   );
 }
 
@@ -447,6 +476,7 @@ export function EntityInspector() {
     world,
     selectedEntity
   );
+  const selectedEntityLocked = isEntityLocked(world, selectedEntity);
   const lockTargets = selectedEntities.filter((entity) =>
     world.isAlive(entity)
   );
@@ -463,6 +493,10 @@ export function EntityInspector() {
         : "Lock entity";
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
+    if (selectedEntityLocked) {
+      return;
+    }
+
     const raw = e.target.value;
     if (!raw) return;
 
@@ -520,6 +554,10 @@ export function EntityInspector() {
   }
 
   function handleRemoveComponent(type: ComponentKey) {
+    if (selectedEntityLocked) {
+      return;
+    }
+
     commandStack.execute(
       createRemoveComponentAuthoringCommand(world, selectedEntity!, type)
     );
@@ -534,6 +572,10 @@ export function EntityInspector() {
   function handleRepairAuthoringDiagnostic(
     diagnostic: ComponentAuthoringDiagnostic
   ) {
+    if (selectedEntityLocked) {
+      return;
+    }
+
     commandStack.execute(
       createComponentAuthoringRepairCommand(world, diagnostic)
     );
@@ -553,7 +595,11 @@ export function EntityInspector() {
   }
 
   function beginComponentDragEdit(type: ComponentKey) {
-    if (selectedEntity === null || type !== "Transform3D") {
+    if (
+      selectedEntity === null ||
+      selectedEntityLocked ||
+      type !== "Transform3D"
+    ) {
       return;
     }
     componentDragEditRef.current?.cleanup();
@@ -579,6 +625,9 @@ export function EntityInspector() {
     edit.cleanup();
     componentDragEditRef.current = null;
     if (!world.isAlive(edit.entity)) {
+      return;
+    }
+    if (isEntityLocked(world, edit.entity)) {
       return;
     }
 
@@ -625,6 +674,7 @@ export function EntityInspector() {
       <ComponentAuthoringDiagnosticsPanel
         diagnostics={authoringDiagnostics}
         onRepair={handleRepairAuthoringDiagnostic}
+        disabled={selectedEntityLocked}
       />
 
       {componentTypes.map((type) => {
@@ -637,6 +687,10 @@ export function EntityInspector() {
           (diagnostic) => diagnostic.componentType === type
         );
         const handleComponentChange = (newValue: unknown) => {
+          if (selectedEntityLocked) {
+            return;
+          }
+
           const activeEdit = componentDragEditRef.current;
           if (
             activeEdit &&
@@ -691,12 +745,18 @@ export function EntityInspector() {
               </span>
               {policy.removable && (
                 <button
+                  type="button"
+                  disabled={selectedEntityLocked}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleRemoveComponent(type);
                   }}
-                  className="text-muted hover:text-danger cursor-pointer p-0.5 rounded hover:bg-danger-dim"
-                  title={`Remove ${policy.label}`}
+                  className="cursor-pointer rounded p-0.5 text-muted hover:bg-danger-dim hover:text-danger disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent disabled:hover:text-muted"
+                  title={
+                    selectedEntityLocked
+                      ? `Unlock entity to remove ${policy.label}`
+                      : `Remove ${policy.label}`
+                  }
                 >
                   <X size={11} strokeWidth={2} />
                 </button>
@@ -705,16 +765,20 @@ export function EntityInspector() {
             {!isCollapsed && (
               <div className="px-3 py-2">
                 {type === "MeshRenderer" ? (
-                  <MeshRendererInspector
-                    value={data as MeshRendererData}
-                    onChange={handleComponentChange as (value: MeshRendererData) => void}
-                  />
+                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                    <MeshRendererInspector
+                      value={data as MeshRendererData}
+                      onChange={handleComponentChange as (value: MeshRendererData) => void}
+                    />
+                  </InspectorEditFieldset>
                 ) : type === "ModelRenderer" ? (
-                  <ModelRendererInspector
-                    value={data as ModelRendererData}
-                    diagnostics={componentDiagnostics}
-                    onChange={handleComponentChange as (value: ModelRendererData) => void}
-                  />
+                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                    <ModelRendererInspector
+                      value={data as ModelRendererData}
+                      diagnostics={componentDiagnostics}
+                      onChange={handleComponentChange as (value: ModelRendererData) => void}
+                    />
+                  </InspectorEditFieldset>
                 ) : isTransform3D && isTransform3DLike(data) ? (
                   <div className="flex flex-col gap-2">
                     <div className="inline-grid w-fit grid-cols-2 overflow-hidden rounded border border-subtle">
@@ -733,36 +797,40 @@ export function EntityInspector() {
                         </button>
                       ))}
                     </div>
-                    <SchemaField
-                      value={getTransformInspectorValue({
-                        world,
-                        hierarchy,
-                        entity: selectedEntity,
-                        value: data,
-                        space: transformSpace,
-                      })}
-                      schema={schema}
-                      onDragStart={() => beginComponentDragEdit(type)}
-                      onDragEnd={() => commitComponentDragEdit(type)}
-                      onChange={handleTransformInspectorChange}
-                    />
+                    <InspectorEditFieldset locked={selectedEntityLocked}>
+                      <SchemaField
+                        value={getTransformInspectorValue({
+                          world,
+                          hierarchy,
+                          entity: selectedEntity,
+                          value: data,
+                          space: transformSpace,
+                        })}
+                        schema={schema}
+                        onDragStart={() => beginComponentDragEdit(type)}
+                        onDragEnd={() => commitComponentDragEdit(type)}
+                        onChange={handleTransformInspectorChange}
+                      />
+                    </InspectorEditFieldset>
                   </div>
                 ) : (
-                  <SchemaField
-                    value={data}
-                    schema={schema}
-                    onDragStart={
-                      isTransform3D
-                        ? () => beginComponentDragEdit(type)
-                        : undefined
-                    }
-                    onDragEnd={
-                      isTransform3D
-                        ? () => commitComponentDragEdit(type)
-                        : undefined
-                    }
-                    onChange={handleComponentChange}
-                  />
+                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                    <SchemaField
+                      value={data}
+                      schema={schema}
+                      onDragStart={
+                        isTransform3D
+                          ? () => beginComponentDragEdit(type)
+                          : undefined
+                      }
+                      onDragEnd={
+                        isTransform3D
+                          ? () => commitComponentDragEdit(type)
+                          : undefined
+                      }
+                      onChange={handleComponentChange}
+                    />
+                  </InspectorEditFieldset>
                 )}
                 <AssetDiagnosticsPanel
                   diagnostics={componentDiagnostics}
@@ -779,7 +847,13 @@ export function EntityInspector() {
           <select
             onChange={handleAddComponent}
             value=""
-            className="w-full bg-surface text-secondary text-body px-2 py-1.5 border border-subtle rounded cursor-pointer outline-none focus:border-focus hover:border-border"
+            disabled={selectedEntityLocked}
+            className="w-full cursor-pointer rounded border border-subtle bg-surface px-2 py-1.5 text-body text-secondary outline-none hover:border-border focus:border-focus disabled:cursor-default disabled:opacity-50 disabled:hover:border-subtle"
+            title={
+              selectedEntityLocked
+                ? "Unlock entity to add components"
+                : undefined
+            }
           >
             <option value="" disabled>
               + Add Component...

@@ -6,6 +6,7 @@ import type {
 } from "@fnayr/ecs";
 import {
   createSetComponentCommand,
+  isEditorLocked,
   type EditorCommand,
 } from "@fnayr/editor-core";
 import {
@@ -378,6 +379,10 @@ export function resolveAssetDropPreview<R extends ComponentRegistry>(
   const canBeModel = isTypeCompatible("glb", type);
 
   if (target.kind === "entity" && world.isAlive(target.entity)) {
+    if (isEditorLocked(world, target.entity)) {
+      return null;
+    }
+
     if (canBeModel && hasComponent(world, target.entity, modelRendererType)) {
       return previewAssetDropOperation({
         kind: "assign-model-asset",
@@ -430,6 +435,13 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   context: AssetDropCommandContext<R>
 ): AssetDropCommand | null {
   if (operation.kind === "create-model-entity") {
+    if (
+      operation.parent !== undefined &&
+      isEditorLocked(world, operation.parent)
+    ) {
+      return null;
+    }
+
     if (context.assetManifestStore) {
       const hierarchyCommand = createGltfEntityHierarchyCommand(
         world,
@@ -467,6 +479,10 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   }
 
   if (operation.kind === "assign-model-asset") {
+    if (isEditorLocked(world, operation.entity)) {
+      return null;
+    }
+
     const current = getComponent<R, ModelRendererData>(
       world,
       operation.entity,
@@ -494,6 +510,10 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   }
 
   if (operation.kind === "assign-material") {
+    if (isEditorLocked(world, operation.entity)) {
+      return null;
+    }
+
     const current = getComponent<R, MeshRendererData>(
       world,
       operation.entity,
@@ -525,7 +545,7 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
     operation.entity,
     meshRendererType
   );
-  if (!current) {
+  if (!current || isEditorLocked(world, operation.entity)) {
     return null;
   }
   const command = createSetKnownComponentCommand(

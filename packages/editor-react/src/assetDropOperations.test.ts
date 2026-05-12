@@ -7,6 +7,10 @@ import {
   type ProjectFolder,
 } from "@fnayr/editor-assets";
 import {
+  EDITOR_LOCKED,
+  editorStateRegistry,
+} from "@fnayr/editor-core";
+import {
   MeshRenderer,
   ModelRenderer,
   Transform3D,
@@ -22,6 +26,7 @@ import {
 } from "./assetDropOperations";
 
 const registry = {
+  ...editorStateRegistry,
   Meta: s.object({
     name: s.string({ default: "" }),
   }),
@@ -188,6 +193,43 @@ describe("asset drop operations", () => {
     });
   });
 
+  it("does not preview or execute assignment drops on locked entities", () => {
+    const { world, hierarchy } = createHarness();
+    const meshEntity = world.createEntity();
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+    world.setComponent(meshEntity, EDITOR_LOCKED);
+
+    expect(
+      resolveAssetDropPreview(world, { type: "material" }, {
+        kind: "entity",
+        entity: meshEntity,
+      })
+    ).toBeNull();
+
+    const operation = resolveAssetDropOperation(
+      world,
+      {
+        path: "materials/brass.material.json",
+        uri: "asset:brass",
+        type: "material",
+      },
+      { kind: "entity", entity: meshEntity }
+    );
+
+    expect(operation).toMatchObject({
+      kind: "assign-material",
+      entity: meshEntity,
+    });
+    expect(
+      operation
+        ? createAssetDropCommand(world, hierarchy, operation, {
+            material,
+            registry,
+          })
+        : null
+    ).toBeNull();
+  });
+
   it("falls back to model entity creation when a glb is dropped on a non-model target", () => {
     const { world } = createHarness();
     const parent = world.createEntity();
@@ -214,6 +256,39 @@ describe("asset drop operations", () => {
       parent,
       transform: { position: [1, 2, 3] },
     });
+  });
+
+  it("does not create model children under locked parents", () => {
+    const { world, hierarchy } = createHarness();
+    const parent = world.createEntity();
+    world.setComponent(parent, EDITOR_LOCKED);
+    const operation = resolveAssetDropOperation(
+      world,
+      {
+        path: "models/robot.glb",
+        uri: "asset:robot",
+        label: "Robot",
+        type: "glb",
+      },
+      {
+        kind: "entity",
+        entity: parent,
+        fallbackParent: parent,
+      }
+    );
+
+    expect(operation).toMatchObject({
+      kind: "create-model-entity",
+      parent,
+    });
+    expect(
+      operation
+        ? createAssetDropCommand(world, hierarchy, operation, {
+            material,
+            registry,
+          })
+        : null
+    ).toBeNull();
   });
 
   it("creates model entities through a command", () => {

@@ -8,6 +8,7 @@ import {
   createCompositeCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
+  isEditorLocked,
   type EditorCommand,
 } from "@fnayr/editor-core";
 
@@ -108,6 +109,43 @@ export function getTopLevelSelectedEntities<R extends ComponentRegistry>(
   return collectHierarchyOrder(hierarchy).filter(
     (entity) =>
       selected.has(entity) && !isSelectedDescendant(hierarchy, entity, selected),
+  );
+}
+
+function hasLockedEntityInTree<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+): boolean {
+  if (!world.isAlive(entity)) {
+    return false;
+  }
+  if (isEditorLocked(world, entity)) {
+    return true;
+  }
+  return hierarchy
+    .getChildren(entity)
+    .some((child) => hasLockedEntityInTree(world, hierarchy, child));
+}
+
+function hasLockedParent<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+): boolean {
+  const parent = hierarchy.getParent(entity);
+  return parent !== undefined && isEditorLocked(world, parent);
+}
+
+function canDeleteEntityTree<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  entity: number,
+): boolean {
+  return (
+    world.isAlive(entity) &&
+    !hasLockedParent(world, hierarchy, entity) &&
+    !hasLockedEntityInTree(world, hierarchy, entity)
   );
 }
 
@@ -306,7 +344,10 @@ export function createDeleteSelectedEntitiesCommand<
 ): EditorCommand | null {
   const roots = getTopLevelSelectedEntities(world, hierarchy, entities);
 
-  if (roots.length === 0) {
+  if (
+    roots.length === 0 ||
+    roots.some((entity) => !canDeleteEntityTree(world, hierarchy, entity))
+  ) {
     return null;
   }
 

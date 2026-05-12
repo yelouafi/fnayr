@@ -108,6 +108,15 @@ export function ToolbarLeftGroup() {
       return;
     }
 
+    const command = createDeleteSelectedEntitiesCommand(
+      world,
+      hierarchy,
+      targets,
+    );
+    if (!command) {
+      return;
+    }
+
     const snapshots = Array.from(
       new Map(
         (
@@ -127,14 +136,6 @@ export function ToolbarLeftGroup() {
           .map((snapshot) => [snapshot.path, snapshot] as const),
       ).values(),
     );
-    const command = createDeleteSelectedEntitiesCommand(
-      world,
-      hierarchy,
-      targets,
-    );
-    if (!command) {
-      return;
-    }
 
     commandStack.execute({
       label: command.label,

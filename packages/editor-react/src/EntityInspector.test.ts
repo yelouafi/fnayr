@@ -23,6 +23,7 @@ import {
   getComponentAuthoringDiagnostics,
   getComponentAuthoringPolicy,
   getEntityComponentAuthoringDiagnostics,
+  isEntityAuthoringLocked,
   isComponentVisible,
   isComponentRemovable,
 } from "./componentAuthoringPolicy";
@@ -357,6 +358,40 @@ describe("component authoring policy", () => {
 
     expect(
       createRemoveComponentAuthoringCommand(world, entity, "Transform3D")
+    ).toBeNull();
+  });
+
+  it("rejects inspector authoring commands for locked entities", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    world.setComponent(entity, "MeshRenderer", {});
+    world.setComponent(entity, EDITOR_LOCKED);
+
+    expect(isEntityAuthoringLocked(world, entity)).toBe(true);
+    expect(
+      createAddComponentAuthoringCommand(world, entity, "Spin", { speed: 1 })
+    ).toBeNull();
+    expect(
+      createRemoveComponentAuthoringCommand(world, entity, "MeshRenderer")
+    ).toBeNull();
+
+    const [diagnostic] = getEntityComponentAuthoringDiagnostics(world, entity);
+    expect(diagnostic?.code).toBe("missing-required-component");
+    expect(
+      createComponentAuthoringRepairCommand(world, diagnostic!)
+    ).toBeNull();
+  });
+
+  it("rejects inspector authoring commands that would modify another locked entity", () => {
+    const world = createWorld(registry);
+    const lockedActive = world.createEntity();
+    const nextActive = world.createEntity();
+    world.setComponent(lockedActive, "PerspectiveCamera", { fov: 70 });
+    world.setComponent(lockedActive, "ActiveCamera");
+    world.setComponent(lockedActive, EDITOR_LOCKED);
+
+    expect(
+      createAddComponentAuthoringCommand(world, nextActive, "ActiveCamera", true)
     ).toBeNull();
   });
 

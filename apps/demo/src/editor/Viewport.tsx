@@ -18,6 +18,7 @@ import {
 } from "@fnayr/editor-assets";
 import {
   createEntityCommand,
+  isEditorLocked,
   type EntityCommandInput,
 } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
@@ -186,11 +187,15 @@ export function Viewport({ session }: Props) {
       session.camera,
       session.binding
     );
+    const targetEntity =
+      pickedEntity !== null && !isEditorLocked(session.world, pickedEntity)
+        ? pickedEntity
+        : null;
     const operationPreview = resolveAssetDropPreview(
       session.world,
       payload,
-      pickedEntity !== null
-        ? { kind: "entity", entity: pickedEntity }
+      targetEntity !== null
+        ? { kind: "entity", entity: targetEntity }
         : { kind: "root" }
     );
     if (operationPreview) {
@@ -303,7 +308,7 @@ export function Viewport({ session }: Props) {
       ? resolveAssetDropOperation(
           world,
           assetPayload,
-          pickedEntity !== null
+          pickedEntity !== null && !isEditorLocked(world, pickedEntity)
             ? {
                 kind: "entity",
                 entity: pickedEntity,

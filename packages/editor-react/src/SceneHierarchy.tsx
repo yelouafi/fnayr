@@ -300,11 +300,14 @@ export function canReparentEntity(
   entity: number,
   parent: number | undefined
 ): boolean {
-  if (!world.isAlive(entity)) {
+  if (!canMutateHierarchyEntityTree(world, hierarchy, entity)) {
     return false;
   }
   if (parent === undefined) {
     return hierarchy.getParent(entity) !== undefined;
+  }
+  if (isEntityLocked(world, parent)) {
+    return false;
   }
   return (
     world.isAlive(parent) &&
@@ -320,14 +323,59 @@ export function canReorderEntity(
   entity: number,
   target: number
 ): boolean {
-  if (!world.isAlive(entity) || !world.isAlive(target) || entity === target) {
+  if (
+    !canMutateHierarchyEntityTree(world, hierarchy, entity) ||
+    !world.isAlive(target) ||
+    isEntityLocked(world, target) ||
+    entity === target
+  ) {
     return false;
   }
 
   const targetParent = hierarchy.getParent(target);
+  if (targetParent !== undefined && isEntityLocked(world, targetParent)) {
+    return false;
+  }
   return (
     targetParent === undefined ||
     (entity !== targetParent && !hierarchy.isDescendantOf(targetParent, entity))
+  );
+}
+
+export function hasLockedEntityInTree(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number
+): boolean {
+  if (!world.isAlive(entity)) {
+    return false;
+  }
+  if (isEntityLocked(world, entity)) {
+    return true;
+  }
+  return hierarchy
+    .getChildren(entity)
+    .some((child) => hasLockedEntityInTree(world, hierarchy, child as number));
+}
+
+export function isHierarchyParentLocked(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number
+): boolean {
+  const parent = hierarchy.getParent(entity);
+  return parent !== undefined && isEntityLocked(world, parent);
+}
+
+export function canMutateHierarchyEntityTree(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number
+): boolean {
+  return (
+    world.isAlive(entity) &&
+    !isHierarchyParentLocked(world, hierarchy, entity) &&
+    !hasLockedEntityInTree(world, hierarchy, entity)
   );
 }
 
@@ -421,6 +469,9 @@ export function SceneHierarchy() {
   );
 
   const handleCreateEntity = useCallback((preset: SceneEntityPreset, parent?: number) => {
+    if (parent !== undefined && isEntityLocked(world, parent)) {
+      return;
+    }
     const material = getEditorMaterialGraph(
       assetManifestStore,
       "default",
@@ -483,7 +534,22 @@ export function SceneHierarchy() {
       hierarchy,
       orderEntitiesByHierarchy(hierarchy, entities)
     ).filter((entity) => world.isAlive(entity));
-    if (targets.length === 0) {
+    if (
+      targets.length === 0 ||
+      targets.some(
+        (entity) => !canMutateHierarchyEntityTree(world, hierarchy, entity)
+      )
+    ) {
+      return;
+    }
+
+    const command = createCompositeCommand(
+      targets.length === 1 ? "Delete Entity" : "Delete Entities",
+      targets.map((entity) =>
+        createDestroyEntityCommand(world, hierarchy, entity)
+      )
+    );
+    if (!command) {
       return;
     }
 
@@ -506,15 +572,6 @@ export function SceneHierarchy() {
           .map((snapshot) => [snapshot.path, snapshot] as const)
       ).values()
     );
-    const command = createCompositeCommand(
-      targets.length === 1 ? "Delete Entity" : "Delete Entities",
-      targets.map((entity) =>
-        createDestroyEntityCommand(world, hierarchy, entity)
-      )
-    );
-    if (!command) {
-      return;
-    }
 
     commandStack.execute({
       label: command.label,
@@ -608,6 +665,14 @@ export function SceneHierarchy() {
       hierarchy,
       orderEntitiesByHierarchy(hierarchy, entities)
     ).filter((entity) => world.isAlive(entity));
+    if (
+      targets.length === 0 ||
+      targets.some(
+        (entity) => !canReparentEntity(world, hierarchy, entity, parent)
+      )
+    ) {
+      return;
+    }
     const command = createCompositeCommand(
       parent === undefined
         ? targets.length === 1
@@ -638,6 +703,14 @@ export function SceneHierarchy() {
       hierarchy,
       orderEntitiesByHierarchy(hierarchy, entities)
     ).filter((entity) => world.isAlive(entity) && entity !== target);
+    if (
+      orderedTargets.length === 0 ||
+      orderedTargets.some(
+        (entity) => !canReorderEntity(world, hierarchy, entity, target)
+      )
+    ) {
+      return;
+    }
     const executionTargets =
       placement === "after" ? [...orderedTargets].reverse() : orderedTargets;
     const command = createCompositeCommand(
@@ -675,6 +748,9 @@ export function SceneHierarchy() {
     e: React.DragEvent,
     target: AssetDropTarget
   ): AssetDropPreview | null {
+    if (target.kind === "entity" && isEntityLocked(world, target.entity)) {
+      return null;
+    }
     const payload = assetDropPayloadFromEvent(e);
     return payload ? resolveAssetDropPreview(world, payload, target) : null;
   }
@@ -758,7 +834,7 @@ export function SceneHierarchy() {
     const operation = payload
       ? resolveAssetDropOperation(world, payload, target)
       : null;
-    if (!operation) {
+    if (!operation || isAssetDropOperationLocked(operation)) {
       return false;
     }
 
@@ -790,6 +866,20 @@ export function SceneHierarchy() {
       });
     }
     return executeAssetDropCommand(command, generatedMaterialSnapshot);
+  }
+
+  function isAssetDropOperationLocked(operation: AssetDropOperation): boolean {
+    switch (operation.kind) {
+      case "assign-model-asset":
+      case "assign-material":
+      case "assign-texture-material":
+        return isEntityLocked(world, operation.entity);
+      case "create-model-entity":
+        return (
+          operation.parent !== undefined &&
+          isEntityLocked(world, operation.parent)
+        );
+    }
   }
 
   function draggedEntityFromEvent(e: React.DragEvent): number | null {
@@ -894,11 +984,18 @@ export function SceneHierarchy() {
   }
 
   function startRename(entity: number, currentName: string) {
+    if (isEntityLocked(world, entity)) {
+      return;
+    }
     setRenamingEntity(entity);
     setRenameValue(currentName);
   }
 
   function commitRename(entity: number) {
+    if (isEntityLocked(world, entity)) {
+      setRenamingEntity(null);
+      return;
+    }
     const name = renameValue.trim();
     const existing = world.getComponent(entity, "Meta") as { name: string } | undefined;
     commandStack.execute(
@@ -947,10 +1044,21 @@ export function SceneHierarchy() {
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
     const isLocked = isEntityLocked(world, entity);
+    const hierarchyActionTargets = actionEntities(entity);
     const lockTargets = selectedActionEntities(entity);
     const targetsLocked =
       lockTargets.length > 0 &&
       lockTargets.every((target) => isEntityLocked(world, target));
+    const canMoveActionToRoot =
+      hierarchyActionTargets.length > 0 &&
+      hierarchyActionTargets.every((target) =>
+        canReparentEntity(world, hierarchy, target, undefined)
+      );
+    const canDeleteActionTargets =
+      hierarchyActionTargets.length > 0 &&
+      hierarchyActionTargets.every((target) =>
+        canMutateHierarchyEntityTree(world, hierarchy, target)
+      );
     const activeDropPosition =
       dropTarget?.entity === entity ? dropTarget.position : null;
     const activeAssetDropPreview =
@@ -978,8 +1086,12 @@ export function SceneHierarchy() {
             }
           `}
           style={{ paddingLeft: `${8 + depth * 14}px`, paddingRight: 8, paddingTop: 3, paddingBottom: 3 }}
-          draggable={!isRenaming}
+          draggable={!isRenaming && !isLocked}
           onDragStart={(e) => {
+            if (isLocked) {
+              e.preventDefault();
+              return;
+            }
             e.stopPropagation();
             setDraggedEntity(entity);
             e.dataTransfer.effectAllowed = "move";
@@ -1123,6 +1235,7 @@ export function SceneHierarchy() {
               }}
               onDoubleClick={() => startRename(entity, label)}
               className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
+              title={isLocked ? "Unlock entity to rename" : undefined}
             >
               <span className={`truncate text-body ${isSelected ? "font-medium" : ""}`}>
                 {label}
@@ -1188,7 +1301,11 @@ export function SceneHierarchy() {
             }`}
           >
             <button
+              disabled={isLocked}
               onClick={(e) => {
+                if (isLocked) {
+                  return;
+                }
                 e.stopPropagation();
                 setAddMenuTarget((current) =>
                   current?.kind === "child" && current.parent === entity
@@ -1196,8 +1313,10 @@ export function SceneHierarchy() {
                     : { kind: "child", parent: entity }
                 );
               }}
-              className="text-muted hover:text-primary cursor-pointer"
-              title="Create child entity"
+              className="cursor-pointer text-muted hover:text-primary disabled:cursor-default disabled:opacity-35 disabled:hover:text-muted"
+              title={
+                isLocked ? "Unlock entity to create a child" : "Create child entity"
+              }
             >
               <Plus size={11} strokeWidth={1.75} />
             </button>
@@ -1226,15 +1345,20 @@ export function SceneHierarchy() {
           </button>
           {hasParent && (
             <button
+              disabled={!canMoveActionToRoot}
               onClick={(e) => {
                 e.stopPropagation();
-                handleReparentEntities(actionEntities(entity), undefined);
+                if (canMoveActionToRoot) {
+                  handleReparentEntities(hierarchyActionTargets, undefined);
+                }
               }}
-              className={`text-muted hover:text-primary cursor-pointer shrink-0 ${
+              className={`shrink-0 cursor-pointer text-muted hover:text-primary disabled:cursor-default disabled:opacity-35 disabled:hover:text-muted ${
                 activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
               }`}
               title={
-                selectedEntitySet.has(entity) && selectedEntities.length > 1
+                !canMoveActionToRoot
+                  ? "Unlock involved entities to move to root"
+                  : selectedEntitySet.has(entity) && selectedEntities.length > 1
                   ? "Move selected entities to root"
                   : "Move to root"
               }
@@ -1243,15 +1367,20 @@ export function SceneHierarchy() {
             </button>
           )}
           <button
+            disabled={!canDeleteActionTargets}
             onClick={(e) => {
               e.stopPropagation();
-              void handleDeleteEntities(actionEntities(entity));
+              if (canDeleteActionTargets) {
+                void handleDeleteEntities(hierarchyActionTargets);
+              }
             }}
-            className={`text-muted hover:text-danger cursor-pointer shrink-0 ${
+            className={`shrink-0 cursor-pointer text-muted hover:text-danger disabled:cursor-default disabled:opacity-35 disabled:hover:text-muted ${
               activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
             }`}
             title={
-              selectedEntitySet.has(entity) && selectedEntities.length > 1
+              !canDeleteActionTargets
+                ? "Unlock involved entities to delete"
+                : selectedEntitySet.has(entity) && selectedEntities.length > 1
                 ? "Delete selected entities"
                 : "Delete entity"
             }

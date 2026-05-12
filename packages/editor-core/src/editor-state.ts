@@ -219,6 +219,17 @@ export function isEditorSelectable<R extends ComponentRegistry>(
   return selectable?.enabled !== false;
 }
 
+export function isEditorLocked<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  return (
+    world.isAlive(entity) &&
+    hasEditorComponentType(world, EDITOR_LOCKED) &&
+    world.hasComponent(entity, EDITOR_LOCKED as ComponentType<R>)
+  );
+}
+
 export function isEditorTransformTarget<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   entity: number
@@ -226,10 +237,7 @@ export function isEditorTransformTarget<R extends ComponentRegistry>(
   if (!world.isAlive(entity)) {
     return false;
   }
-  if (
-    hasEditorComponentType(world, EDITOR_LOCKED) &&
-    world.hasComponent(entity, EDITOR_LOCKED as ComponentType<R>)
-  ) {
+  if (isEditorLocked(world, entity)) {
     return false;
   }
   if (

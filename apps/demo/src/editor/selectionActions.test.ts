@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, Hierarchy, s } from "@fnayr/ecs";
 import {
+  EDITOR_LOCKED,
+  editorStateRegistry,
+} from "@fnayr/editor-core";
+import {
   createDeleteSelectedEntitiesCommand,
   createDuplicateSelectedEntitiesCommand,
   createEntityClipboard,
@@ -22,6 +26,7 @@ const quat = s.tuple([
 ]);
 
 const registry = {
+  ...editorStateRegistry,
   Meta: s.object({
     name: s.string({ default: "" }),
   }),
@@ -233,5 +238,30 @@ describe("selectionActions", () => {
       restoredChild,
       restoredSibling,
     ]);
+  });
+
+  it("does not create delete commands for locked entity trees", () => {
+    const { world, hierarchy, entity } = createHarness();
+    const parent = entity("Parent");
+    const child = entity("Child");
+    const sibling = entity("Sibling");
+    hierarchy.moveToParentEnd(child, parent);
+    hierarchy.moveToParentEnd(sibling, parent);
+
+    world.setComponent(child, EDITOR_LOCKED);
+    expect(
+      createDeleteSelectedEntitiesCommand(world, hierarchy, [parent])
+    ).toBeNull();
+
+    world.removeComponent(child, EDITOR_LOCKED);
+    world.setComponent(parent, EDITOR_LOCKED);
+    expect(
+      createDeleteSelectedEntitiesCommand(world, hierarchy, [child])
+    ).toBeNull();
+
+    world.removeComponent(parent, EDITOR_LOCKED);
+    expect(
+      createDeleteSelectedEntitiesCommand(world, hierarchy, [child])
+    ).not.toBeNull();
   });
 });

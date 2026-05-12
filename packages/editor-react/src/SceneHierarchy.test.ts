@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, Hierarchy, s } from "@fnayr/ecs";
+import {
+  EDITOR_LOCKED,
+  editorStateRegistry,
+} from "@fnayr/editor-core";
 import type { MaterialGraphData } from "@fnayr/three-engine";
 import {
   EMPTY_SCENE_ENTITY_PRESET,
   SCENE_ENTITY_PRESETS,
+  canMutateHierarchyEntityTree,
   canReparentEntity,
   canReorderEntity,
   createSceneEntityComponents,
@@ -18,6 +23,7 @@ import {
 } from "./SceneHierarchy";
 
 const registry = {
+  ...editorStateRegistry,
   Meta: s.object({
     name: s.string({ default: "" }),
   }),
@@ -112,6 +118,33 @@ describe("SceneHierarchy helpers", () => {
     expect(getDuplicateEntityParent(hierarchy, parent)).toBeUndefined();
     expect(getDuplicateEntityName("Player")).toBe("Player Copy");
     expect(getDuplicateEntityName("")).toBe("Entity Copy");
+  });
+
+  it("blocks hierarchy mutations involving locked entities", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const grandchild = world.createEntity();
+    const sibling = world.createEntity();
+    const lockedTarget = world.createEntity();
+    hierarchy.setParent(child, parent);
+    hierarchy.setParent(grandchild, child);
+
+    world.setComponent(child, EDITOR_LOCKED);
+    expect(canMutateHierarchyEntityTree(world, hierarchy, child)).toBe(false);
+    expect(canReparentEntity(world, hierarchy, child, sibling)).toBe(false);
+    expect(canReorderEntity(world, hierarchy, child, sibling)).toBe(false);
+    expect(canMutateHierarchyEntityTree(world, hierarchy, parent)).toBe(false);
+
+    world.removeComponent(child, EDITOR_LOCKED);
+    world.setComponent(parent, EDITOR_LOCKED);
+    expect(canReparentEntity(world, hierarchy, child, undefined)).toBe(false);
+
+    world.removeComponent(parent, EDITOR_LOCKED);
+    world.setComponent(lockedTarget, EDITOR_LOCKED);
+    expect(canReparentEntity(world, hierarchy, child, lockedTarget)).toBe(false);
+    expect(canReorderEntity(world, hierarchy, child, lockedTarget)).toBe(false);
   });
 
   it("parses dragged entity ids without treating empty payloads as entity zero", () => {

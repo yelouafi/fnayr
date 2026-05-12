@@ -14,6 +14,7 @@ import {
   createCompositeCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
+  isEditorLocked,
   type EditorCommand,
 } from "@fnayr/editor-core";
 
@@ -243,6 +244,13 @@ function hasRegistryComponent<R extends ComponentRegistry>(
   return type in registry;
 }
 
+export function isEntityAuthoringLocked<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  return isEditorLocked(world, entity);
+}
+
 function getExistingComponentTypes<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   entity: number
@@ -361,6 +369,7 @@ function canCreateAddComponentCommand<R extends ComponentRegistry>(
 ): type is ComponentType<R> {
   return (
     world.isAlive(entity) &&
+    !isEntityAuthoringLocked(world, entity) &&
     hasRegistryComponent(world.registry, type) &&
     !world.hasComponent(entity, type) &&
     getComponentAuthoringPolicy(type).addable
@@ -402,6 +411,9 @@ export function createAddComponentAuthoringCommand<R extends ComponentRegistry>(
 
   if (type === activeCameraType) {
     for (const activeEntity of getActiveCameraEntities(world, entity)) {
+      if (isEntityAuthoringLocked(world, activeEntity)) {
+        return null;
+      }
       commands.push(
         createRemoveComponentCommandByType(world, activeEntity, type)
       );
@@ -425,6 +437,7 @@ export function createRemoveComponentAuthoringCommand<
 ): EditorCommand | null {
   if (
     !world.isAlive(entity) ||
+    isEntityAuthoringLocked(world, entity) ||
     !hasRegistryComponent(world.registry, type) ||
     !world.hasComponent(entity, type) ||
     !isComponentRemovable(type)
@@ -567,6 +580,7 @@ export function createComponentAuthoringRepairCommand<
       entity === null ||
       type === undefined ||
       !world.isAlive(entity) ||
+      isEntityAuthoringLocked(world, entity) ||
       !hasRegistryComponent(world.registry, type) ||
       world.hasComponent(entity, type)
     ) {
@@ -584,7 +598,11 @@ export function createComponentAuthoringRepairCommand<
 
   if (diagnostic.code === "exclusive-components") {
     const entity = diagnostic.entity;
-    if (entity === null || !world.isAlive(entity)) {
+    if (
+      entity === null ||
+      !world.isAlive(entity) ||
+      isEntityAuthoringLocked(world, entity)
+    ) {
       return null;
     }
 
@@ -615,6 +633,7 @@ export function createComponentAuthoringRepairCommand<
     if (
       entity === null ||
       !world.isAlive(entity) ||
+      isEntityAuthoringLocked(world, entity) ||
       !hasRegistryComponent(world.registry, activeCameraType) ||
       !world.hasComponent(entity, activeCameraType) ||
       hasCameraComponent(world, entity)
@@ -639,6 +658,13 @@ export function createComponentAuthoringRepairCommand<
     const activeEntities = getActiveCameraEntities(world);
     const keepEntity = activeEntities[0];
     if (keepEntity === undefined || activeEntities.length <= 1) {
+      return null;
+    }
+    if (
+      activeEntities
+        .slice(1)
+        .some((entity) => isEntityAuthoringLocked(world, entity))
+    ) {
       return null;
     }
 
