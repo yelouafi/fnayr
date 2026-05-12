@@ -6,9 +6,15 @@ import type {
 } from "@fnayr/ecs";
 import {
   type EditorInspectorFocusTarget,
+  type EditorToolStateValue,
+  type EditorTransformMode,
+  type EditorTransformSpace,
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
+  EDITOR_TOOL_STATE,
+  cloneEditorToolState,
+  getDefaultEditorToolState,
   getEditorHoveredEntity,
   getEditorFocusedComponentType,
   getEditorInspectorFocus,
@@ -16,12 +22,14 @@ import {
   getEditorPrimarySelectedEntity,
   getEditorSelectedEntities,
   getEditorSelectionState,
+  getEditorToolState,
   hasEditorComponentType,
   hasEditorResourceType,
   isEditorInspectable,
   isEditorSelectable,
   setEditorInspectorFocusState,
   setEditorSelectionState,
+  setEditorToolState,
   shouldDirtyEditorComponent,
   shouldNotifyEntityListForComponent,
 } from "./editor-state";
@@ -36,16 +44,19 @@ export class EditorStore<
   private selectedEntity: number | null = null;
   private hoveredEntity: number | null = null;
   private inspectorFocusedComponent: EditorInspectorFocusTarget | null = null;
+  private toolState: EditorToolStateValue = getDefaultEditorToolState();
   private selectedEntities: number[] = [];
   private selectedComponentType: string | null = null;
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
+  private readonly toolStateListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
   private readonly sceneListeners = new Set<() => void>();
   private entityVersion = 0;
   private hoverVersion = 0;
   private inspectorFocusVersion = 0;
+  private toolStateVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
   private sceneId: string | null = null;
@@ -154,6 +165,36 @@ export class EditorStore<
 
   clearInspectorFocusedComponent(): void {
     this.applyInspectorFocus(null);
+  }
+
+  getToolState(): EditorToolStateValue {
+    this.syncToolStateFromWorld();
+    return cloneEditorToolState(this.toolState);
+  }
+
+  setTransformMode(mode: EditorTransformMode): void {
+    this.applyToolState({ ...this.getToolState(), mode });
+  }
+
+  setTransformSpace(space: EditorTransformSpace): void {
+    this.applyToolState({ ...this.getToolState(), space });
+  }
+
+  toggleTransformSpace(): void {
+    const current = this.getToolState();
+    this.setTransformSpace(current.space === "world" ? "local" : "world");
+  }
+
+  setTransformSnap(mode: EditorTransformMode, value: number | null): void {
+    const current = this.getToolState();
+    const nextValue = typeof value === "number" && value > 0 ? value : null;
+    this.applyToolState({
+      ...current,
+      snap: {
+        ...current.snap,
+        [mode]: nextValue,
+      },
+    });
   }
 
   getSelectedEntity(): number | null {
@@ -273,6 +314,10 @@ export class EditorStore<
     return this.inspectorFocusVersion;
   };
 
+  getToolStateSnapshot = (): number => {
+    return this.toolStateVersion;
+  };
+
   subscribeHover = (callback: () => void): (() => void) => {
     this.hoverListeners.add(callback);
     return () => {
@@ -284,6 +329,13 @@ export class EditorStore<
     this.inspectorFocusListeners.add(callback);
     return () => {
       this.inspectorFocusListeners.delete(callback);
+    };
+  };
+
+  subscribeToolState = (callback: () => void): (() => void) => {
+    this.toolStateListeners.add(callback);
+    return () => {
+      this.toolStateListeners.delete(callback);
     };
   };
 
@@ -397,6 +449,7 @@ export class EditorStore<
     this.unsubEntityDestroyed();
     this.hoverListeners.clear();
     this.inspectorFocusListeners.clear();
+    this.toolStateListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
     this.sceneListeners.clear();
@@ -410,6 +463,12 @@ export class EditorStore<
 
   private notifyInspectorFocus(): void {
     for (const listener of this.inspectorFocusListeners) {
+      listener();
+    }
+  }
+
+  private notifyToolState(): void {
+    for (const listener of this.toolStateListeners) {
       listener();
     }
   }
@@ -493,6 +552,17 @@ export class EditorStore<
     this.inspectorFocusedComponent = inspectorFocusedComponent;
   }
 
+  private syncToolStateFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_TOOL_STATE)) {
+      return;
+    }
+    const toolState = getEditorToolState(this.world);
+    if (sameToolState(this.toolState, toolState)) {
+      return;
+    }
+    this.toolState = toolState;
+  }
+
   private applyHover(entity: number | null): void {
     this.syncHoverFromWorld();
     const next =
@@ -557,6 +627,17 @@ export class EditorStore<
     this.inspectorFocusedComponent = next;
     this.inspectorFocusVersion++;
     this.notifyInspectorFocus();
+  }
+
+  private applyToolState(next: EditorToolStateValue): void {
+    this.syncToolStateFromWorld();
+    if (sameToolState(this.toolState, next)) {
+      return;
+    }
+    setEditorToolState(this.world, next);
+    this.toolState = cloneEditorToolState(next);
+    this.toolStateVersion++;
+    this.notifyToolState();
   }
 
   private resolveInspectorFocus(
@@ -669,5 +750,18 @@ function sameInspectorFocus(
   return (
     left?.entity === right?.entity &&
     left?.componentType === right?.componentType
+  );
+}
+
+function sameToolState(
+  left: EditorToolStateValue,
+  right: EditorToolStateValue
+): boolean {
+  return (
+    left.mode === right.mode &&
+    left.space === right.space &&
+    left.snap.translate === right.snap.translate &&
+    left.snap.rotate === right.snap.rotate &&
+    left.snap.scale === right.snap.scale
   );
 }

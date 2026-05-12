@@ -164,13 +164,13 @@ export function Viewport({ session }: Props) {
       }
       switch (e.key.toLowerCase()) {
         case "w":
-          gizmo.setMode("translate");
+          session.store.setTransformMode("translate");
           break;
         case "e":
-          gizmo.setMode("rotate");
+          session.store.setTransformMode("rotate");
           break;
         case "r":
-          gizmo.setMode("scale");
+          session.store.setTransformMode("scale");
           break;
         case "f": {
           const sel = session.store.getSelectedEntity();

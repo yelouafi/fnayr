@@ -68,9 +68,9 @@ export function useProjectLifecycleState() {
 }
 
 export function useTransformToolState() {
-  const { gizmo } = useEditor();
-  useSyncExternalStore(gizmo.subscribe, gizmo.getSnapshot);
-  return gizmo.getToolState();
+  const { store } = useEditor();
+  useSyncExternalStore(store.subscribeToolState, store.getToolStateSnapshot);
+  return store.getToolState();
 }
 
 export function useThumbnailCache() {

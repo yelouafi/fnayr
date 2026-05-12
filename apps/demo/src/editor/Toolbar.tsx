@@ -376,15 +376,15 @@ export function ToolbarLeftGroup() {
 }
 
 export function ToolbarCenterGroup() {
-  const { gizmo } = useEditor();
+  const { store } = useEditor();
   const transformToolState = useTransformToolState();
 
   return (
     <TransformToolbarControls
       toolState={transformToolState}
-      onModeChange={(mode) => gizmo.setMode(mode)}
-      onToggleSpace={() => gizmo.toggleSpace()}
-      onSnapChange={(mode, value) => gizmo.setSnap(mode, value)}
+      onModeChange={(mode) => store.setTransformMode(mode)}
+      onToggleSpace={() => store.toggleTransformSpace()}
+      onSnapChange={(mode, value) => store.setTransformSnap(mode, value)}
     />
   );
 }

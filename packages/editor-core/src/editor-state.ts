@@ -15,6 +15,7 @@ export const EDITOR_LOCKED = "EditorLocked";
 export const EDITOR_HIDDEN = "EditorHidden";
 export const EDITOR_SELECTION = "EditorSelection";
 export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
+export const EDITOR_TOOL_STATE = "EditorToolState";
 
 const sessionMeta = {
   scope: "editor",
@@ -80,6 +81,23 @@ export const EditorInspectorFocus = defineSchema(
   )
 );
 
+export const EditorToolState = defineSchema(
+  s.object(
+    {
+      mode: s.enum(["translate", "rotate", "scale"] as const, {
+        default: "translate",
+      }),
+      space: s.enum(["world", "local"] as const, { default: "world" }),
+      snap: s.object({
+        translate: s.optional(s.number({ finite: true })),
+        rotate: s.optional(s.number({ finite: true })),
+        scale: s.optional(s.number({ finite: true })),
+      }),
+    },
+    { meta: sessionMeta }
+  )
+);
+
 export const editorStateRegistry = {
   EditorSelected,
   EditorHovered,
@@ -91,6 +109,7 @@ export const editorStateRegistry = {
 export const editorStateResources = {
   EditorSelection,
   EditorInspectorFocus,
+  EditorToolState,
 } as const;
 
 export type EditorSelectionState = {
@@ -107,6 +126,47 @@ export type EditorInspectorFocusState = {
 export type EditorInspectorFocusTarget = {
   entity: number;
   componentType: string;
+};
+
+export type EditorTransformMode = "translate" | "rotate" | "scale";
+export type EditorTransformSpace = "world" | "local";
+export type EditorTransformSnapState = Record<EditorTransformMode, number | null>;
+export type EditorToolStateResource = {
+  mode: EditorTransformMode;
+  space: EditorTransformSpace;
+  snap: Partial<Record<EditorTransformMode, number>>;
+};
+export type EditorToolStateValue = {
+  mode: EditorTransformMode;
+  space: EditorTransformSpace;
+  snap: EditorTransformSnapState;
+};
+
+type EditorToolStateInput = {
+  mode?: unknown;
+  space?: unknown;
+  snap?: Partial<Record<EditorTransformMode, unknown>>;
+};
+
+const EDITOR_TRANSFORM_MODES: readonly EditorTransformMode[] = [
+  "translate",
+  "rotate",
+  "scale",
+];
+
+const EDITOR_TRANSFORM_SPACES: readonly EditorTransformSpace[] = [
+  "world",
+  "local",
+];
+
+const DEFAULT_EDITOR_TOOL_STATE: EditorToolStateValue = {
+  mode: "translate",
+  space: "world",
+  snap: {
+    translate: null,
+    rotate: null,
+    scale: null,
+  },
 };
 
 type ComponentPresenceWorld<R extends ComponentRegistry> = Pick<
@@ -198,6 +258,93 @@ export function setEditorInspectorFocusState(
   (world as { setResource(type: string, data: unknown): void }).setResource(
     EDITOR_INSPECTOR_FOCUS,
     next
+  );
+}
+
+function isEditorTransformMode(value: unknown): value is EditorTransformMode {
+  return EDITOR_TRANSFORM_MODES.includes(value as EditorTransformMode);
+}
+
+function isEditorTransformSpace(value: unknown): value is EditorTransformSpace {
+  return EDITOR_TRANSFORM_SPACES.includes(value as EditorTransformSpace);
+}
+
+function normalizeSnapValue(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) && value > 0
+    ? value
+    : null;
+}
+
+export function cloneEditorToolState(
+  state: EditorToolStateValue
+): EditorToolStateValue {
+  return {
+    mode: state.mode,
+    space: state.space,
+    snap: { ...state.snap },
+  };
+}
+
+export function getDefaultEditorToolState(): EditorToolStateValue {
+  return cloneEditorToolState(DEFAULT_EDITOR_TOOL_STATE);
+}
+
+export function normalizeEditorToolState(
+  state: EditorToolStateInput | null | undefined
+): EditorToolStateValue {
+  const snap = state?.snap ?? {};
+  return {
+    mode: isEditorTransformMode(state?.mode)
+      ? state.mode
+      : DEFAULT_EDITOR_TOOL_STATE.mode,
+    space: isEditorTransformSpace(state?.space)
+      ? state.space
+      : DEFAULT_EDITOR_TOOL_STATE.space,
+    snap: {
+      translate: normalizeSnapValue(snap.translate),
+      rotate: normalizeSnapValue(snap.rotate),
+      scale: normalizeSnapValue(snap.scale),
+    },
+  };
+}
+
+export function toEditorToolStateResource(
+  state: EditorToolStateValue
+): EditorToolStateResource {
+  const snap: EditorToolStateResource["snap"] = {};
+  for (const mode of EDITOR_TRANSFORM_MODES) {
+    const value = normalizeSnapValue(state.snap[mode]);
+    if (value !== null) {
+      snap[mode] = value;
+    }
+  }
+  return {
+    mode: state.mode,
+    space: state.space,
+    snap,
+  };
+}
+
+export function getEditorToolState(world: unknown): EditorToolStateValue {
+  if (!hasEditorResourceType(world, EDITOR_TOOL_STATE)) {
+    return getDefaultEditorToolState();
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_TOOL_STATE
+  ) as Partial<EditorToolStateValue> | undefined;
+  return normalizeEditorToolState(state);
+}
+
+export function setEditorToolState(
+  world: unknown,
+  state: EditorToolStateValue
+): void {
+  if (!hasEditorResourceType(world, EDITOR_TOOL_STATE)) {
+    return;
+  }
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_TOOL_STATE,
+    toEditorToolStateResource(normalizeEditorToolState(state))
   );
 }
 

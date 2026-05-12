@@ -7,8 +7,10 @@ import {
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
+  EDITOR_TOOL_STATE,
   getEditorHoveredEntity,
   getEditorInspectorFocus,
+  getEditorToolState,
   isEditorEditable,
   isEditorHovered,
   isEditorHidden,
@@ -18,6 +20,7 @@ import {
   isEditorSelectable,
   isEditorTransformTarget,
   setEditorInspectorFocusState,
+  setEditorToolState,
 } from "./editor-state";
 
 describe("editor state semantics", () => {
@@ -140,5 +143,42 @@ describe("editor state semantics", () => {
       priority: 0,
     });
     expect(getEditorInspectorFocus(world)).toBeNull();
+  });
+
+  it("normalizes tool state from session resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+
+    expect(getEditorToolState(world)).toEqual({
+      mode: "translate",
+      space: "world",
+      snap: { translate: null, rotate: null, scale: null },
+    });
+
+    setEditorToolState(world, {
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15, scale: null },
+    });
+    expect(world.getResource(EDITOR_TOOL_STATE)).toEqual({
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15 },
+    });
+    expect(getEditorToolState(world)).toEqual({
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15, scale: null },
+    });
+
+    world.setResource(EDITOR_TOOL_STATE, {
+      mode: "invalid",
+      space: "bad",
+      snap: { translate: -1, rotate: Number.NaN, scale: 0.25 },
+    } as never);
+    expect(getEditorToolState(world)).toEqual({
+      mode: "translate",
+      space: "world",
+      snap: { translate: null, rotate: null, scale: 0.25 },
+    });
   });
 });

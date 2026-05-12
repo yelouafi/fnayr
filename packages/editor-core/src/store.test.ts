@@ -7,6 +7,7 @@ import {
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_SELECTED,
   EDITOR_SELECTION,
+  EDITOR_TOOL_STATE,
 } from "./editor-state";
 
 function stubLocalStorage() {
@@ -258,6 +259,58 @@ describe("EditorStore scene dirty state", () => {
     expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
     expect(store.isSceneDirty()).toBe(true);
     expect(listener).toHaveBeenCalledTimes(4);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks transform tool state as a session resource without dirtying the scene", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeToolState(listener);
+
+    expect(store.getToolState()).toEqual({
+      mode: "translate",
+      space: "world",
+      snap: { translate: null, rotate: null, scale: null },
+    });
+
+    store.setTransformMode("rotate");
+    store.setTransformSpace("local");
+    store.setTransformSnap("translate", 0.5);
+    store.setTransformSnap("rotate", 15);
+    store.setTransformSnap("scale", 0.25);
+
+    expect(store.getToolState()).toEqual({
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15, scale: 0.25 },
+    });
+    expect(world.getResource(EDITOR_TOOL_STATE)).toEqual({
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15, scale: 0.25 },
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(5);
+
+    store.setTransformSnap("scale", null);
+    expect(store.getToolState().snap.scale).toBeNull();
+    expect(world.getResource(EDITOR_TOOL_STATE)).toEqual({
+      mode: "rotate",
+      space: "local",
+      snap: { translate: 0.5, rotate: 15 },
+    });
+    expect(listener).toHaveBeenCalledTimes(6);
+
+    store.toggleTransformSpace();
+    expect(store.getToolState().space).toBe("world");
+    expect(listener).toHaveBeenCalledTimes(7);
 
     unsubscribe();
     store.dispose();
