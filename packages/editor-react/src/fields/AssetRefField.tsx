@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Box,
   CircleDot,
@@ -12,6 +12,7 @@ import { SchemaField } from "./SchemaField";
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
+  useEditorDragIntent,
   useEditorStore,
   useProjectFolder,
   useReloadAsset,
@@ -230,14 +231,15 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const store = useEditorStore();
+  const dragIntent = useEditorDragIntent();
   const { inspectFileAsset } = useAssetInspectionActions();
-  const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
   const [subPickerOpen, setSubPickerOpen] = useState(false);
   const [subPickerQuery, setSubPickerQuery] = useState("");
+  const dropTargetId = useId();
 
   const assetType = value.type as string | undefined;
   const useAssetPicker = assetType === "glb" || assetType === "mesh";
@@ -314,6 +316,10 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         )
         .join("\n")
     : undefined;
+  const dragOver =
+    dragIntent?.target?.kind === "asset-ref" &&
+    dragIntent.target.path === dropTargetId &&
+    dragIntent.target.valid;
 
   function reloadAssetReference(nextUri: string): void {
     const type = assetTypeForReference(assetType, nextUri);
@@ -463,6 +469,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const handleDragOver = (e: React.DragEvent) => {
     const target = {
       kind: "asset-ref" as const,
+      path: dropTargetId,
       effect: "assign" as const,
       label: `Assign ${assetNoun}`,
       valid: true,
@@ -470,13 +477,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
     if (!intent || !isDragIntentCompatible(intent, e.dataTransfer.files?.[0])) {
       store.clearDragIntentTarget();
-      setDragOver(false);
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     store.beginDragIntent(intent);
-    setDragOver(true);
   };
 
   const handleDragLeave = () => {
@@ -485,14 +490,12 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     } else {
       store.clearDragIntentTarget();
     }
-    setDragOver(false);
   };
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
-    setDragOver(false);
 
     if (action.kind === "assign-asset-ref") {
       if (!isDroppedAssetCompatible(action.asset)) {

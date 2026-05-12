@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { CircleDot, ExternalLink, FilePlus2, Search, X } from "lucide-react";
 import {
   MaterialGraph,
@@ -16,6 +16,7 @@ import { useAssetInspectionActions } from "./AssetInspectorContext";
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
+  useEditorDragIntent,
   useEditorStore,
   useProjectFolder,
   useReloadAsset,
@@ -206,12 +207,13 @@ export function MaterialSlotEditor({
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const store = useEditorStore();
+  const dragIntent = useEditorDragIntent();
   const { openMaterialAsset } = useAssetInspectionActions();
-  const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const dropTargetId = useId();
   const hasValue = value !== undefined && value !== null;
   const embeddedMaterial = value?.kind === "standard" ? value : undefined;
   const materialAssetUri =
@@ -256,6 +258,10 @@ export function MaterialSlotEditor({
       ),
     [assetManifestStore, materialAssetUri, pickerQuery]
   );
+  const dragOver =
+    dragIntent?.target?.kind === "material-slot" &&
+    dragIntent.target.path === dropTargetId &&
+    dragIntent.target.valid;
   const canClear = canDisable ? hasValue : value?.kind === "material";
   const extractName =
     label.trim().toLowerCase() === "material"
@@ -317,6 +323,7 @@ export function MaterialSlotEditor({
   function handleDragOver(e: React.DragEvent): void {
     const target = {
       kind: "material-slot" as const,
+      path: dropTargetId,
       effect: "assign" as const,
       label: dropLabel,
       valid: true,
@@ -324,19 +331,16 @@ export function MaterialSlotEditor({
     const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
     if (!intent || !isDragIntentCompatible(intent)) {
       store.clearDragIntentTarget();
-      setDragOver(false);
       return;
     }
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "copy";
     store.beginDragIntent(intent);
-    setDragOver(true);
   }
 
   function handleDragLeave(): void {
     store.clearDragIntentTarget();
-    setDragOver(false);
   }
 
   function handleDrop(e: React.DragEvent): void {
@@ -344,7 +348,6 @@ export function MaterialSlotEditor({
     e.stopPropagation();
     const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
-    setDragOver(false);
 
     if (action.kind === "assign-material-slot") {
       const inferred =

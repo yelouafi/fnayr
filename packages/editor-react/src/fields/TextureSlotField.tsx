@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   CircleDot,
   ExternalLink,
@@ -10,6 +10,7 @@ import {
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
+  useEditorDragIntent,
   useEditorStore,
   useProjectFolder,
   useReloadAsset,
@@ -119,12 +120,13 @@ export function TextureSlotField({ value, onChange }: Props) {
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const store = useEditorStore();
+  const dragIntent = useEditorDragIntent();
   const { inspectFileAsset } = useAssetInspectionActions();
-  const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState("");
+  const dropTargetId = useId();
 
   const uri = value?.uri ?? "";
   const sub = value?.sub;
@@ -152,6 +154,10 @@ export function TextureSlotField({ value, onChange }: Props) {
     () => getTextureAssetPickerOptions(assetManifestStore, pickerQuery, uri),
     [assetManifestStore, pickerQuery, uri]
   );
+  const dragOver =
+    dragIntent?.target?.kind === "texture-slot" &&
+    dragIntent.target.path === dropTargetId &&
+    dragIntent.target.valid;
 
   const catalogEntry = filled
     ? uri.startsWith("asset:")
@@ -245,6 +251,7 @@ export function TextureSlotField({ value, onChange }: Props) {
   const handleDragOver = (e: React.DragEvent) => {
     const target = {
       kind: "texture-slot" as const,
+      path: dropTargetId,
       effect: "assign" as const,
       label: "Assign texture",
       valid: true,
@@ -252,13 +259,11 @@ export function TextureSlotField({ value, onChange }: Props) {
     const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
     if (!intent || !isDragIntentCompatible(intent, e.dataTransfer.files?.[0])) {
       store.clearDragIntentTarget();
-      setDragOver(false);
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
     store.beginDragIntent(intent);
-    setDragOver(true);
   };
 
   const handleDragLeave = () => {
@@ -267,14 +272,12 @@ export function TextureSlotField({ value, onChange }: Props) {
     } else {
       store.clearDragIntentTarget();
     }
-    setDragOver(false);
   };
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
-    setDragOver(false);
 
     if (action.kind === "assign-texture-slot") {
       if (checkTypeWarning(droppedAssetType(action.asset))) {
