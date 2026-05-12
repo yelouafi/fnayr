@@ -5,7 +5,12 @@ import {
   serializeEditorScene,
 } from "./scene-persistence";
 import { testRegistry, testResources } from "./test-registry.test-utils";
-import { EDITOR_LOCKED, EDITOR_SELECTED, EDITOR_SELECTION } from "./editor-state";
+import {
+  EDITOR_HIDDEN,
+  EDITOR_LOCKED,
+  EDITOR_SELECTED,
+  EDITOR_SELECTION,
+} from "./editor-state";
 
 function findEntityByName(
   world: EcsWorld<typeof testRegistry>,
@@ -158,6 +163,38 @@ describe("scene persistence", () => {
     const restored = findEntityByName(restoredWorld, "Locked");
     expect(restored).toBeDefined();
     expect(restoredWorld.hasComponent(restored!, EDITOR_LOCKED)).toBe(true);
+  });
+
+  it("persists authoring editor hidden state", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const hierarchy = new Hierarchy(world);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Hidden" });
+    world.setComponent(entity, EDITOR_HIDDEN);
+
+    const json = serializeEditorScene(testRegistry, world, hierarchy);
+    expect(json.entities[0]?.components).toEqual({
+      Meta: { name: "Hidden" },
+      EditorHidden: true,
+    });
+
+    const restoredWorld = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const restoredHierarchy = new Hierarchy(restoredWorld);
+    const result = replaceEditorScene(
+      testRegistry,
+      restoredWorld,
+      restoredHierarchy,
+      json
+    );
+
+    expect(result.issues).toEqual([]);
+    const restored = findEntityByName(restoredWorld, "Hidden");
+    expect(restored).toBeDefined();
+    expect(restoredWorld.hasComponent(restored!, EDITOR_HIDDEN)).toBe(true);
   });
 
   it("replaces the scene generically and restores component data with fresh ids", () => {

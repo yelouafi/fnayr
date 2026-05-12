@@ -25,6 +25,8 @@ import {
   Image,
   Lock,
   Unlock,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type { MaterialGraphData } from "@fnayr/three-engine";
@@ -51,7 +53,9 @@ import {
   type EntityReorderPlacement,
 } from "@fnayr/editor-core";
 import {
+  createSetEntitiesHiddenCommand,
   createSetEntitiesLockedCommand,
+  isEntityHidden,
   isEntityLocked,
 } from "./editorStateCommands";
 import { useAssetInspector } from "./AssetInspectorContext";
@@ -522,6 +526,20 @@ export function SceneHierarchy() {
     if (
       commandStack.execute(
         createSetEntitiesLockedCommand(world, entities, locked)
+      )
+    ) {
+      store.selectEntities(entities);
+      closeAssetInspector();
+    }
+  }
+
+  function handleSetEntitiesHidden(
+    entities: readonly number[],
+    hidden: boolean
+  ) {
+    if (
+      commandStack.execute(
+        createSetEntitiesHiddenCommand(world, entities, hidden)
       )
     ) {
       store.selectEntities(entities);
@@ -1044,7 +1062,20 @@ export function SceneHierarchy() {
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
     const isLocked = isEntityLocked(world, entity);
+    const isHidden = isEntityHidden(world, entity);
     const hierarchyActionTargets = actionEntities(entity);
+    const visibilityTargets = selectedActionEntities(entity);
+    const targetsHidden =
+      visibilityTargets.length > 0 &&
+      visibilityTargets.every((target) => isEntityHidden(world, target));
+    const visibilityActionLabel =
+      selectedEntitySet.has(entity) && selectedEntities.length > 1
+        ? targetsHidden
+          ? "Show selected entities"
+          : "Hide selected entities"
+        : isHidden
+          ? "Show entity"
+          : "Hide entity";
     const lockTargets = selectedActionEntities(entity);
     const targetsLocked =
       lockTargets.length > 0 &&
@@ -1084,6 +1115,7 @@ export function SceneHierarchy() {
                   ? "bg-selected text-primary"
                   : "text-secondary"
             }
+            ${isHidden ? "opacity-60" : ""}
           `}
           style={{ paddingLeft: `${8 + depth * 14}px`, paddingRight: 8, paddingTop: 3, paddingBottom: 3 }}
           draggable={!isRenaming && !isLocked}
@@ -1253,6 +1285,27 @@ export function SceneHierarchy() {
               {activeAssetDropPreview.label}
             </span>
           )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSetEntitiesHidden(visibilityTargets, !targetsHidden);
+            }}
+            className={`shrink-0 cursor-pointer ${
+              isHidden
+                ? "text-muted hover:text-primary"
+                : activeAssetDropPreview
+                  ? "hidden"
+                  : "text-muted hover:text-primary opacity-0 group-hover:opacity-100"
+            }`}
+            title={visibilityActionLabel}
+            aria-label={visibilityActionLabel}
+          >
+            {isHidden ? (
+              <EyeOff size={11} strokeWidth={1.75} />
+            ) : (
+              <Eye size={11} strokeWidth={1.75} />
+            )}
+          </button>
           <button
             onClick={(e) => {
               e.stopPropagation();

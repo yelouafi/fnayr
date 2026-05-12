@@ -5,10 +5,10 @@ import type { ComponentRegistry } from "@fnayr/ecs";
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
-function hasEditorOnlyAncestor(object: THREE.Object3D): boolean {
+function hasNonPickableAncestor(object: THREE.Object3D): boolean {
   let current: THREE.Object3D | null = object;
   while (current) {
-    if (current.userData.editorOnly === true) {
+    if (current.userData.editorOnly === true || !current.visible) {
       return true;
     }
     current = current.parent;
@@ -33,7 +33,7 @@ export function pickEntity<R extends ComponentRegistry>(
   const intersects = raycaster.intersectObjects(binding.scene.children, true);
 
   for (const hit of intersects) {
-    if (hasEditorOnlyAncestor(hit.object)) {
+    if (hasNonPickableAncestor(hit.object)) {
       continue;
     }
 

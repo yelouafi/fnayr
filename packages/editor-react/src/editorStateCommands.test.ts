@@ -1,9 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, s } from "@fnayr/ecs";
-import { EDITOR_LOCKED, editorStateRegistry } from "@fnayr/editor-core";
 import {
+  EDITOR_HIDDEN,
+  EDITOR_LOCKED,
+  editorStateRegistry,
+} from "@fnayr/editor-core";
+import {
+  createSetEntitiesHiddenCommand,
   createSetEntitiesLockedCommand,
+  createSetEntityHiddenCommand,
   createSetEntityLockedCommand,
+  isEntityHidden,
   isEntityLocked,
 } from "./editorStateCommands";
 
@@ -54,5 +61,45 @@ describe("editor state commands", () => {
     lock?.undo();
     expect(isEntityLocked(world, first)).toBe(true);
     expect(isEntityLocked(world, second)).toBe(false);
+  });
+
+  it("hides and shows an entity with undo support", () => {
+    const world = createWorld(registry);
+    const entity = world.createEntity();
+    const hide = createSetEntityHiddenCommand(world, entity, true);
+
+    expect(hide).not.toBeNull();
+    hide?.execute();
+    expect(isEntityHidden(world, entity)).toBe(true);
+    expect(world.hasComponent(entity, EDITOR_HIDDEN)).toBe(true);
+
+    hide?.undo();
+    expect(isEntityHidden(world, entity)).toBe(false);
+
+    hide?.execute();
+    const show = createSetEntityHiddenCommand(world, entity, false);
+    show?.execute();
+    expect(isEntityHidden(world, entity)).toBe(false);
+
+    show?.undo();
+    expect(isEntityHidden(world, entity)).toBe(true);
+  });
+
+  it("creates one composite command for mixed multi-entity hidden states", () => {
+    const world = createWorld(registry);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    world.setComponent(first, EDITOR_HIDDEN);
+
+    const hide = createSetEntitiesHiddenCommand(world, [first, second], true);
+    expect(hide?.label).toBe("Hide Entities");
+
+    hide?.execute();
+    expect(isEntityHidden(world, first)).toBe(true);
+    expect(isEntityHidden(world, second)).toBe(true);
+
+    hide?.undo();
+    expect(isEntityHidden(world, first)).toBe(true);
+    expect(isEntityHidden(world, second)).toBe(false);
   });
 });

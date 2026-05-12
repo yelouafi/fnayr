@@ -5,6 +5,7 @@ import {
   type ComponentType,
   type EcsWorld,
   type ResourceRegistry,
+  type World,
 } from "@fnayr/ecs";
 
 export const EDITOR_SELECTED = "EditorSelected";
@@ -79,11 +80,16 @@ export type EditorSelectionState = {
   focusedComponentType?: string;
 };
 
+type ComponentPresenceWorld<R extends ComponentRegistry> = Pick<
+  World<R>,
+  "registry" | "isAlive" | "hasComponent"
+>;
+
 const hasOwn = (value: object, key: PropertyKey): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);
 
 export function hasEditorComponentType<R extends ComponentRegistry>(
-  world: EcsWorld<R>,
+  world: Pick<World<R>, "registry">,
   type: string
 ): boolean {
   return hasOwn(world.registry, type);
@@ -220,13 +226,24 @@ export function isEditorSelectable<R extends ComponentRegistry>(
 }
 
 export function isEditorLocked<R extends ComponentRegistry>(
-  world: EcsWorld<R>,
+  world: ComponentPresenceWorld<R>,
   entity: number
 ): boolean {
   return (
     world.isAlive(entity) &&
     hasEditorComponentType(world, EDITOR_LOCKED) &&
     world.hasComponent(entity, EDITOR_LOCKED as ComponentType<R>)
+  );
+}
+
+export function isEditorHidden<R extends ComponentRegistry>(
+  world: ComponentPresenceWorld<R>,
+  entity: number
+): boolean {
+  return (
+    world.isAlive(entity) &&
+    hasEditorComponentType(world, EDITOR_HIDDEN) &&
+    world.hasComponent(entity, EDITOR_HIDDEN as ComponentType<R>)
   );
 }
 
@@ -240,10 +257,7 @@ export function isEditorTransformTarget<R extends ComponentRegistry>(
   if (isEditorLocked(world, entity)) {
     return false;
   }
-  if (
-    hasEditorComponentType(world, EDITOR_HIDDEN) &&
-    world.hasComponent(entity, EDITOR_HIDDEN as ComponentType<R>)
-  ) {
+  if (isEditorHidden(world, entity)) {
     return false;
   }
   return true;

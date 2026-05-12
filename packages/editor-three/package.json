@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./EditorCameraControls": "./src/EditorCameraControls.ts",
+    "./EditorVisibility": "./src/EditorVisibility.ts",
     "./GizmoManager": "./src/GizmoManager.ts",
     "./SelectionBounds": "./src/SelectionBounds.ts",
     "./creationPlacement": "./src/creationPlacement.ts",

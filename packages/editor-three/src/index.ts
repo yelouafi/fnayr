@@ -1,4 +1,5 @@
 export * from "./EditorCameraControls";
+export * from "./EditorVisibility";
 export * from "./GizmoManager";
 export * from "./SelectionBounds";
 export * from "./creationPlacement";

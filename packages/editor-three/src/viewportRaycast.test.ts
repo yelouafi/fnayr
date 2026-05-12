@@ -103,6 +103,21 @@ describe("viewportRaycast", () => {
     );
   });
 
+  it("skips invisible hits and continues to scene objects behind them", () => {
+    const world = createWorld(threeEngineRegistry);
+    const binding = new ThreeBinding(world);
+    const camera = createCamera();
+    const visibleEntity = world.createEntity();
+    const hiddenEntity = world.createEntity();
+    addBox(binding, visibleEntity, [0, 0, -6]);
+    const hiddenBox = addBox(binding, hiddenEntity, [0, 0, -3]);
+    hiddenBox.visible = false;
+
+    expect(pickEntity(centerClick(), createCanvas(), camera, binding)).toBe(
+      visibleEntity
+    );
+  });
+
   it("ignores editor-layer objects and returns null for empty clicks", () => {
     const world = createWorld(threeEngineRegistry);
     const binding = new ThreeBinding(world);

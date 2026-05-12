@@ -39,7 +39,10 @@ import {
   type TextureResolver,
 } from "@fnayr/three-engine";
 import { AssetManager } from "@fnayr/assets";
-import { EDITOR_LAYER } from "@fnayr/editor-three";
+import {
+  createEditorVisibilitySyncSystem,
+  EDITOR_LAYER,
+} from "@fnayr/editor-three";
 import {
   EditorSceneController,
   EditorStore,
@@ -383,6 +386,9 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
       gizmo.dragging && entity === gizmo.attachedEntity,
     hierarchy,
   });
+  const editorVisibilitySync = createEditorVisibilitySyncSystem(binding, {
+    hierarchy,
+  });
 
   // Bootstrap frame — spawn initial entities
   world.beginFrame();
@@ -470,6 +476,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   lightSync(world, 0, commands);
   backgroundSync(world, 0, commands);
   transformSync(world, 0, commands);
+  editorVisibilitySync(world, 0, commands);
   commands.flush();
   world.endFrame();
   store.markClean();
@@ -497,6 +504,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     lightSync(world, 0, commands);
     backgroundSync(world, 0, commands);
     transformSync(world, 0, commands);
+    editorVisibilitySync(world, 0, commands);
     commands.flush();
     gizmo.tick();
     selectionBounds.tick();
