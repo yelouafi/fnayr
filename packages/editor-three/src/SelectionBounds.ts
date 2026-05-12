@@ -3,7 +3,9 @@ import type { ComponentRegistry, EcsWorld } from "@fnayr/ecs";
 import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
 import {
+  EDITOR_HOVERED,
   EDITOR_SELECTED,
+  getEditorHoveredEntity,
   getEditorSelectedEntities,
   hasEditorComponentType,
   type EditorStore,
@@ -121,23 +123,30 @@ export function computeRenderableWorldBounds(
   return hasFiniteBox(target);
 }
 
-function createHelper(): THREE.LineSegments {
+type BoundsHelperOptions = {
+  color: number;
+  marker: "editorSelectionBounds" | "editorHoverBounds";
+  opacity: number;
+  renderOrder: number;
+};
+
+function createHelper(options: BoundsHelperOptions): THREE.LineSegments {
   const boxGeometry = new THREE.BoxGeometry(1, 1, 1);
   const geometry = new THREE.EdgesGeometry(boxGeometry);
   boxGeometry.dispose();
   const material = new THREE.LineBasicMaterial({
-    color: 0xf2a93b,
+    color: options.color,
     depthTest: false,
     depthWrite: false,
     transparent: true,
-    opacity: 0.9,
+    opacity: options.opacity,
   });
   const helper = new THREE.LineSegments(geometry, material);
   helper.userData.editorOnly = true;
-  helper.userData.editorSelectionBounds = true;
+  helper.userData[options.marker] = true;
   helper.raycast = () => {};
   helper.layers.set(EDITOR_LAYER);
-  helper.renderOrder = 10_000;
+  helper.renderOrder = options.renderOrder;
   return helper;
 }
 
@@ -210,7 +219,12 @@ export class SelectionBounds<R extends ComponentRegistry> {
 
       this.clearHelper();
       this.helperMode = "world";
-      this.helper = createHelper();
+      this.helper = createHelper({
+        color: 0xf2a93b,
+        marker: "editorSelectionBounds",
+        opacity: 0.9,
+        renderOrder: 10_000,
+      });
       this.binding.scene.add(this.helper);
       this.updateWorldHelper(selectedObjects);
       return;
@@ -234,7 +248,12 @@ export class SelectionBounds<R extends ComponentRegistry> {
     this.clearHelper();
     this.helperMode = "local";
     this.helperObject = selectedObject;
-    this.helper = createHelper();
+    this.helper = createHelper({
+      color: 0xf2a93b,
+      marker: "editorSelectionBounds",
+      opacity: 0.9,
+      renderOrder: 10_000,
+    });
     selectedObject.add(this.helper);
     this.updateHelper();
   }
@@ -312,5 +331,106 @@ export class SelectionBounds<R extends ComponentRegistry> {
       }
     }
     return hasFiniteBox(target);
+  }
+}
+
+export class HoverBounds<R extends ComponentRegistry> {
+  private helper: THREE.LineSegments | null = null;
+  private helperObject: THREE.Object3D | null = null;
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private readonly binding: ThreeBinding<R>,
+    private readonly store: EditorStore<R>,
+    private readonly world?: EcsWorld<R>
+  ) {
+    this.unsubscribe = store.subscribeHover(() => this.syncToHover());
+    this.syncToHover();
+  }
+
+  tick(): void {
+    const hoveredObject = this.getHoveredObject();
+    if (!hoveredObject) {
+      this.clearHelper();
+      return;
+    }
+    if (hoveredObject !== this.helperObject || !this.helper) {
+      this.syncToHover();
+      return;
+    }
+    this.updateHelper();
+  }
+
+  dispose(): void {
+    this.unsubscribe();
+    this.clearHelper();
+  }
+
+  private syncToHover(): void {
+    const hoveredObject = this.getHoveredObject();
+    if (!hoveredObject) {
+      this.clearHelper();
+      return;
+    }
+
+    if (hoveredObject === this.helperObject && this.helper) {
+      this.updateHelper();
+      return;
+    }
+
+    if (!computeRenderableLocalBounds(hoveredObject, tempBox)) {
+      this.clearHelper();
+      return;
+    }
+
+    this.clearHelper();
+    this.helperObject = hoveredObject;
+    this.helper = createHelper({
+      color: 0x7ac7ff,
+      marker: "editorHoverBounds",
+      opacity: 0.65,
+      renderOrder: 9_999,
+    });
+    hoveredObject.add(this.helper);
+    this.updateHelper();
+  }
+
+  private updateHelper(): void {
+    if (!this.helper || !this.helperObject) {
+      return;
+    }
+    if (!computeRenderableLocalBounds(this.helperObject, tempBox)) {
+      this.clearHelper();
+      return;
+    }
+
+    tempBox.getCenter(tempCenter);
+    tempBox.getSize(tempSize);
+    this.helper.position.copy(tempCenter);
+    this.helper.scale.set(
+      Math.max(tempSize.x, 0.0001),
+      Math.max(tempSize.y, 0.0001),
+      Math.max(tempSize.z, 0.0001)
+    );
+    this.helper.visible = true;
+  }
+
+  private clearHelper(): void {
+    if (this.helper) {
+      disposeHelper(this.helper);
+    }
+    this.helper = null;
+    this.helperObject = null;
+  }
+
+  private getHoveredObject(): THREE.Object3D | null {
+    const entity =
+      this.world && hasEditorComponentType(this.world, EDITOR_HOVERED)
+        ? getEditorHoveredEntity(this.world)
+        : this.store.getHoveredEntity();
+    if (entity === null || this.store.isEntitySelected(entity)) {
+      return null;
+    }
+    return this.binding.get(entity) ?? null;
   }
 }

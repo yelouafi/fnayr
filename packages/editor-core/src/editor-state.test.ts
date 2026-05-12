@@ -2,10 +2,13 @@ import { describe, expect, it } from "vitest";
 import { createWorld } from "@fnayr/ecs";
 import { testRegistry } from "./test-registry.test-utils";
 import {
+  EDITOR_HOVERED,
   EDITOR_HIDDEN,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
+  getEditorHoveredEntity,
   isEditorEditable,
+  isEditorHovered,
   isEditorHidden,
   isEditorInspectable,
   isEditorLocked,
@@ -74,5 +77,26 @@ describe("editor state semantics", () => {
     expect(isEditorEditable(world, entity)).toBe(false);
     expect(isEditorPickTarget(world, entity)).toBe(false);
     expect(isEditorTransformTarget(world, entity)).toBe(false);
+  });
+
+  it("reads hovered entities from session tags", () => {
+    const world = createWorld(testRegistry);
+    const first = world.createEntity();
+    const second = world.createEntity();
+
+    expect(getEditorHoveredEntity(world)).toBeNull();
+
+    world.setComponent(first, EDITOR_HOVERED);
+    expect(isEditorHovered(world, first)).toBe(true);
+    expect(getEditorHoveredEntity(world)).toBe(first);
+
+    world.setComponent(second, EDITOR_HOVERED);
+    expect(getEditorHoveredEntity(world)).toBe(first);
+
+    world.setComponent(first, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    expect(getEditorHoveredEntity(world)).toBe(second);
   });
 });

@@ -7,6 +7,7 @@ import type {
 } from "@fnayr/ecs";
 import { getDefault } from "@fnayr/ecs";
 import {
+  EDITOR_HOVERED,
   EDITOR_HIDDEN,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
@@ -145,6 +146,11 @@ const componentPolicies: Record<string, Partial<ComponentAuthoringPolicy>> = {
     order: 50,
   },
   [EDITOR_SELECTED]: {
+    addable: false,
+    removable: false,
+    visible: false,
+  },
+  [EDITOR_HOVERED]: {
     addable: false,
     removable: false,
     visible: false,

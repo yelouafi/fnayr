@@ -5,12 +5,15 @@ import type {
   ResourceRegistry,
 } from "@fnayr/ecs";
 import {
+  EDITOR_HOVERED,
   EDITOR_SELECTED,
+  getEditorHoveredEntity,
   getEditorFocusedComponentType,
   getEditorPrimarySelectedEntity,
   getEditorSelectedEntities,
   getEditorSelectionState,
   hasEditorComponentType,
+  isEditorInspectable,
   isEditorSelectable,
   setEditorSelectionState,
   shouldDirtyEditorComponent,
@@ -25,18 +28,22 @@ export class EditorStore<
   Res extends ResourceRegistry = {},
 > {
   private selectedEntity: number | null = null;
+  private hoveredEntity: number | null = null;
   private selectedEntities: number[] = [];
   private selectedComponentType: string | null = null;
+  private readonly hoverListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
   private readonly sceneListeners = new Set<() => void>();
   private entityVersion = 0;
+  private hoverVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
   private sceneId: string | null = null;
   private sceneName: string | null = null;
   private sceneDirty = false;
   private dirtySuppressionDepth = 0;
+  private hoverMutationDepth = 0;
   private selectionMutationDepth = 0;
   private readonly unsubComponentChanged: () => void;
   private readonly unsubEntityDestroyed: () => void;
@@ -44,7 +51,14 @@ export class EditorStore<
   constructor(private readonly world: EcsWorld<R, Res>) {
     this.unsubComponentChanged = world.onComponentChanged(
       (entity: number, type: string) => {
-        if (type === EDITOR_SELECTED && this.selectionMutationDepth === 0) {
+        if (type === EDITOR_HOVERED && this.hoverMutationDepth === 0) {
+          this.syncHoverFromWorld();
+          this.hoverVersion++;
+          this.notifyHover();
+        } else if (
+          type === EDITOR_SELECTED &&
+          this.selectionMutationDepth === 0
+        ) {
           this.syncSelectionFromWorld();
           this.selectionVersion++;
           this.notifySelection();
@@ -54,6 +68,10 @@ export class EditorStore<
         ) {
           this.selectionVersion++;
           this.notifySelection();
+        }
+        if (entity === this.hoveredEntity && type !== EDITOR_HOVERED) {
+          this.hoverVersion++;
+          this.notifyHover();
         }
         if (shouldNotifyEntityListForComponent(this.world.registry, type)) {
           this.entityVersion++;
@@ -77,10 +95,29 @@ export class EditorStore<
           previousPrimary === entity ? undefined : previousPrimary
         );
       }
+      if (this.hoveredEntity === entity) {
+        this.hoveredEntity = null;
+        this.hoverVersion++;
+        this.notifyHover();
+      }
       this.entityVersion++;
       this.notifyEntities();
       this.markDirty();
     });
+  }
+
+  getHoveredEntity(): number | null {
+    this.syncHoverFromWorld();
+    return this.hoveredEntity;
+  }
+
+  isEntityHovered(entity: number): boolean {
+    this.syncHoverFromWorld();
+    return this.hoveredEntity === entity;
+  }
+
+  setHoveredEntity(entity: number | null): void {
+    this.applyHover(entity);
   }
 
   getSelectedEntity(): number | null {
@@ -191,6 +228,17 @@ export class EditorStore<
     return this.selectionVersion;
   };
 
+  getHoverSnapshot = (): number => {
+    return this.hoverVersion;
+  };
+
+  subscribeHover = (callback: () => void): (() => void) => {
+    this.hoverListeners.add(callback);
+    return () => {
+      this.hoverListeners.delete(callback);
+    };
+  };
+
   subscribeSelection = (callback: () => void): (() => void) => {
     this.selectionListeners.add(callback);
     return () => {
@@ -299,9 +347,16 @@ export class EditorStore<
   dispose(): void {
     this.unsubComponentChanged();
     this.unsubEntityDestroyed();
+    this.hoverListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
     this.sceneListeners.clear();
+  }
+
+  private notifyHover(): void {
+    for (const listener of this.hoverListeners) {
+      listener();
+    }
   }
 
   private notifySelection(): void {
@@ -354,6 +409,60 @@ export class EditorStore<
     this.selectedEntities = selectedEntities;
     this.selectedEntity = selectedEntity;
     this.selectedComponentType = selectedComponentType;
+  }
+
+  private syncHoverFromWorld(): void {
+    if (!hasEditorComponentType(this.world, EDITOR_HOVERED)) {
+      return;
+    }
+    const hoveredEntity = getEditorHoveredEntity(this.world);
+    if (this.hoveredEntity === hoveredEntity) {
+      return;
+    }
+    this.hoveredEntity = hoveredEntity;
+  }
+
+  private applyHover(entity: number | null): void {
+    this.syncHoverFromWorld();
+    const next =
+      entity !== null &&
+      this.world.isAlive(entity) &&
+      isEditorInspectable(this.world, entity)
+        ? entity
+        : null;
+    if (this.hoveredEntity === next) {
+      return;
+    }
+
+    this.hoverMutationDepth++;
+    try {
+      if (hasEditorComponentType(this.world, EDITOR_HOVERED)) {
+        const hoveredType = EDITOR_HOVERED as ComponentType<R>;
+        for (const { entity: current } of this.world.query([
+          hoveredType,
+        ] as const)) {
+          if (
+            current !== next &&
+            this.world.isAlive(current) &&
+            this.world.hasComponent(current, hoveredType)
+          ) {
+            this.world.removeComponent(current, hoveredType);
+          }
+        }
+        if (
+          next !== null &&
+          !this.world.hasComponent(next, hoveredType)
+        ) {
+          this.world.setComponent(next, hoveredType);
+        }
+      }
+    } finally {
+      this.hoverMutationDepth--;
+    }
+
+    this.hoveredEntity = next;
+    this.hoverVersion++;
+    this.notifyHover();
   }
 
   private applySelection(

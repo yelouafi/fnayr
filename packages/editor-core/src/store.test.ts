@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorld } from "@fnayr/ecs";
 import { EditorStore } from "./store";
 import { testRegistry, testResources } from "./test-registry.test-utils";
-import { EDITOR_SELECTED, EDITOR_SELECTION } from "./editor-state";
+import {
+  EDITOR_HOVERED,
+  EDITOR_SELECTED,
+  EDITOR_SELECTION,
+} from "./editor-state";
 
 function stubLocalStorage() {
   const values = new Map<string, string>();
@@ -121,6 +125,61 @@ describe("EditorStore scene dirty state", () => {
     expect(world.hasComponent(third, EDITOR_SELECTED)).toBe(false);
     expect(world.getResource(EDITOR_SELECTION)).toEqual({ order: [] });
 
+    store.dispose();
+  });
+
+  it("stores hover membership as one session ECS tag without dirtying the scene", () => {
+    const world = createWorld(testRegistry);
+    const store = new EditorStore(world);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const disabled = world.createEntity();
+    world.setComponent(disabled, "EditorSelectable", {
+      enabled: false,
+      priority: 0,
+    });
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeHover(listener);
+
+    store.setHoveredEntity(first);
+    expect(store.getHoveredEntity()).toBe(first);
+    expect(store.isEntityHovered(first)).toBe(true);
+    expect(world.hasComponent(first, EDITOR_HOVERED)).toBe(true);
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.setHoveredEntity(second);
+    expect(store.getHoveredEntity()).toBe(second);
+    expect(world.hasComponent(first, EDITOR_HOVERED)).toBe(false);
+    expect(world.hasComponent(second, EDITOR_HOVERED)).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    store.setHoveredEntity(disabled);
+    expect(store.getHoveredEntity()).toBeNull();
+    expect(world.hasComponent(second, EDITOR_HOVERED)).toBe(false);
+    expect(world.hasComponent(disabled, EDITOR_HOVERED)).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("clears hovered entity when it is destroyed", () => {
+    const world = createWorld(testRegistry);
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeHover(listener);
+
+    store.setHoveredEntity(entity);
+    world.destroyEntity(entity);
+
+    expect(store.getHoveredEntity()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
     store.dispose();
   });
 

@@ -42,6 +42,7 @@ import { AssetManager } from "@fnayr/assets";
 import {
   createEditorVisibilitySyncSystem,
   EDITOR_LAYER,
+  HoverBounds,
 } from "@fnayr/editor-three";
 import {
   EditorSceneController,
@@ -120,6 +121,7 @@ export type EditorSession = {
   assetDiagnostics: AssetDiagnosticsStore;
   commandStack: EditorCommandStack<Registry>;
   selectionBounds: SelectionBounds<Registry>;
+  hoverBounds: HoverBounds<Registry>;
   reloadAsset: (type: string, uris: string[]) => void;
   projectLifecycle: ProjectLifecycleController;
   dispose: () => void;
@@ -330,6 +332,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     canvas
   );
   const selectionBounds = new SelectionBounds(binding, store, world);
+  const hoverBounds = new HoverBounds(binding, store, world);
   const controls = new EditorCameraControls(camera, canvas);
   controls.attach();
 
@@ -508,6 +511,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     commands.flush();
     gizmo.tick();
     selectionBounds.tick();
+    hoverBounds.tick();
     world.endFrame();
     surface.render(camera);
     rafId = requestAnimationFrame(loop);
@@ -517,6 +521,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
   function dispose() {
     cancelAnimationFrame(rafId);
     controls.dispose();
+    hoverBounds.dispose();
     selectionBounds.dispose();
     gizmo.dispose();
     sceneController.dispose();
@@ -553,6 +558,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetDiagnostics,
     commandStack,
     selectionBounds,
+    hoverBounds,
     reloadAsset,
     projectLifecycle,
   };
@@ -576,6 +582,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     assetDiagnostics,
     commandStack,
     selectionBounds,
+    hoverBounds,
     reloadAsset,
     projectLifecycle,
     dispose,

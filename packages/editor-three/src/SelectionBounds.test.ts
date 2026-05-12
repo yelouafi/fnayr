@@ -7,7 +7,7 @@ import {
 } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
 import { EditorStore, editorStateRegistry } from "@fnayr/editor-core";
-import { SelectionBounds } from "./SelectionBounds";
+import { HoverBounds, SelectionBounds } from "./SelectionBounds";
 
 const testRegistry = {
   ...editorStateRegistry,
@@ -18,6 +18,16 @@ function selectionHelpers(scene: THREE.Scene): THREE.Object3D[] {
   const helpers: THREE.Object3D[] = [];
   scene.traverse((child) => {
     if (child.userData.editorSelectionBounds === true) {
+      helpers.push(child);
+    }
+  });
+  return helpers;
+}
+
+function hoverHelpers(scene: THREE.Scene): THREE.Object3D[] {
+  const helpers: THREE.Object3D[] = [];
+  scene.traverse((child) => {
+    if (child.userData.editorHoverBounds === true) {
       helpers.push(child);
     }
   });
@@ -274,6 +284,65 @@ describe("SelectionBounds", () => {
     store.selectEntity(world.createEntity());
     bounds.tick();
     expect(selectionHelpers(binding.scene)).toHaveLength(0);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
+  it("adds editor-layer bounds for the hovered render object", () => {
+    const world = createWorld(testRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new HoverBounds(binding, store, world);
+    const entity = world.createEntity();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial()
+    );
+    mesh.userData.entityId = entity;
+    binding.set(entity, mesh);
+    binding.scene.add(mesh);
+
+    store.setHoveredEntity(entity);
+    bounds.tick();
+
+    const [helper] = hoverHelpers(binding.scene);
+    expect(helper).toBeDefined();
+    expect(helper.parent).toBe(mesh);
+    expect(helper.userData.editorOnly).toBe(true);
+    expect(helper.layers.isEnabled(EDITOR_LAYER)).toBe(true);
+    expect(helper.layers.isEnabled(0)).toBe(false);
+    expect(helper.visible).toBe(true);
+
+    bounds.dispose();
+    store.dispose();
+  });
+
+  it("does not draw hover bounds for selected entities", () => {
+    const world = createWorld(testRegistry);
+    const binding = new ThreeBinding(world);
+    const store = new EditorStore(world);
+    const bounds = new HoverBounds(binding, store, world);
+    const entity = world.createEntity();
+    const mesh = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 1, 1),
+      new THREE.MeshBasicMaterial()
+    );
+    binding.set(entity, mesh);
+    binding.scene.add(mesh);
+
+    store.selectEntity(entity);
+    store.setHoveredEntity(entity);
+    bounds.tick();
+    expect(hoverHelpers(binding.scene)).toHaveLength(0);
+
+    store.selectEntity(null);
+    bounds.tick();
+    expect(hoverHelpers(binding.scene)).toHaveLength(1);
+
+    store.setHoveredEntity(null);
+    bounds.tick();
+    expect(hoverHelpers(binding.scene)).toHaveLength(0);
 
     bounds.dispose();
     store.dispose();

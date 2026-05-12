@@ -10,6 +10,7 @@ import {
   getTransformInspectorValue,
 } from "./EntityInspector";
 import {
+  EDITOR_HOVERED,
   EDITOR_HIDDEN,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
@@ -249,10 +250,13 @@ describe("component authoring policy", () => {
 
   it("hides internal editor state components from normal authoring UI", () => {
     expect(isComponentVisible(EDITOR_SELECTED)).toBe(false);
+    expect(isComponentVisible(EDITOR_HOVERED)).toBe(false);
     expect(isComponentVisible(EDITOR_LOCKED)).toBe(false);
     expect(isComponentVisible(EDITOR_HIDDEN)).toBe(false);
+    expect(canAddComponentType(registry, [], EDITOR_HOVERED)).toBe(false);
     expect(canAddComponentType(registry, [], EDITOR_LOCKED)).toBe(false);
     expect(canAddComponentType(registry, [], EDITOR_HIDDEN)).toBe(false);
+    expect(isComponentRemovable(EDITOR_HOVERED)).toBe(false);
     expect(isComponentRemovable(EDITOR_LOCKED)).toBe(false);
     expect(isComponentRemovable(EDITOR_HIDDEN)).toBe(false);
   });

@@ -6,6 +6,7 @@ import {
 } from "./scene-persistence";
 import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
+  EDITOR_HOVERED,
   EDITOR_HIDDEN,
   EDITOR_LOCKED,
   EDITOR_SELECTED,
@@ -86,7 +87,7 @@ describe("scene persistence", () => {
     );
   });
 
-  it("strips session-only editor selection from save and load", () => {
+  it("strips session-only editor state from save and load", () => {
     const world = createWorld(testRegistry, {
       resources: testResources,
     });
@@ -94,6 +95,7 @@ describe("scene persistence", () => {
     const entity = world.createEntity();
     world.setComponent(entity, "Meta", { name: "Selected" });
     world.setComponent(entity, EDITOR_SELECTED);
+    world.setComponent(entity, EDITOR_HOVERED);
     world.setResource(EDITOR_SELECTION, {
       primary: entity,
       order: [entity],
@@ -121,6 +123,7 @@ describe("scene persistence", () => {
             components: {
               Meta: { name: "Loaded" },
               EditorSelected: true,
+              EditorHovered: true,
             },
           },
         ],
@@ -131,6 +134,7 @@ describe("scene persistence", () => {
     const restored = findEntityByName(restoredWorld, "Loaded");
     expect(restored).toBeDefined();
     expect(restoredWorld.hasComponent(restored!, EDITOR_SELECTED)).toBe(false);
+    expect(restoredWorld.hasComponent(restored!, EDITOR_HOVERED)).toBe(false);
   });
 
   it("persists authoring editor lock state", () => {

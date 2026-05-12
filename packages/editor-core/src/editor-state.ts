@@ -9,6 +9,7 @@ import {
 } from "@fnayr/ecs";
 
 export const EDITOR_SELECTED = "EditorSelected";
+export const EDITOR_HOVERED = "EditorHovered";
 export const EDITOR_SELECTABLE = "EditorSelectable";
 export const EDITOR_LOCKED = "EditorLocked";
 export const EDITOR_HIDDEN = "EditorHidden";
@@ -28,6 +29,11 @@ const authoringMeta = {
 } as const;
 
 export const EditorSelected = defineSchema({
+  type: "tag",
+  meta: sessionMeta,
+});
+
+export const EditorHovered = defineSchema({
   type: "tag",
   meta: sessionMeta,
 });
@@ -65,6 +71,7 @@ export const EditorSelection = defineSchema(
 
 export const editorStateRegistry = {
   EditorSelected,
+  EditorHovered,
   EditorSelectable,
   EditorLocked,
   EditorHidden,
@@ -211,6 +218,31 @@ export function isEditorComponentSelected<R extends ComponentRegistry>(
     return world.hasComponent(entity, EDITOR_SELECTED as ComponentType<R>);
   }
   return false;
+}
+
+export function getEditorHoveredEntity<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): number | null {
+  if (!hasEditorComponentType(world, EDITOR_HOVERED)) {
+    return null;
+  }
+  for (const { entity } of world.query([EDITOR_HOVERED as ComponentType<R>])) {
+    if (isEditorInspectable(world, entity)) {
+      return entity;
+    }
+  }
+  return null;
+}
+
+export function isEditorHovered<R extends ComponentRegistry>(
+  world: ComponentPresenceWorld<R>,
+  entity: number
+): boolean {
+  return (
+    world.isAlive(entity) &&
+    hasEditorComponentType(world, EDITOR_HOVERED) &&
+    world.hasComponent(entity, EDITOR_HOVERED as ComponentType<R>)
+  );
 }
 
 export function isEditorSelectable<R extends ComponentRegistry>(

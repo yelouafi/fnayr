@@ -89,6 +89,9 @@ export function Viewport({ session }: Props) {
     gizmo.onDraggingChanged = (dragging: boolean) => {
       gizmoActive = dragging;
       controls.enabled = !dragging;
+      if (dragging) {
+        session.store.setHoveredEntity(null);
+      }
     };
 
     // Track pointer start position for click-to-select
@@ -97,7 +100,33 @@ export function Viewport({ session }: Props) {
     const onPointerDown = (e: PointerEvent) => {
       if (e.button === 0) {
         pointerDownPos = { x: e.clientX, y: e.clientY };
+        session.store.setHoveredEntity(null);
       }
+    };
+
+    const pickEditorTarget = (e: PointerEvent): number | null => {
+      const pickedEntity = pickEntity(
+        e,
+        canvas,
+        session.camera,
+        session.binding
+      );
+      return pickedEntity !== null &&
+        isEditorPickTarget(session.world, pickedEntity)
+        ? pickedEntity
+        : null;
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (gizmoActive || e.buttons !== 0) {
+        session.store.setHoveredEntity(null);
+        return;
+      }
+      session.store.setHoveredEntity(pickEditorTarget(e));
+    };
+
+    const clearHover = () => {
+      session.store.setHoveredEntity(null);
     };
 
     const onPointerUp = (e: PointerEvent) => {
@@ -106,17 +135,7 @@ export function Viewport({ session }: Props) {
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
         if (dx * dx + dy * dy < 25) {
-          const pickedEntity = pickEntity(
-            e,
-            canvas,
-            session.camera,
-            session.binding
-          );
-          const targetEntity =
-            pickedEntity !== null &&
-            isEditorPickTarget(session.world, pickedEntity)
-              ? pickedEntity
-              : null;
+          const targetEntity = pickEditorTarget(e);
           if (
             targetEntity !== null &&
             (e.metaKey || e.ctrlKey || e.shiftKey)
@@ -165,14 +184,19 @@ export function Viewport({ session }: Props) {
     };
 
     canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerup", onPointerUp);
+    canvas.addEventListener("pointerleave", clearHover);
     window.addEventListener("keydown", onKeyDown);
 
     return () => {
       ro.disconnect();
       gizmo.onDraggingChanged = null;
+      session.store.setHoveredEntity(null);
       canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerup", onPointerUp);
+      canvas.removeEventListener("pointerleave", clearHover);
       window.removeEventListener("keydown", onKeyDown);
       if (container.contains(canvas)) {
         container.removeChild(canvas);
