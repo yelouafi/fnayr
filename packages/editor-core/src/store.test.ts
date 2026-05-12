@@ -3,6 +3,7 @@ import { createWorld } from "@fnayr/ecs";
 import { EditorStore } from "./store";
 import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
+  EDITOR_ASSET_BROWSER,
   EDITOR_HOVERED,
   EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
@@ -527,6 +528,41 @@ describe("EditorStore scene dirty state", () => {
     store.toggleTransformSpace();
     expect(store.getToolState().space).toBe("world");
     expect(listener).toHaveBeenCalledTimes(7);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks asset browser navigation as a session resource without dirtying the scene", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeAssetBrowser(listener);
+
+    expect(store.getAssetBrowserState()).toEqual({
+      currentFolderPath: "",
+    });
+
+    store.setAssetBrowserCurrentFolderPath("models/characters");
+    expect(store.getAssetBrowserCurrentFolderPath()).toBe("models/characters");
+    expect(store.getAssetBrowserState()).toEqual({
+      currentFolderPath: "models/characters",
+    });
+    expect(world.getResource(EDITOR_ASSET_BROWSER)).toEqual({
+      currentFolderPath: "models/characters",
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.setAssetBrowserCurrentFolderPath("");
+    expect(store.getAssetBrowserCurrentFolderPath()).toBe("");
+    expect(world.getResource(EDITOR_ASSET_BROWSER)).toEqual({});
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
 
     unsubscribe();
     store.dispose();

@@ -18,6 +18,7 @@ export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
 export const EDITOR_TOOL_STATE = "EditorToolState";
 export const EDITOR_INSPECTION_TARGET = "EditorInspectionTarget";
 export const EDITOR_DRAG_INTENT = "EditorDragIntent";
+export const EDITOR_ASSET_BROWSER = "EditorAssetBrowser";
 
 const sessionMeta = {
   scope: "editor",
@@ -170,6 +171,15 @@ export const EditorDragIntent = defineSchema(
   )
 );
 
+export const EditorAssetBrowser = defineSchema(
+  s.object(
+    {
+      currentFolderPath: s.optional(s.string()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
 export const editorStateRegistry = {
   EditorSelected,
   EditorHovered,
@@ -184,6 +194,7 @@ export const editorStateResources = {
   EditorToolState,
   EditorInspectionTarget,
   EditorDragIntent,
+  EditorAssetBrowser,
 } as const;
 
 export type EditorSelectionState = {
@@ -213,6 +224,14 @@ export type EditorToolStateValue = {
   mode: EditorTransformMode;
   space: EditorTransformSpace;
   snap: EditorTransformSnapState;
+};
+
+export type EditorAssetBrowserStateResource = {
+  currentFolderPath?: string;
+};
+
+export type EditorAssetBrowserStateValue = {
+  currentFolderPath: string;
 };
 
 export type EditorInspectionKind = "entity" | "file" | "folder" | "subasset";
@@ -400,6 +419,10 @@ const DEFAULT_EDITOR_TOOL_STATE: EditorToolStateValue = {
   },
 };
 
+const DEFAULT_EDITOR_ASSET_BROWSER_STATE: EditorAssetBrowserStateValue = {
+  currentFolderPath: "",
+};
+
 type ComponentPresenceWorld<R extends ComponentRegistry> = Pick<
   World<R>,
   "registry" | "isAlive" | "hasComponent"
@@ -553,6 +576,16 @@ export function getDefaultEditorToolState(): EditorToolStateValue {
   return cloneEditorToolState(DEFAULT_EDITOR_TOOL_STATE);
 }
 
+export function cloneEditorAssetBrowserState(
+  state: EditorAssetBrowserStateValue
+): EditorAssetBrowserStateValue {
+  return { currentFolderPath: state.currentFolderPath };
+}
+
+export function getDefaultEditorAssetBrowserState(): EditorAssetBrowserStateValue {
+  return cloneEditorAssetBrowserState(DEFAULT_EDITOR_ASSET_BROWSER_STATE);
+}
+
 export function normalizeEditorToolState(
   state: EditorToolStateInput | null | undefined
 ): EditorToolStateValue {
@@ -609,6 +642,50 @@ export function setEditorToolState(
   (world as { setResource(type: string, data: unknown): void }).setResource(
     EDITOR_TOOL_STATE,
     toEditorToolStateResource(normalizeEditorToolState(state))
+  );
+}
+
+export function normalizeEditorAssetBrowserState(
+  state: Partial<EditorAssetBrowserStateResource> | null | undefined
+): EditorAssetBrowserStateValue {
+  return {
+    currentFolderPath: isString(state?.currentFolderPath)
+      ? state.currentFolderPath
+      : DEFAULT_EDITOR_ASSET_BROWSER_STATE.currentFolderPath,
+  };
+}
+
+export function toEditorAssetBrowserStateResource(
+  state: EditorAssetBrowserStateValue
+): EditorAssetBrowserStateResource {
+  const normalized = normalizeEditorAssetBrowserState(state);
+  return normalized.currentFolderPath
+    ? { currentFolderPath: normalized.currentFolderPath }
+    : {};
+}
+
+export function getEditorAssetBrowserState(
+  world: unknown
+): EditorAssetBrowserStateValue {
+  if (!hasEditorResourceType(world, EDITOR_ASSET_BROWSER)) {
+    return getDefaultEditorAssetBrowserState();
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_ASSET_BROWSER
+  ) as EditorAssetBrowserStateResource | undefined;
+  return normalizeEditorAssetBrowserState(state);
+}
+
+export function setEditorAssetBrowserState(
+  world: unknown,
+  state: EditorAssetBrowserStateValue
+): void {
+  if (!hasEditorResourceType(world, EDITOR_ASSET_BROWSER)) {
+    return;
+  }
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_ASSET_BROWSER,
+    toEditorAssetBrowserStateResource(state)
   );
 }
 

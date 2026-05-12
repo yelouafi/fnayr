@@ -29,6 +29,7 @@ import {
   useAssetManifestStore,
   useAllAssetDiagnostics,
   useEntities,
+  useEditorAssetBrowserState,
   useEditorDragIntent,
   useEditorWorld,
   useEditorStore,
@@ -1649,6 +1650,7 @@ export function AssetBrowser({
   const reloadAsset = useReloadAsset();
   const entityVersion = useEntities();
   const dragIntent = useEditorDragIntent();
+  const assetBrowserState = useEditorAssetBrowserState();
   const inspectedAsset = useInspectedAsset();
   const {
     inspectFileAsset,
@@ -1658,7 +1660,7 @@ export function AssetBrowser({
     closeAssetInspectorForPath,
   } = useAssetInspectionActions();
   const [tree, setTree] = useState<TreeNode[]>([]);
-  const [selectedFolderPath, setSelectedFolderPath] = useState("");
+  const selectedFolderPath = assetBrowserState.currentFolderPath;
   const [assetAction, setAssetAction] = useState<AssetActionState | null>(null);
   const [assetActionStatus, setAssetActionStatus] =
     useState<AssetActionStatus | null>(null);
@@ -1792,7 +1794,7 @@ export function AssetBrowser({
   }, [assetAction, assetActionContext, assetManifestStore]);
 
   const handleSelectFolder = (path: string) => {
-    setSelectedFolderPath(path);
+    store.setAssetBrowserCurrentFolderPath(path);
     const option = folderOptions.find((folder) => folder.path === path);
     if (!option) {
       return;
@@ -1816,18 +1818,18 @@ export function AssetBrowser({
     if (projectFolder.isOpen) void refresh();
     else {
       setTree([]);
-      setSelectedFolderPath("");
+      store.setAssetBrowserCurrentFolderPath("");
     }
-  }, [projectFolder, projectFolder.isOpen, refresh]);
+  }, [projectFolder, projectFolder.isOpen, refresh, store]);
 
   useEffect(() => {
     if (
       selectedFolderPath &&
       !folderOptions.some((option) => option.path === selectedFolderPath)
     ) {
-      setSelectedFolderPath("");
+      store.setAssetBrowserCurrentFolderPath("");
     }
-  }, [folderOptions, selectedFolderPath]);
+  }, [folderOptions, selectedFolderPath, store]);
 
   async function importFiles(files: FileList | File[]) {
     let manifestChanged = false;
@@ -1859,7 +1861,9 @@ export function AssetBrowser({
     }
     await refresh();
     if (lastImportedPath) {
-      setSelectedFolderPath(folderPathForFile(lastImportedPath));
+      store.setAssetBrowserCurrentFolderPath(
+        folderPathForFile(lastImportedPath)
+      );
       await inspectFileAsset(lastImportedPath, lastImportedType);
     }
   }
@@ -1909,7 +1913,7 @@ export function AssetBrowser({
       });
       await assetManifestStore.save();
       await refresh();
-      setSelectedFolderPath(folderPathForFile(path));
+      store.setAssetBrowserCurrentFolderPath(folderPathForFile(path));
       await openMaterialAsset(path);
       setAssetActionStatus({ tone: "success", message: `Created ${path}` });
       setCreateMaterialAction(null);
@@ -1973,7 +1977,7 @@ export function AssetBrowser({
     );
 
     await refresh();
-    setSelectedFolderPath(folderPathForFile(targetPath));
+    store.setAssetBrowserCurrentFolderPath(folderPathForFile(targetPath));
     await inspectFileAsset(
       targetPath,
       assetTypeForFile(assetManifestStore, targetPath)

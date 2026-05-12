@@ -8,6 +8,7 @@ import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type {
   EditorCommandStack,
   EditorAssetInspectionTarget,
+  EditorAssetBrowserStateValue,
   EditorDragIntentValue,
   EditorInspectionTargetValue,
   EditorInspectorFocusTarget,
@@ -162,6 +163,15 @@ export function useEditorToolState(): EditorToolStateValue {
   const { store } = useEditorReact();
   useSyncExternalStore(store.subscribeToolState, store.getToolStateSnapshot);
   return store.getToolState();
+}
+
+export function useEditorAssetBrowserState(): EditorAssetBrowserStateValue {
+  const { store } = useEditorReact();
+  useSyncExternalStore(
+    store.subscribeAssetBrowser,
+    store.getAssetBrowserSnapshot
+  );
+  return store.getAssetBrowserState();
 }
 
 export function useThumbnailCache(): ThumbnailCache {

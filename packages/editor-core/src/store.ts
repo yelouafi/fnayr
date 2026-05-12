@@ -6,6 +6,7 @@ import type {
 } from "@fnayr/ecs";
 import {
   type EditorAssetInspectionTarget,
+  type EditorAssetBrowserStateValue,
   type EditorDragIntentTarget,
   type EditorDragIntentValue,
   type EditorInspectionTargetValue,
@@ -13,12 +14,16 @@ import {
   type EditorToolStateValue,
   type EditorTransformMode,
   type EditorTransformSpace,
+  cloneEditorAssetBrowserState,
+  EDITOR_ASSET_BROWSER,
   EDITOR_INSPECTION_TARGET,
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_DRAG_INTENT,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
   EDITOR_TOOL_STATE,
+  getDefaultEditorAssetBrowserState,
+  getEditorAssetBrowserState,
   cloneEditorDragIntent,
   cloneEditorInspectionTarget,
   cloneEditorToolState,
@@ -39,6 +44,7 @@ import {
   isEditorInspectable,
   isEditorSelectable,
   normalizeEditorDragIntent,
+  setEditorAssetBrowserState,
   setEditorDragIntent,
   setEditorInspectionTarget,
   setEditorInspectorFocusState,
@@ -61,12 +67,15 @@ export class EditorStore<
   private inspectionTarget: EditorInspectionTargetValue | null = null;
   private dragIntent: EditorDragIntentValue | null = null;
   private toolState: EditorToolStateValue = getDefaultEditorToolState();
+  private assetBrowserState: EditorAssetBrowserStateValue =
+    getDefaultEditorAssetBrowserState();
   private selectedEntities: number[] = [];
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
   private readonly inspectionTargetListeners = new Set<() => void>();
   private readonly dragIntentListeners = new Set<() => void>();
   private readonly toolStateListeners = new Set<() => void>();
+  private readonly assetBrowserListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
   private readonly sceneListeners = new Set<() => void>();
@@ -76,6 +85,7 @@ export class EditorStore<
   private inspectionTargetVersion = 0;
   private dragIntentVersion = 0;
   private toolStateVersion = 0;
+  private assetBrowserVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
   private sceneId: string | null = null;
@@ -317,6 +327,19 @@ export class EditorStore<
     });
   }
 
+  getAssetBrowserState(): EditorAssetBrowserStateValue {
+    this.syncAssetBrowserStateFromWorld();
+    return cloneEditorAssetBrowserState(this.assetBrowserState);
+  }
+
+  getAssetBrowserCurrentFolderPath(): string {
+    return this.getAssetBrowserState().currentFolderPath;
+  }
+
+  setAssetBrowserCurrentFolderPath(path: string): void {
+    this.applyAssetBrowserState({ currentFolderPath: path });
+  }
+
   getSelectedEntity(): number | null {
     this.syncSelectionFromWorld();
     return this.selectedEntity;
@@ -453,6 +476,10 @@ export class EditorStore<
     return this.toolStateVersion;
   };
 
+  getAssetBrowserSnapshot = (): number => {
+    return this.assetBrowserVersion;
+  };
+
   subscribeHover = (callback: () => void): (() => void) => {
     this.hoverListeners.add(callback);
     return () => {
@@ -485,6 +512,13 @@ export class EditorStore<
     this.toolStateListeners.add(callback);
     return () => {
       this.toolStateListeners.delete(callback);
+    };
+  };
+
+  subscribeAssetBrowser = (callback: () => void): (() => void) => {
+    this.assetBrowserListeners.add(callback);
+    return () => {
+      this.assetBrowserListeners.delete(callback);
     };
   };
 
@@ -601,6 +635,7 @@ export class EditorStore<
     this.inspectionTargetListeners.clear();
     this.dragIntentListeners.clear();
     this.toolStateListeners.clear();
+    this.assetBrowserListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
     this.sceneListeners.clear();
@@ -632,6 +667,12 @@ export class EditorStore<
 
   private notifyToolState(): void {
     for (const listener of this.toolStateListeners) {
+      listener();
+    }
+  }
+
+  private notifyAssetBrowser(): void {
+    for (const listener of this.assetBrowserListeners) {
       listener();
     }
   }
@@ -745,6 +786,17 @@ export class EditorStore<
       return;
     }
     this.toolState = toolState;
+  }
+
+  private syncAssetBrowserStateFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_ASSET_BROWSER)) {
+      return;
+    }
+    const assetBrowserState = getEditorAssetBrowserState(this.world);
+    if (sameAssetBrowserState(this.assetBrowserState, assetBrowserState)) {
+      return;
+    }
+    this.assetBrowserState = assetBrowserState;
   }
 
   private applyHover(entity: number | null): void {
@@ -863,6 +915,17 @@ export class EditorStore<
     this.toolState = cloneEditorToolState(next);
     this.toolStateVersion++;
     this.notifyToolState();
+  }
+
+  private applyAssetBrowserState(next: EditorAssetBrowserStateValue): void {
+    this.syncAssetBrowserStateFromWorld();
+    if (sameAssetBrowserState(this.assetBrowserState, next)) {
+      return;
+    }
+    setEditorAssetBrowserState(this.world, next);
+    this.assetBrowserState = cloneEditorAssetBrowserState(next);
+    this.assetBrowserVersion++;
+    this.notifyAssetBrowser();
   }
 
   private resolveInspectorFocus(
@@ -1013,6 +1076,13 @@ function sameToolState(
     left.snap.rotate === right.snap.rotate &&
     left.snap.scale === right.snap.scale
   );
+}
+
+function sameAssetBrowserState(
+  left: EditorAssetBrowserStateValue,
+  right: EditorAssetBrowserStateValue
+): boolean {
+  return left.currentFolderPath === right.currentFolderPath;
 }
 
 function sameInspectionTarget(

@@ -3,6 +3,7 @@ import { createWorld } from "@fnayr/ecs";
 import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
+  EDITOR_ASSET_BROWSER,
   EDITOR_HIDDEN,
   EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
@@ -10,6 +11,7 @@ import {
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
   EDITOR_TOOL_STATE,
+  getEditorAssetBrowserState,
   getEditorInspectedAsset,
   getEditorDragIntent,
   getEditorHoveredEntity,
@@ -25,6 +27,7 @@ import {
   isEditorSelectable,
   isEditorTransformTarget,
   setEditorInspectionTarget,
+  setEditorAssetBrowserState,
   setEditorDragIntent,
   setEditorInspectorFocusState,
   setEditorToolState,
@@ -368,6 +371,30 @@ describe("editor state semantics", () => {
       mode: "translate",
       space: "world",
       snap: { translate: null, rotate: null, scale: 0.25 },
+    });
+  });
+
+  it("reads asset browser session state from resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+
+    expect(getEditorAssetBrowserState(world)).toEqual({
+      currentFolderPath: "",
+    });
+
+    setEditorAssetBrowserState(world, {
+      currentFolderPath: "models/characters",
+    });
+    expect(world.getResource(EDITOR_ASSET_BROWSER)).toEqual({
+      currentFolderPath: "models/characters",
+    });
+    expect(getEditorAssetBrowserState(world)).toEqual({
+      currentFolderPath: "models/characters",
+    });
+
+    setEditorAssetBrowserState(world, { currentFolderPath: "" });
+    expect(world.getResource(EDITOR_ASSET_BROWSER)).toEqual({});
+    expect(getEditorAssetBrowserState(world)).toEqual({
+      currentFolderPath: "",
     });
   });
 });
