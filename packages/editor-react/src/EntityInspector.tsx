@@ -21,6 +21,7 @@ import {
   useEditorCommandStack,
   useEditorHierarchy,
   useEditorStore,
+  useEditorToolState,
   useEditorWorld,
   useInspectorFocusedComponent,
   useProjectFolder,
@@ -75,6 +76,7 @@ import {
   isEditorInspectable,
   isTransform3DLike,
   localTransformForWorldTransform3D,
+  type EditorTransformSpace,
   type Transform3DLike,
 } from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
@@ -84,7 +86,7 @@ import {
 } from "./editorStateCommands";
 
 type ComponentKey = string;
-export type TransformInspectorSpace = "local" | "world";
+export type TransformInspectorSpace = EditorTransformSpace;
 type ComponentValueSnapshot =
   | { exists: true; data: unknown }
   | { exists: false };
@@ -423,6 +425,7 @@ export function EntityInspector() {
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
   const inspectorFocusedComponent = useInspectorFocusedComponent();
+  const toolState = useEditorToolState();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
   const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
@@ -431,8 +434,7 @@ export function EntityInspector() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     getInitialCollapsedComponents(world.registry)
   );
-  const [transformSpace, setTransformSpace] =
-    useState<TransformInspectorSpace>("local");
+  const transformSpace = toolState.space;
 
   useEffect(
     () => () => {
@@ -812,7 +814,7 @@ export function EntityInspector() {
                         <button
                           key={space}
                           type="button"
-                          onClick={() => setTransformSpace(space)}
+                          onClick={() => store.setTransformSpace(space)}
                           className={`px-2 py-1 text-label capitalize ${
                             transformSpace === space
                               ? "bg-selected text-primary"

@@ -8,6 +8,7 @@ import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type {
   EditorCommandStack,
   EditorInspectorFocusTarget,
+  EditorToolStateValue,
   EditorStore,
 } from "@fnayr/editor-core";
 import type {
@@ -128,6 +129,12 @@ export function useInspectorFocusedComponent(): EditorInspectorFocusTarget | nul
     store.getInspectorFocusSnapshot
   );
   return store.getInspectorFocusedComponent();
+}
+
+export function useEditorToolState(): EditorToolStateValue {
+  const { store } = useEditorReact();
+  useSyncExternalStore(store.subscribeToolState, store.getToolStateSnapshot);
+  return store.getToolState();
 }
 
 export function useThumbnailCache(): ThumbnailCache {
