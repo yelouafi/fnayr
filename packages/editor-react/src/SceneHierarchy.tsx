@@ -34,6 +34,7 @@ import {
   useAssetManifestStore,
   useEditorCommandStack,
   useEditorCreationTransform,
+  useEditorDragIntent,
   useEditorHierarchy,
   useEditorStore,
   useEditorWorld,
@@ -95,11 +96,6 @@ import {
 export type SceneEntityPreset = EntityTemplateSpec;
 
 type EntityDropPosition = EntityReorderPlacement | "inside";
-type EntityDropTarget = {
-  entity: number;
-  position: EntityDropPosition;
-  assetPreview?: AssetDropPreview;
-};
 type AddMenuTarget =
   | { kind: "root" }
   | { kind: "child"; parent: number }
@@ -428,6 +424,7 @@ export function SceneHierarchy() {
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
   const hoveredEntity = useHoveredEntity();
+  const dragIntent = useEditorDragIntent();
   const selectedEntitySet = useMemo(
     () => new Set(selectedEntities),
     [selectedEntities]
@@ -435,12 +432,19 @@ export function SceneHierarchy() {
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
-  const [dropTarget, setDropTarget] = useState<EntityDropTarget | null>(null);
-  const [rootDropActive, setRootDropActive] = useState(false);
-  const [rootAssetDropPreview, setRootAssetDropPreview] =
-    useState<AssetDropPreview | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   useEntities();
+
+  const hierarchyDropTarget =
+    dragIntent?.target?.valid &&
+    (dragIntent.target.kind === "hierarchy-root" ||
+      dragIntent.target.kind === "hierarchy-entity")
+      ? dragIntent.target
+      : null;
+  const rootDropTarget =
+    hierarchyDropTarget?.kind === "hierarchy-root" ? hierarchyDropTarget : null;
+  const rootAssetDropLabel =
+    dragIntent?.kind === "asset" ? rootDropTarget?.label : undefined;
 
   useEffect(() => {
     if (renamingEntity !== null) {
@@ -926,9 +930,6 @@ export function SceneHierarchy() {
 
   function clearDragState() {
     setDraggedEntity(null);
-    setDropTarget(null);
-    setRootDropActive(false);
-    setRootAssetDropPreview(null);
     store.clearDragIntent();
   }
 
@@ -948,9 +949,6 @@ export function SceneHierarchy() {
     if (hasAssetDrag(e)) {
       const preview = assetDropPreviewFromEvent(e, { kind: "root" });
       if (!preview) {
-        setDropTarget(null);
-        setRootDropActive(false);
-        setRootAssetDropPreview(null);
         store.clearDragIntentTarget();
         return;
       }
@@ -962,9 +960,6 @@ export function SceneHierarchy() {
         label: preview.label,
         valid: true,
       });
-      setDropTarget(null);
-      setRootDropActive(true);
-      setRootAssetDropPreview(preview);
       return;
     }
 
@@ -975,6 +970,7 @@ export function SceneHierarchy() {
         canReparentEntity(world, hierarchy, entity, undefined)
       )
     ) {
+      store.clearDragIntentTarget();
       return;
     }
     e.preventDefault();
@@ -985,9 +981,6 @@ export function SceneHierarchy() {
       label: "Move to root",
       valid: true,
     });
-    setDropTarget(null);
-    setRootDropActive(true);
-    setRootAssetDropPreview(null);
   }
 
   function handleRootDrop(e: React.DragEvent) {
@@ -1020,8 +1013,6 @@ export function SceneHierarchy() {
       return;
     }
     store.clearDragIntentTarget();
-    setRootDropActive(false);
-    setRootAssetDropPreview(null);
   }
 
   function startRename(entity: number, currentName: string) {
@@ -1114,10 +1105,15 @@ export function SceneHierarchy() {
       hierarchyActionTargets.every((target) =>
         canMutateHierarchyEntityTree(world, hierarchy, target)
       );
-    const activeDropPosition =
-      dropTarget?.entity === entity ? dropTarget.position : null;
-    const activeAssetDropPreview =
-      dropTarget?.entity === entity ? dropTarget.assetPreview : undefined;
+    const activeEntityDropTarget =
+      hierarchyDropTarget?.kind === "hierarchy-entity" &&
+      hierarchyDropTarget.entity === entity
+        ? hierarchyDropTarget
+        : null;
+    const activeDropPosition = activeEntityDropTarget?.position ?? null;
+    const activeDropLabel =
+      dragIntent?.kind === "asset" ? activeEntityDropTarget?.label : undefined;
+    const activeDropEffect = activeEntityDropTarget?.effect;
     const isInsideDropTarget = activeDropPosition === "inside";
     const isLineDropTarget =
       activeDropPosition === "before" || activeDropPosition === "after";
@@ -1130,7 +1126,7 @@ export function SceneHierarchy() {
             group relative w-full text-left flex items-center gap-1.5 hover:bg-surface/60
             ${
               isInsideDropTarget
-                ? activeAssetDropPreview?.effect === "assign"
+                ? activeDropEffect === "assign"
                   ? "bg-accent/15 text-primary ring-1 ring-inset ring-accent/70"
                   : "bg-accent/10 text-primary ring-1 ring-inset ring-accent/50"
                 : isLineDropTarget
@@ -1178,7 +1174,6 @@ export function SceneHierarchy() {
                 fallbackParent: entity,
               });
               if (!preview) {
-                setDropTarget(null);
                 store.clearDragIntentTarget();
                 return;
               }
@@ -1193,9 +1188,6 @@ export function SceneHierarchy() {
                 label: preview.label,
                 valid: true,
               });
-              setDropTarget({ entity, position: "inside", assetPreview: preview });
-              setRootDropActive(false);
-              setRootAssetDropPreview(null);
               return;
             }
 
@@ -1218,7 +1210,6 @@ export function SceneHierarchy() {
                     canReorderEntity(world, hierarchy, child, entity)
                   );
             if (!canDrop) {
-              setDropTarget(null);
               store.clearDragIntentTarget();
               return;
             }
@@ -1237,18 +1228,18 @@ export function SceneHierarchy() {
                     : `Move after ${label}`,
               valid: true,
             });
-            setDropTarget({ entity, position });
-            setRootDropActive(false);
-            setRootAssetDropPreview(null);
           }}
           onDragLeave={(e) => {
             const related = e.relatedTarget as Node | null;
             if (related && e.currentTarget.contains(related)) {
               return;
             }
-            if (dropTarget?.entity === entity) {
+            const currentTarget = store.getDragIntent()?.target;
+            if (
+              currentTarget?.kind === "hierarchy-entity" &&
+              currentTarget.entity === entity
+            ) {
               store.clearDragIntentTarget();
-              setDropTarget(null);
             }
           }}
           onDrop={(e) => {
@@ -1266,9 +1257,12 @@ export function SceneHierarchy() {
 
             const draggedEntities = draggedEntitiesFromEvent(e);
             e.stopPropagation();
+            const currentTarget = store.getDragIntent()?.target;
             const position =
-              dropTarget?.entity === entity
-                ? dropTarget.position
+              currentTarget?.kind === "hierarchy-entity" &&
+              currentTarget.entity === entity &&
+              currentTarget.position
+                ? currentTarget.position
                 : getEntityDropPosition(e);
             if (
               draggedEntities.length > 0 &&
@@ -1339,15 +1333,15 @@ export function SceneHierarchy() {
               </span>
             </button>
           )}
-          {activeAssetDropPreview && (
+          {activeDropLabel && (
             <span
               className={`pointer-events-none shrink-0 rounded border px-1.5 py-0.5 text-[10px] leading-3 ${
-                activeAssetDropPreview.effect === "assign"
+                activeDropEffect === "assign"
                   ? "border-accent/50 bg-accent/15 text-accent"
                   : "border-subtle bg-surface text-muted"
               }`}
             >
-              {activeAssetDropPreview.label}
+              {activeDropLabel}
             </span>
           )}
           <button
@@ -1358,7 +1352,7 @@ export function SceneHierarchy() {
             className={`shrink-0 cursor-pointer ${
               isHidden
                 ? "text-muted hover:text-primary"
-                : activeAssetDropPreview
+                : activeDropLabel
                   ? "hidden"
                   : "text-muted hover:text-primary opacity-0 group-hover:opacity-100"
             }`}
@@ -1379,7 +1373,7 @@ export function SceneHierarchy() {
             className={`shrink-0 cursor-pointer ${
               isLocked
                 ? "text-muted hover:text-primary"
-                : activeAssetDropPreview
+                : activeDropLabel
                   ? "hidden"
                   : "text-muted hover:text-primary opacity-0 group-hover:opacity-100"
             }`}
@@ -1413,7 +1407,7 @@ export function SceneHierarchy() {
             className={`relative shrink-0 ${
               isChildAddMenuOpen(entity)
                 ? "opacity-100"
-                : activeAssetDropPreview
+                : activeDropLabel
                   ? "hidden"
                   : "opacity-0 group-hover:opacity-100"
             }`}
@@ -1451,7 +1445,7 @@ export function SceneHierarchy() {
               handleDuplicateEntities(actionEntities(entity));
             }}
             className={`text-muted hover:text-primary cursor-pointer shrink-0 ${
-              activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+              activeDropLabel ? "hidden" : "opacity-0 group-hover:opacity-100"
             }`}
             title={
               selectedEntitySet.has(entity) && selectedEntities.length > 1
@@ -1471,7 +1465,7 @@ export function SceneHierarchy() {
                 }
               }}
               className={`shrink-0 cursor-pointer text-muted hover:text-primary disabled:cursor-default disabled:opacity-35 disabled:hover:text-muted ${
-                activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+                activeDropLabel ? "hidden" : "opacity-0 group-hover:opacity-100"
               }`}
               title={
                 !canMoveActionToRoot
@@ -1493,7 +1487,7 @@ export function SceneHierarchy() {
               }
             }}
             className={`shrink-0 cursor-pointer text-muted hover:text-danger disabled:cursor-default disabled:opacity-35 disabled:hover:text-muted ${
-              activeAssetDropPreview ? "hidden" : "opacity-0 group-hover:opacity-100"
+              activeDropLabel ? "hidden" : "opacity-0 group-hover:opacity-100"
             }`}
             title={
               !canDeleteActionTargets
@@ -1540,31 +1534,31 @@ export function SceneHierarchy() {
       {roots.length === 0 ? (
         <div
           className={`relative px-3 py-4 text-muted text-label text-center ${
-            rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
+            rootDropTarget ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
           }`}
           onDragOver={handleRootDragOver}
           onDragLeave={handleDragLeaveRoot}
           onDrop={handleRootDrop}
         >
           No entities in scene
-          {rootAssetDropPreview && (
+          {rootAssetDropLabel && (
             <span className="mt-2 block text-accent">
-              {rootAssetDropPreview.label}
+              {rootAssetDropLabel}
             </span>
           )}
         </div>
       ) : (
         <div
           className={`relative py-0.5 min-h-4 ${
-            rootDropActive ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
+            rootDropTarget ? "bg-accent/5 ring-1 ring-inset ring-accent/40" : ""
           }`}
           onDragOver={handleRootDragOver}
           onDragLeave={handleDragLeaveRoot}
           onDrop={handleRootDrop}
         >
-          {rootAssetDropPreview && (
+          {rootAssetDropLabel && (
             <div className="pointer-events-none absolute right-2 top-1 z-10 rounded border border-accent/40 bg-panel/95 px-1.5 py-0.5 text-[10px] leading-3 text-accent shadow-sm">
-              {rootAssetDropPreview.label}
+              {rootAssetDropLabel}
             </div>
           )}
           {roots.map((entity) => renderEntity(entity, 0))}
