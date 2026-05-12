@@ -156,7 +156,7 @@ Core responsibilities:
 | Component CRUD | `setComponent`, `removeComponent`, `getComponent`, `getMut`, `hasComponent` |
 | Querying | `query` (on-demand), `createQuery` (cached/incremental) |
 | Change tracking | `getAdded`, `getRemoved`, `getUpdated`, `beginFrame`/`endFrame`/`flushChanges` |
-| Resources | `setResource`, `getResource`, `hasResource` |
+| Resources | `setResource`, `getResource`, `hasResource`, `onResourceChanged` |
 | Events | `emit`, `read` |
 | Debug | `entityCount`, `componentCount`, `stats` |
 | Lifecycle | `clear` (full reset with listener callbacks) |
@@ -164,6 +164,8 @@ Core responsibilities:
 **Destroy ordering:** `destroyEntity` fires destroy listeners *before* removing components and marking the entity dead. This allows cleanup code (hierarchy cascade, serialization snapshots, etc.) to access component data during teardown.
 
 **Component defaults:** `setComponent` without data uses `getDefault(schema)` to populate the component from schema defaults. Tag components always receive `true`.
+
+**Resource notifications:** `setResource` invokes `onResourceChanged` listeners after the value is stored. Resource notifications are immediate host/editor notifications, not frame-buffered system events and not part of per-component change tracking.
 
 ### Change Tracking
 

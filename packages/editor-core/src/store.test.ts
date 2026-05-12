@@ -720,6 +720,98 @@ describe("EditorStore scene dirty state", () => {
     store.dispose();
   });
 
+  it("does not double-notify subscribers for store-owned resource writes", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Box" });
+    store.markClean();
+
+    const selectionListener = vi.fn();
+    const focusListener = vi.fn();
+    const panelListener = vi.fn();
+    const inspectionListener = vi.fn();
+    const dragListener = vi.fn();
+    const toolListener = vi.fn();
+    const assetBrowserListener = vi.fn();
+
+    const unsubscribeSelection = store.subscribeSelection(selectionListener);
+    const unsubscribeFocus = store.subscribeInspectorFocus(focusListener);
+    const unsubscribePanels = store.subscribeInspectorPanels(panelListener);
+    const unsubscribeInspection =
+      store.subscribeInspectionTarget(inspectionListener);
+    const unsubscribeDrag = store.subscribeDragIntent(dragListener);
+    const unsubscribeTool = store.subscribeToolState(toolListener);
+    const unsubscribeAssetBrowser =
+      store.subscribeAssetBrowser(assetBrowserListener);
+
+    store.selectEntity(entity);
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+    expect(inspectionListener).toHaveBeenCalledTimes(1);
+
+    store.focusInspectorComponent(entity, "Meta");
+    expect(focusListener).toHaveBeenCalledTimes(1);
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+    expect(inspectionListener).toHaveBeenCalledTimes(1);
+
+    store.setInspectorComponentExpanded("Meta", true);
+    expect(panelListener).toHaveBeenCalledTimes(1);
+
+    store.inspectAsset({
+      kind: "folder",
+      path: "materials",
+      name: "materials",
+      fileCount: 1,
+      itemCount: 1,
+    });
+    expect(inspectionListener).toHaveBeenCalledTimes(2);
+
+    store.beginDragIntent({
+      kind: "asset",
+      source: "asset-browser",
+      path: "models/robot.glb",
+      label: "Robot",
+    });
+    expect(dragListener).toHaveBeenCalledTimes(1);
+
+    store.setTransformMode("rotate");
+    expect(toolListener).toHaveBeenCalledTimes(1);
+
+    store.setAssetBrowserCurrentFolderPath("models");
+    expect(assetBrowserListener).toHaveBeenCalledTimes(1);
+    expect(store.isSceneDirty()).toBe(false);
+
+    unsubscribeAssetBrowser();
+    unsubscribeTool();
+    unsubscribeDrag();
+    unsubscribeInspection();
+    unsubscribePanels();
+    unsubscribeFocus();
+    unsubscribeSelection();
+    store.dispose();
+  });
+
+  it("stops observing world resource changes when disposed", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const listener = vi.fn();
+
+    store.subscribeToolState(listener);
+    store.dispose();
+
+    world.setResource(EDITOR_TOOL_STATE, {
+      mode: "rotate",
+      space: "world",
+      snap: {},
+    });
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it("tracks multi-selection with a primary entity", () => {
     const world = createWorld(testRegistry);
     const store = new EditorStore(world);

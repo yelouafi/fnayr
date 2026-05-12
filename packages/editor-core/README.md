@@ -72,4 +72,6 @@ Resource state:
 
 Use ECS session state when multiple editor surfaces need to observe the value, the value should survive React component remounts, or the value feeds shared command, focus, selection, drag/drop, or viewport logic. Keep purely local UI state in the owning widget when it is an input draft, picker query/open flag, one-button busy flag, field-local warning, rename draft, or short-lived toast.
 
+`EditorStore` observes both component changes and resource changes from the ECS world. Direct writes such as `world.setResource("EditorToolState", next)` update store subscribers, while store-owned writes suppress that listener path so each authoring action notifies React once.
+
 Only authoring editor components are part of saved scene semantics. Session resources and session tags are runtime/editor bookkeeping and are stripped during scene serialization.
