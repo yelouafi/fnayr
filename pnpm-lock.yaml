@@ -221,9 +221,6 @@ importers:
       '@fnayr/ecs':
         specifier: workspace:*
         version: link:../ecs
-      '@fnayr/editor-assets':
-        specifier: workspace:*
-        version: link:../editor-assets
       '@fnayr/editor-core':
         specifier: workspace:*
         version: link:../editor-core

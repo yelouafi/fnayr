@@ -11,7 +11,6 @@
     "./SelectionBounds": "./src/SelectionBounds.ts",
     "./creationPlacement": "./src/creationPlacement.ts",
     "./editorConstants": "./src/editorConstants.ts",
-    "./viewportDrop": "./src/viewportDrop.ts",
     "./viewportRaycast": "./src/viewportRaycast.ts"
   },
   "types": "./src/index.ts",
@@ -22,7 +21,6 @@
   },
   "dependencies": {
     "@fnayr/ecs": "workspace:*",
-    "@fnayr/editor-assets": "workspace:*",
     "@fnayr/editor-core": "workspace:*",
     "@fnayr/three-engine": "workspace:*",
     "three": "^0.182.0"
