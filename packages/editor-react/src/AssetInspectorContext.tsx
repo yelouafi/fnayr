@@ -16,11 +16,14 @@ import {
 } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
+  useEditorInspectionTarget,
+  useEditorStore,
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
 import type { AssetType } from "@fnayr/editor-assets";
 import type { GltfSubAssetKind } from "@fnayr/editor-assets";
+import type { EditorInspectionTargetValue } from "@fnayr/editor-core";
 
 export type SelectedAsset =
   | {
@@ -88,25 +91,86 @@ function fileName(path: string): string {
   return path.split("/").pop() ?? path;
 }
 
+const ASSET_TYPES: readonly AssetType[] = [
+  "mesh",
+  "texture",
+  "glb",
+  "material",
+  "videoClip",
+  "audioClip",
+];
+
+const GLTF_SUB_ASSET_KINDS: readonly GltfSubAssetKind[] = [
+  "scene",
+  "node",
+  "mesh",
+  "material",
+  "animation",
+  "camera",
+  "skin",
+  "texture",
+  "image",
+];
+
+function toAssetType(value: string | null): AssetType | null {
+  return value !== null && ASSET_TYPES.includes(value as AssetType)
+    ? (value as AssetType)
+    : null;
+}
+
+function toGltfSubAssetKind(value: string): GltfSubAssetKind | null {
+  return GLTF_SUB_ASSET_KINDS.includes(value as GltfSubAssetKind)
+    ? (value as GltfSubAssetKind)
+    : null;
+}
+
+function selectedAssetFromInspectionTarget(
+  target: EditorInspectionTargetValue | null
+): SelectedAsset | null {
+  if (target?.kind === "file") {
+    return {
+      ...target,
+      assetType: toAssetType(target.assetType),
+    };
+  }
+  if (target?.kind === "folder") {
+    return target;
+  }
+  if (target?.kind === "subasset") {
+    const subKind = toGltfSubAssetKind(target.subKind);
+    return subKind === null ? null : { ...target, subKind };
+  }
+  return null;
+}
+
 export function AssetInspectorProvider({ children }: { children: ReactNode }) {
+  const store = useEditorStore();
+  const inspectionTarget = useEditorInspectionTarget();
   const reloadAsset = useReloadAsset();
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
-  const [selectedAsset, setSelectedAsset] = useState<SelectedAsset | null>(null);
+  const selectedAsset = useMemo(
+    () => selectedAssetFromInspectionTarget(inspectionTarget),
+    [inspectionTarget]
+  );
   const [materialDraft, setMaterialDraft] = useState<MaterialAsset | null>(null);
   const [materialIssues, setMaterialIssues] = useState<string[]>([]);
   const [materialDirty, setMaterialDirty] = useState(false);
   const [materialSaving, setMaterialSaving] = useState(false);
   const materialLoadTokenRef = useRef(0);
 
-  const closeAssetInspector = useCallback(() => {
-    materialLoadTokenRef.current++;
-    setSelectedAsset(null);
+  const resetMaterialState = useCallback(() => {
     setMaterialDraft(null);
     setMaterialIssues([]);
     setMaterialDirty(false);
     setMaterialSaving(false);
   }, []);
+
+  const closeAssetInspector = useCallback(() => {
+    materialLoadTokenRef.current++;
+    store.clearAssetInspection();
+    resetMaterialState();
+  }, [resetMaterialState, store]);
 
   const inspectFolderAsset = useCallback(
     (asset: {
@@ -116,13 +180,10 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       itemCount: number;
     }) => {
       materialLoadTokenRef.current++;
-      setSelectedAsset({ kind: "folder", ...asset });
-      setMaterialDraft(null);
-      setMaterialIssues([]);
-      setMaterialDirty(false);
-      setMaterialSaving(false);
+      store.inspectAsset({ kind: "folder", ...asset });
+      resetMaterialState();
     },
-    []
+    [resetMaterialState, store]
   );
 
   const inspectSubAsset = useCallback(
@@ -137,20 +198,17 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       detail: string;
     }) => {
       materialLoadTokenRef.current++;
-      setSelectedAsset({ kind: "subasset", ...asset });
-      setMaterialDraft(null);
-      setMaterialIssues([]);
-      setMaterialDirty(false);
-      setMaterialSaving(false);
+      store.inspectAsset({ kind: "subasset", ...asset });
+      resetMaterialState();
     },
-    []
+    [resetMaterialState, store]
   );
 
   const inspectFileAsset = useCallback(
     async (path: string, assetType: AssetType | null) => {
       const token = ++materialLoadTokenRef.current;
       const catalogEntry = assetManifestStore.getEntryByUri(path);
-      setSelectedAsset({
+      store.inspectAsset({
         kind: "file",
         path,
         name: fileName(path),
@@ -161,10 +219,7 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
         catalogId: catalogEntry?.id,
         catalogLabel: catalogEntry?.label,
       });
-      setMaterialDraft(null);
-      setMaterialIssues([]);
-      setMaterialDirty(false);
-      setMaterialSaving(false);
+      resetMaterialState();
 
       if (assetType !== "material") {
         return;
@@ -191,7 +246,7 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
         ]);
       }
     },
-    [assetManifestStore, projectFolder]
+    [assetManifestStore, projectFolder, resetMaterialState, store]
   );
 
   const openMaterialAsset = useCallback(
@@ -239,17 +294,16 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
         selectedAsset.path,
         assetManifestStore.stableUriForEntry(entry),
       ]);
-      setSelectedAsset((current) =>
-        current?.kind === "file" && current.path === selectedAsset.path
-          ? {
-              ...current,
-              assetType: "material",
-              stableUri: assetManifestStore.stableUriForEntry(entry),
-              catalogId: entry.id,
-              catalogLabel: entry.label,
-            }
-          : current
-      );
+      const current = store.getInspectedAsset();
+      if (current?.kind === "file" && current.path === selectedAsset.path) {
+        store.inspectAsset({
+          ...current,
+          assetType: "material",
+          stableUri: assetManifestStore.stableUriForEntry(entry),
+          catalogId: entry.id,
+          catalogLabel: entry.label,
+        });
+      }
       setMaterialDraft(result.value);
       setMaterialDirty(false);
     } catch (err) {
@@ -263,6 +317,7 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
     projectFolder,
     reloadAsset,
     selectedAsset,
+    store,
   ]);
 
   const closeAssetInspectorForPath = useCallback(

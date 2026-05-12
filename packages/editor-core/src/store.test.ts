@@ -5,6 +5,7 @@ import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_INSPECTION_TARGET,
   EDITOR_SELECTED,
   EDITOR_SELECTION,
   EDITOR_TOOL_STATE,
@@ -259,6 +260,87 @@ describe("EditorStore scene dirty state", () => {
     expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
     expect(store.isSceneDirty()).toBe(true);
     expect(listener).toHaveBeenCalledTimes(4);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks the active inspection target as session state", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Box" });
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeInspectionTarget(listener);
+
+    store.inspectAsset({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: "texture",
+      stableUri: "asset:textures-checker",
+      catalogId: "catalog-1",
+      catalogLabel: "Checker",
+    });
+    expect(store.getInspectedAsset()).toEqual({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: "texture",
+      stableUri: "asset:textures-checker",
+      catalogId: "catalog-1",
+      catalogLabel: "Checker",
+    });
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: "texture",
+      stableUri: "asset:textures-checker",
+      catalogId: "catalog-1",
+      catalogLabel: "Checker",
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.selectEntity(entity);
+    expect(store.getInspectionTarget()).toEqual({ kind: "entity", entity });
+    expect(store.getInspectedAsset()).toBeNull();
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({
+      kind: "entity",
+      entity,
+    });
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: entity,
+      order: [entity],
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    store.inspectAsset({
+      kind: "folder",
+      path: "textures",
+      name: "textures",
+      fileCount: 2,
+      itemCount: 3,
+    });
+    store.clearAssetInspection();
+    expect(store.getInspectionTarget()).toEqual({ kind: "entity", entity });
+    expect(listener).toHaveBeenCalledTimes(4);
+
+    store.clearInspectionTarget();
+    expect(store.getInspectionTarget()).toBeNull();
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({});
+    expect(listener).toHaveBeenCalledTimes(5);
+
+    store.inspectEntity(entity);
+    world.destroyEntity(entity);
+    expect(store.getInspectionTarget()).toBeNull();
+    expect(listener).toHaveBeenCalledTimes(7);
 
     unsubscribe();
     store.dispose();

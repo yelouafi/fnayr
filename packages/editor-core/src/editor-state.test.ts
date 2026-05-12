@@ -5,10 +5,13 @@ import {
   EDITOR_HOVERED,
   EDITOR_HIDDEN,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_INSPECTION_TARGET,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
   EDITOR_TOOL_STATE,
+  getEditorInspectedAsset,
   getEditorHoveredEntity,
+  getEditorInspectionTarget,
   getEditorInspectorFocus,
   getEditorToolState,
   isEditorEditable,
@@ -19,6 +22,7 @@ import {
   isEditorPickTarget,
   isEditorSelectable,
   isEditorTransformTarget,
+  setEditorInspectionTarget,
   setEditorInspectorFocusState,
   setEditorToolState,
 } from "./editor-state";
@@ -143,6 +147,87 @@ describe("editor state semantics", () => {
       priority: 0,
     });
     expect(getEditorInspectorFocus(world)).toBeNull();
+  });
+
+  it("reads inspection targets from session resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+    const entity = world.createEntity();
+
+    setEditorInspectionTarget(world, {
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: null,
+      stableUri: "asset:textures-checker",
+    });
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      stableUri: "asset:textures-checker",
+    });
+    expect(getEditorInspectionTarget(world)).toEqual({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: null,
+      stableUri: "asset:textures-checker",
+    });
+    expect(getEditorInspectedAsset(world)?.kind).toBe("file");
+
+    setEditorInspectionTarget(world, {
+      kind: "folder",
+      path: "textures",
+      name: "textures",
+      fileCount: 3,
+      itemCount: 4,
+    });
+    expect(getEditorInspectionTarget(world)).toEqual({
+      kind: "folder",
+      path: "textures",
+      name: "textures",
+      fileCount: 3,
+      itemCount: 4,
+    });
+
+    setEditorInspectionTarget(world, { kind: "entity", entity });
+    expect(getEditorInspectionTarget(world)).toEqual({
+      kind: "entity",
+      entity,
+    });
+
+    world.setComponent(entity, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    expect(getEditorInspectionTarget(world)).toBeNull();
+
+    world.setResource(EDITOR_INSPECTION_TARGET, {
+      kind: "subasset",
+      path: "models/robot.glb",
+      name: "Robot Mesh",
+      parentPath: "models/robot.glb",
+      parentName: "robot.glb",
+      stableUri: "asset:robot#mesh/0",
+      subId: "mesh/0",
+      subKind: "mesh",
+      detail: "2 primitives",
+    });
+    expect(getEditorInspectionTarget(world)).toEqual({
+      kind: "subasset",
+      path: "models/robot.glb",
+      name: "Robot Mesh",
+      parentPath: "models/robot.glb",
+      parentName: "robot.glb",
+      stableUri: "asset:robot#mesh/0",
+      subId: "mesh/0",
+      subKind: "mesh",
+      detail: "2 primitives",
+    });
+
+    setEditorInspectionTarget(world, null);
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({});
+    expect(getEditorInspectionTarget(world)).toBeNull();
   });
 
   it("normalizes tool state from session resources", () => {

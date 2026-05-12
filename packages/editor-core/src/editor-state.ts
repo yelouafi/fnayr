@@ -16,6 +16,7 @@ export const EDITOR_HIDDEN = "EditorHidden";
 export const EDITOR_SELECTION = "EditorSelection";
 export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
 export const EDITOR_TOOL_STATE = "EditorToolState";
+export const EDITOR_INSPECTION_TARGET = "EditorInspectionTarget";
 
 const sessionMeta = {
   scope: "editor",
@@ -98,6 +99,31 @@ export const EditorToolState = defineSchema(
   )
 );
 
+export const EditorInspectionTarget = defineSchema(
+  s.object(
+    {
+      kind: s.optional(
+        s.enum(["entity", "file", "folder", "subasset"] as const)
+      ),
+      entity: s.optional(s.number({ integer: true })),
+      path: s.optional(s.string()),
+      name: s.optional(s.string()),
+      assetType: s.optional(s.string()),
+      stableUri: s.optional(s.string()),
+      catalogId: s.optional(s.string()),
+      catalogLabel: s.optional(s.string()),
+      fileCount: s.optional(s.number({ integer: true })),
+      itemCount: s.optional(s.number({ integer: true })),
+      parentPath: s.optional(s.string()),
+      parentName: s.optional(s.string()),
+      subId: s.optional(s.string()),
+      subKind: s.optional(s.string()),
+      detail: s.optional(s.string()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
 export const editorStateRegistry = {
   EditorSelected,
   EditorHovered,
@@ -110,6 +136,7 @@ export const editorStateResources = {
   EditorSelection,
   EditorInspectorFocus,
   EditorToolState,
+  EditorInspectionTarget,
 } as const;
 
 export type EditorSelectionState = {
@@ -142,6 +169,70 @@ export type EditorToolStateValue = {
   snap: EditorTransformSnapState;
 };
 
+export type EditorInspectionKind = "entity" | "file" | "folder" | "subasset";
+
+export type EditorInspectionTargetResource = {
+  kind?: EditorInspectionKind;
+  entity?: number;
+  path?: string;
+  name?: string;
+  assetType?: string;
+  stableUri?: string;
+  catalogId?: string;
+  catalogLabel?: string;
+  fileCount?: number;
+  itemCount?: number;
+  parentPath?: string;
+  parentName?: string;
+  subId?: string;
+  subKind?: string;
+  detail?: string;
+};
+
+export type EditorEntityInspectionTarget = {
+  kind: "entity";
+  entity: number;
+};
+
+export type EditorFileInspectionTarget = {
+  kind: "file";
+  path: string;
+  name: string;
+  assetType: string | null;
+  stableUri: string;
+  catalogId?: string;
+  catalogLabel?: string;
+};
+
+export type EditorFolderInspectionTarget = {
+  kind: "folder";
+  path: string;
+  name: string;
+  fileCount: number;
+  itemCount: number;
+};
+
+export type EditorSubAssetInspectionTarget = {
+  kind: "subasset";
+  path: string;
+  name: string;
+  parentPath: string;
+  parentName: string;
+  stableUri: string;
+  subId: string;
+  subKind: string;
+  detail: string;
+};
+
+export type EditorAssetInspectionTarget =
+  | EditorFileInspectionTarget
+  | EditorFolderInspectionTarget
+  | EditorSubAssetInspectionTarget;
+
+export type EditorInspectionTargetValue =
+  | EditorEntityInspectionTarget
+  | EditorAssetInspectionTarget;
+
 type EditorToolStateInput = {
   mode?: unknown;
   space?: unknown;
@@ -157,6 +248,13 @@ const EDITOR_TRANSFORM_MODES: readonly EditorTransformMode[] = [
 const EDITOR_TRANSFORM_SPACES: readonly EditorTransformSpace[] = [
   "world",
   "local",
+];
+
+const EDITOR_INSPECTION_KINDS: readonly EditorInspectionKind[] = [
+  "entity",
+  "file",
+  "folder",
+  "subasset",
 ];
 
 const DEFAULT_EDITOR_TOOL_STATE: EditorToolStateValue = {
@@ -269,6 +367,18 @@ function isEditorTransformSpace(value: unknown): value is EditorTransformSpace {
   return EDITOR_TRANSFORM_SPACES.includes(value as EditorTransformSpace);
 }
 
+function isEditorInspectionKind(value: unknown): value is EditorInspectionKind {
+  return EDITOR_INSPECTION_KINDS.includes(value as EditorInspectionKind);
+}
+
+function isInteger(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value);
+}
+
+function isString(value: unknown): value is string {
+  return typeof value === "string";
+}
+
 function normalizeSnapValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) && value > 0
     ? value
@@ -346,6 +456,216 @@ export function setEditorToolState(
     EDITOR_TOOL_STATE,
     toEditorToolStateResource(normalizeEditorToolState(state))
   );
+}
+
+export function cloneEditorInspectionTarget(
+  target: EditorInspectionTargetValue
+): EditorInspectionTargetValue {
+  return { ...target };
+}
+
+export function getEditorInspectionTargetState(
+  world: unknown
+): EditorInspectionTargetResource | null {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTION_TARGET)) {
+    return null;
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_INSPECTION_TARGET
+  ) as EditorInspectionTargetResource | undefined;
+  return state ?? {};
+}
+
+export function setEditorInspectionTargetState(
+  world: unknown,
+  state: EditorInspectionTargetResource
+): void {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTION_TARGET)) {
+    return;
+  }
+
+  const next: EditorInspectionTargetResource = {};
+  if (isEditorInspectionKind(state.kind)) {
+    next.kind = state.kind;
+  }
+  if (isInteger(state.entity)) {
+    next.entity = state.entity;
+  }
+  if (isString(state.path)) {
+    next.path = state.path;
+  }
+  if (isString(state.name)) {
+    next.name = state.name;
+  }
+  if (isString(state.assetType)) {
+    next.assetType = state.assetType;
+  }
+  if (isString(state.stableUri)) {
+    next.stableUri = state.stableUri;
+  }
+  if (isString(state.catalogId)) {
+    next.catalogId = state.catalogId;
+  }
+  if (isString(state.catalogLabel)) {
+    next.catalogLabel = state.catalogLabel;
+  }
+  if (isInteger(state.fileCount)) {
+    next.fileCount = state.fileCount;
+  }
+  if (isInteger(state.itemCount)) {
+    next.itemCount = state.itemCount;
+  }
+  if (isString(state.parentPath)) {
+    next.parentPath = state.parentPath;
+  }
+  if (isString(state.parentName)) {
+    next.parentName = state.parentName;
+  }
+  if (isString(state.subId)) {
+    next.subId = state.subId;
+  }
+  if (isString(state.subKind)) {
+    next.subKind = state.subKind;
+  }
+  if (isString(state.detail)) {
+    next.detail = state.detail;
+  }
+
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_INSPECTION_TARGET,
+    next
+  );
+}
+
+export function setEditorInspectionTarget(
+  world: unknown,
+  target: EditorInspectionTargetValue | null
+): void {
+  if (target === null) {
+    setEditorInspectionTargetState(world, {});
+    return;
+  }
+
+  if (target.kind === "entity") {
+    setEditorInspectionTargetState(world, target);
+    return;
+  }
+
+  if (target.kind === "file") {
+    setEditorInspectionTargetState(world, {
+      kind: "file",
+      path: target.path,
+      name: target.name,
+      ...(target.assetType !== null ? { assetType: target.assetType } : {}),
+      stableUri: target.stableUri,
+      ...(target.catalogId !== undefined ? { catalogId: target.catalogId } : {}),
+      ...(target.catalogLabel !== undefined
+        ? { catalogLabel: target.catalogLabel }
+        : {}),
+    });
+    return;
+  }
+
+  setEditorInspectionTargetState(world, target);
+}
+
+export function getEditorInspectionTarget<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): EditorInspectionTargetValue | null {
+  const state = getEditorInspectionTargetState(world);
+  if (!state) {
+    return null;
+  }
+
+  if (state.kind === "entity") {
+    if (
+      !isInteger(state.entity) ||
+      !world.isAlive(state.entity) ||
+      !isEditorInspectable(world, state.entity)
+    ) {
+      return null;
+    }
+    return { kind: "entity", entity: state.entity };
+  }
+
+  if (state.kind === "file") {
+    if (
+      !isString(state.path) ||
+      !isString(state.name) ||
+      !isString(state.stableUri) ||
+      (state.assetType !== undefined && !isString(state.assetType))
+    ) {
+      return null;
+    }
+    return {
+      kind: "file",
+      path: state.path,
+      name: state.name,
+      assetType: state.assetType ?? null,
+      stableUri: state.stableUri,
+      ...(state.catalogId !== undefined ? { catalogId: state.catalogId } : {}),
+      ...(state.catalogLabel !== undefined
+        ? { catalogLabel: state.catalogLabel }
+        : {}),
+    };
+  }
+
+  if (state.kind === "folder") {
+    if (
+      !isString(state.path) ||
+      !isString(state.name) ||
+      !isInteger(state.fileCount) ||
+      !isInteger(state.itemCount)
+    ) {
+      return null;
+    }
+    return {
+      kind: "folder",
+      path: state.path,
+      name: state.name,
+      fileCount: state.fileCount,
+      itemCount: state.itemCount,
+    };
+  }
+
+  if (state.kind === "subasset") {
+    if (
+      !isString(state.path) ||
+      !isString(state.name) ||
+      !isString(state.parentPath) ||
+      !isString(state.parentName) ||
+      !isString(state.stableUri) ||
+      !isString(state.subId) ||
+      !isString(state.subKind) ||
+      !isString(state.detail)
+    ) {
+      return null;
+    }
+    return {
+      kind: "subasset",
+      path: state.path,
+      name: state.name,
+      parentPath: state.parentPath,
+      parentName: state.parentName,
+      stableUri: state.stableUri,
+      subId: state.subId,
+      subKind: state.subKind,
+      detail: state.detail,
+    };
+  }
+
+  return null;
+}
+
+export function getEditorInspectedAsset<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): EditorAssetInspectionTarget | null {
+  const target = getEditorInspectionTarget(world);
+  return target?.kind === "file" ||
+    target?.kind === "folder" ||
+    target?.kind === "subasset"
+    ? target
+    : null;
 }
 
 export function getEditorSelectedEntities<R extends ComponentRegistry>(

@@ -5,16 +5,22 @@ import type {
   ResourceRegistry,
 } from "@fnayr/ecs";
 import {
+  type EditorAssetInspectionTarget,
+  type EditorInspectionTargetValue,
   type EditorInspectorFocusTarget,
   type EditorToolStateValue,
   type EditorTransformMode,
   type EditorTransformSpace,
+  EDITOR_INSPECTION_TARGET,
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
   EDITOR_TOOL_STATE,
+  cloneEditorInspectionTarget,
   cloneEditorToolState,
   getDefaultEditorToolState,
+  getEditorInspectionTarget,
+  getEditorInspectionTargetState,
   getEditorHoveredEntity,
   getEditorFocusedComponentType,
   getEditorInspectorFocus,
@@ -27,6 +33,7 @@ import {
   hasEditorResourceType,
   isEditorInspectable,
   isEditorSelectable,
+  setEditorInspectionTarget,
   setEditorInspectorFocusState,
   setEditorSelectionState,
   setEditorToolState,
@@ -44,11 +51,13 @@ export class EditorStore<
   private selectedEntity: number | null = null;
   private hoveredEntity: number | null = null;
   private inspectorFocusedComponent: EditorInspectorFocusTarget | null = null;
+  private inspectionTarget: EditorInspectionTargetValue | null = null;
   private toolState: EditorToolStateValue = getDefaultEditorToolState();
   private selectedEntities: number[] = [];
   private selectedComponentType: string | null = null;
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
+  private readonly inspectionTargetListeners = new Set<() => void>();
   private readonly toolStateListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
@@ -56,6 +65,7 @@ export class EditorStore<
   private entityVersion = 0;
   private hoverVersion = 0;
   private inspectorFocusVersion = 0;
+  private inspectionTargetVersion = 0;
   private toolStateVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
@@ -104,6 +114,18 @@ export class EditorStore<
             this.applyInspectorFocus(next);
           }
         }
+        if (
+          this.inspectionTarget?.kind === "entity" &&
+          this.inspectionTarget.entity === entity &&
+          type !== EDITOR_SELECTED &&
+          type !== EDITOR_HOVERED
+        ) {
+          const previous = this.inspectionTarget;
+          const next = this.resolveInspectionTarget(previous);
+          if (!sameInspectionTarget(previous, next)) {
+            this.applyInspectionTarget(next);
+          }
+        }
         if (shouldNotifyEntityListForComponent(this.world.registry, type)) {
           this.entityVersion++;
           this.notifyEntities();
@@ -133,6 +155,12 @@ export class EditorStore<
       }
       if (this.inspectorFocusedComponent?.entity === entity) {
         this.applyInspectorFocus(null);
+      }
+      if (
+        this.inspectionTarget?.kind === "entity" &&
+        this.inspectionTarget.entity === entity
+      ) {
+        this.applyInspectionTarget(null);
       }
       this.entityVersion++;
       this.notifyEntities();
@@ -165,6 +193,53 @@ export class EditorStore<
 
   clearInspectorFocusedComponent(): void {
     this.applyInspectorFocus(null);
+  }
+
+  getInspectionTarget(): EditorInspectionTargetValue | null {
+    this.syncInspectionTargetFromWorld();
+    return this.inspectionTarget === null
+      ? null
+      : cloneEditorInspectionTarget(this.inspectionTarget);
+  }
+
+  getInspectedAsset(): EditorAssetInspectionTarget | null {
+    this.syncInspectionTargetFromWorld();
+    return this.inspectionTarget?.kind === "file" ||
+      this.inspectionTarget?.kind === "folder" ||
+      this.inspectionTarget?.kind === "subasset"
+      ? (cloneEditorInspectionTarget(
+          this.inspectionTarget
+        ) as EditorAssetInspectionTarget)
+      : null;
+  }
+
+  inspectAsset(asset: EditorAssetInspectionTarget): void {
+    this.applyInspectionTarget(asset);
+  }
+
+  inspectEntity(entity: number): void {
+    this.applyInspectionTarget({ kind: "entity", entity });
+  }
+
+  clearInspectionTarget(): void {
+    this.applyInspectionTarget(null);
+  }
+
+  clearAssetInspection(): void {
+    const current = this.getInspectionTarget();
+    if (
+      current?.kind !== "file" &&
+      current?.kind !== "folder" &&
+      current?.kind !== "subasset"
+    ) {
+      return;
+    }
+    this.syncSelectionFromWorld();
+    this.applyInspectionTarget(
+      this.selectedEntity !== null
+        ? { kind: "entity", entity: this.selectedEntity }
+        : null
+    );
   }
 
   getToolState(): EditorToolStateValue {
@@ -217,6 +292,7 @@ export class EditorStore<
       entity === this.selectedEntity &&
       this.selectedEntities.length === (entity === null ? 0 : 1)
     ) {
+      this.applyInspectionTargetForSelection(entity);
       return;
     }
     this.applySelection(entity === null ? [] : [entity], null);
@@ -243,6 +319,7 @@ export class EditorStore<
       this.selectedEntities.length === next.length &&
       this.selectedEntities.every((entity, index) => entity === next[index])
     ) {
+      this.applyInspectionTargetForSelection(nextPrimary);
       return;
     }
 
@@ -255,6 +332,7 @@ export class EditorStore<
     }
     if (this.selectedEntities.includes(entity)) {
       if (this.selectedEntity === entity) {
+        this.applyInspectionTargetForSelection(entity);
         return;
       }
       this.applySelection(this.selectedEntities, null, entity);
@@ -314,6 +392,10 @@ export class EditorStore<
     return this.inspectorFocusVersion;
   };
 
+  getInspectionTargetSnapshot = (): number => {
+    return this.inspectionTargetVersion;
+  };
+
   getToolStateSnapshot = (): number => {
     return this.toolStateVersion;
   };
@@ -329,6 +411,13 @@ export class EditorStore<
     this.inspectorFocusListeners.add(callback);
     return () => {
       this.inspectorFocusListeners.delete(callback);
+    };
+  };
+
+  subscribeInspectionTarget = (callback: () => void): (() => void) => {
+    this.inspectionTargetListeners.add(callback);
+    return () => {
+      this.inspectionTargetListeners.delete(callback);
     };
   };
 
@@ -449,6 +538,7 @@ export class EditorStore<
     this.unsubEntityDestroyed();
     this.hoverListeners.clear();
     this.inspectorFocusListeners.clear();
+    this.inspectionTargetListeners.clear();
     this.toolStateListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
@@ -463,6 +553,12 @@ export class EditorStore<
 
   private notifyInspectorFocus(): void {
     for (const listener of this.inspectorFocusListeners) {
+      listener();
+    }
+  }
+
+  private notifyInspectionTarget(): void {
+    for (const listener of this.inspectionTargetListeners) {
       listener();
     }
   }
@@ -552,6 +648,20 @@ export class EditorStore<
     this.inspectorFocusedComponent = inspectorFocusedComponent;
   }
 
+  private syncInspectionTargetFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_INSPECTION_TARGET)) {
+      return;
+    }
+    const inspectionTarget = getEditorInspectionTarget(this.world);
+    if (sameInspectionTarget(this.inspectionTarget, inspectionTarget)) {
+      return;
+    }
+    this.inspectionTarget =
+      inspectionTarget === null
+        ? null
+        : cloneEditorInspectionTarget(inspectionTarget);
+  }
+
   private syncToolStateFromWorld(): void {
     if (!hasEditorResourceType(this.world, EDITOR_TOOL_STATE)) {
       return;
@@ -629,6 +739,28 @@ export class EditorStore<
     this.notifyInspectorFocus();
   }
 
+  private applyInspectionTarget(
+    target: EditorInspectionTargetValue | null
+  ): void {
+    const currentState = getEditorInspectionTargetState(this.world);
+    const hasRawInspectionTarget =
+      currentState !== null && currentState.kind !== undefined;
+    this.syncInspectionTargetFromWorld();
+    const next = this.resolveInspectionTarget(target);
+    if (
+      sameInspectionTarget(this.inspectionTarget, next) &&
+      !(next === null && hasRawInspectionTarget)
+    ) {
+      return;
+    }
+
+    setEditorInspectionTarget(this.world, next);
+    this.inspectionTarget =
+      next === null ? null : cloneEditorInspectionTarget(next);
+    this.inspectionTargetVersion++;
+    this.notifyInspectionTarget();
+  }
+
   private applyToolState(next: EditorToolStateValue): void {
     this.syncToolStateFromWorld();
     if (sameToolState(this.toolState, next)) {
@@ -652,6 +784,21 @@ export class EditorStore<
         focus.componentType as ComponentType<R>
       )
       ? focus
+      : null;
+  }
+
+  private resolveInspectionTarget(
+    target: EditorInspectionTargetValue | null
+  ): EditorInspectionTargetValue | null {
+    if (target === null) {
+      return null;
+    }
+    if (target.kind !== "entity") {
+      return cloneEditorInspectionTarget(target);
+    }
+    return this.world.isAlive(target.entity) &&
+      isEditorInspectable(this.world, target.entity)
+      ? target
       : null;
   }
 
@@ -740,6 +887,16 @@ export class EditorStore<
     ) {
       this.applyInspectorFocus(null);
     }
+    this.applyInspectionTargetForSelection(nextPrimary);
+  }
+
+  private applyInspectionTargetForSelection(primary: number | null): void {
+    const currentInspectionTarget = this.getInspectionTarget();
+    if (primary !== null) {
+      this.applyInspectionTarget({ kind: "entity", entity: primary });
+    } else if (currentInspectionTarget?.kind === "entity") {
+      this.applyInspectionTarget(null);
+    }
   }
 }
 
@@ -764,4 +921,50 @@ function sameToolState(
     left.snap.rotate === right.snap.rotate &&
     left.snap.scale === right.snap.scale
   );
+}
+
+function sameInspectionTarget(
+  left: EditorInspectionTargetValue | null,
+  right: EditorInspectionTargetValue | null
+): boolean {
+  if (left === null || right === null) {
+    return left === right;
+  }
+  if (left.kind !== right.kind) {
+    return false;
+  }
+  if (left.kind === "entity" && right.kind === "entity") {
+    return left.entity === right.entity;
+  }
+  if (left.kind === "file" && right.kind === "file") {
+    return (
+      left.path === right.path &&
+      left.name === right.name &&
+      left.assetType === right.assetType &&
+      left.stableUri === right.stableUri &&
+      left.catalogId === right.catalogId &&
+      left.catalogLabel === right.catalogLabel
+    );
+  }
+  if (left.kind === "folder" && right.kind === "folder") {
+    return (
+      left.path === right.path &&
+      left.name === right.name &&
+      left.fileCount === right.fileCount &&
+      left.itemCount === right.itemCount
+    );
+  }
+  if (left.kind === "subasset" && right.kind === "subasset") {
+    return (
+      left.path === right.path &&
+      left.name === right.name &&
+      left.parentPath === right.parentPath &&
+      left.parentName === right.parentName &&
+      left.stableUri === right.stableUri &&
+      left.subId === right.subId &&
+      left.subKind === right.subKind &&
+      left.detail === right.detail
+    );
+  }
+  return false;
 }
