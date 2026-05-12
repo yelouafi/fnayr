@@ -57,7 +57,11 @@ import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import { uniqueMaterialPath } from "@fnayr/editor-assets";
 import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import type { GltfSubAsset, GltfSubAssetKind } from "@fnayr/editor-assets";
-import { findAssetUsages, type AssetUsage } from "@fnayr/editor-core";
+import {
+  findAssetUsages,
+  type AssetUsage,
+  type EditorDragIntentValue,
+} from "@fnayr/editor-core";
 import {
   AssetDiagnosticIcon,
   assetDiagnosticStatusClass,
@@ -159,6 +163,30 @@ type AssetMoveConflictState = {
   busy: boolean;
   error: string | null;
 };
+
+export type AssetBrowserDropIndicatorState = {
+  importDropActive: boolean;
+  moveDropTargetPath: string | null;
+};
+
+export function getAssetBrowserDropIndicatorState(
+  dragIntent: EditorDragIntentValue | null
+): AssetBrowserDropIndicatorState {
+  const target = dragIntent?.target;
+  if (!target?.valid) {
+    return { importDropActive: false, moveDropTargetPath: null };
+  }
+  if (target.kind === "asset-browser-root") {
+    return { importDropActive: true, moveDropTargetPath: null };
+  }
+  if (target.kind === "asset-browser-folder") {
+    return {
+      importDropActive: false,
+      moveDropTargetPath: target.path ?? "",
+    };
+  }
+  return { importDropActive: false, moveDropTargetPath: null };
+}
 
 const gltfSubAssetKindOrder: GltfSubAssetKind[] = [
   "scene",
@@ -1648,18 +1676,8 @@ export function AssetBrowser({
     useState<AssetMoveConflictState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const assetManifestVersion = assetManifestStore.getSnapshot();
-  const assetBrowserDropTarget =
-    dragIntent?.target?.valid &&
-    (dragIntent.target.kind === "asset-browser-root" ||
-      dragIntent.target.kind === "asset-browser-folder")
-      ? dragIntent.target
-      : null;
-  const importDropActive =
-    assetBrowserDropTarget?.kind === "asset-browser-root";
-  const moveDropTargetPath =
-    assetBrowserDropTarget?.kind === "asset-browser-folder"
-      ? (assetBrowserDropTarget.path ?? "")
-      : null;
+  const { importDropActive, moveDropTargetPath } =
+    getAssetBrowserDropIndicatorState(dragIntent);
 
   const refresh = useCallback(async () => {
     const nextTree = await projectFolder.listTree();

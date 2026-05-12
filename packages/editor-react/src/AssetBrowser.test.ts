@@ -10,6 +10,7 @@ import {
 import {
   buildFolderOptions,
   createFolderBreadcrumbs,
+  getAssetBrowserDropIndicatorState,
   getDiagnosticsForAssetUris,
   normalizeAssetMovePath,
   normalizeAssetRenamePath,
@@ -245,5 +246,78 @@ describe("AssetBrowser helpers", () => {
       normalizeAssetRenamePath("textures/old.png", "../bad.png")
     ).toBeNull();
     expect(normalizeAssetRenamePath("textures/old.png", "old.png")).toBeNull();
+  });
+
+  it("derives drop indicators from asset-browser drag intent targets", () => {
+    expect(
+      getAssetBrowserDropIndicatorState({
+        kind: "external-file",
+        source: "os",
+        target: {
+          kind: "asset-browser-root",
+          effect: "copy",
+          label: "Import files",
+          valid: true,
+        },
+      })
+    ).toEqual({ importDropActive: true, moveDropTargetPath: null });
+
+    expect(
+      getAssetBrowserDropIndicatorState({
+        kind: "asset",
+        source: "asset-browser",
+        path: "textures/albedo.png",
+        target: {
+          kind: "asset-browser-folder",
+          path: "materials",
+          effect: "move",
+          label: "Move to materials",
+          valid: true,
+        },
+      })
+    ).toEqual({ importDropActive: false, moveDropTargetPath: "materials" });
+
+    expect(
+      getAssetBrowserDropIndicatorState({
+        kind: "asset",
+        source: "asset-browser",
+        path: "textures/albedo.png",
+        target: {
+          kind: "asset-browser-folder",
+          effect: "move",
+          label: "Move to Assets",
+          valid: true,
+        },
+      })
+    ).toEqual({ importDropActive: false, moveDropTargetPath: "" });
+
+    expect(
+      getAssetBrowserDropIndicatorState({
+        kind: "asset",
+        source: "asset-browser",
+        path: "textures/albedo.png",
+        target: {
+          kind: "asset-ref",
+          effect: "copy",
+          label: "Use asset",
+          valid: true,
+        },
+      })
+    ).toEqual({ importDropActive: false, moveDropTargetPath: null });
+
+    expect(
+      getAssetBrowserDropIndicatorState({
+        kind: "asset",
+        source: "asset-browser",
+        path: "textures/albedo.png",
+        target: {
+          kind: "asset-browser-folder",
+          path: "materials",
+          effect: "move",
+          label: "Move to materials",
+          valid: false,
+        },
+      })
+    ).toEqual({ importDropActive: false, moveDropTargetPath: null });
   });
 });
