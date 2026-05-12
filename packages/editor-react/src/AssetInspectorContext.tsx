@@ -54,11 +54,7 @@ export type SelectedAsset =
       detail: string;
     };
 
-export type AssetInspectorContextValue = {
-  materialDraft: MaterialAsset | null;
-  materialIssues: string[];
-  materialDirty: boolean;
-  materialSaving: boolean;
+export type AssetInspectionActionsContextValue = {
   inspectFileAsset: (path: string, assetType: AssetType | null) => Promise<void>;
   inspectFolderAsset: (asset: {
     path: string;
@@ -77,14 +73,27 @@ export type AssetInspectorContextValue = {
     detail: string;
   }) => void;
   openMaterialAsset: (path: string) => Promise<void>;
-  updateMaterialDraft: (value: MaterialAsset) => void;
-  saveMaterialAsset: () => Promise<void>;
   closeAssetInspector: () => void;
   closeAssetInspectorForPath: (path: string) => void;
 };
 
-const AssetInspectorContext =
-  createContext<AssetInspectorContextValue | null>(null);
+export type MaterialAssetFormContextValue = {
+  materialDraft: MaterialAsset | null;
+  materialIssues: string[];
+  materialDirty: boolean;
+  materialSaving: boolean;
+  updateMaterialDraft: (value: MaterialAsset) => void;
+  saveMaterialAsset: () => Promise<void>;
+};
+
+export type AssetInspectorContextValue =
+  AssetInspectionActionsContextValue & MaterialAssetFormContextValue;
+
+const AssetInspectionActionsContext =
+  createContext<AssetInspectionActionsContextValue | null>(null);
+
+const MaterialAssetFormContext =
+  createContext<MaterialAssetFormContextValue | null>(null);
 
 function fileName(path: string): string {
   return path.split("/").pop() ?? path;
@@ -336,14 +345,16 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
 
   const closeAssetInspectorForPath = useCallback(
     (path: string) => {
+      const inspectedAsset = store.getInspectedAsset();
       if (
-        selectedAsset?.path === path ||
-        (selectedAsset?.kind === "subasset" && selectedAsset.parentPath === path)
+        inspectedAsset?.path === path ||
+        (inspectedAsset?.kind === "subasset" &&
+          inspectedAsset.parentPath === path)
       ) {
         closeAssetInspector();
       }
     },
-    [closeAssetInspector, selectedAsset]
+    [closeAssetInspector, store]
   );
 
   useEffect(() => {
@@ -352,50 +363,80 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
     }
   }, [closeAssetInspector, projectFolder.isOpen]);
 
-  const value = useMemo<AssetInspectorContextValue>(
+  const actionsValue = useMemo<AssetInspectionActionsContextValue>(
     () => ({
-      materialDraft,
-      materialIssues,
-      materialDirty,
-      materialSaving,
       inspectFileAsset,
       inspectFolderAsset,
       inspectSubAsset,
       openMaterialAsset,
-      updateMaterialDraft,
-      saveMaterialAsset,
       closeAssetInspector,
       closeAssetInspectorForPath,
     }),
     [
       closeAssetInspector,
       closeAssetInspectorForPath,
-      materialDirty,
-      materialDraft,
-      materialIssues,
-      materialSaving,
       inspectFileAsset,
       inspectFolderAsset,
       inspectSubAsset,
       openMaterialAsset,
+    ]
+  );
+
+  const materialFormValue = useMemo<MaterialAssetFormContextValue>(
+    () => ({
+      materialDraft,
+      materialIssues,
+      materialDirty,
+      materialSaving,
+      updateMaterialDraft,
+      saveMaterialAsset,
+    }),
+    [
+      materialDirty,
+      materialDraft,
+      materialIssues,
+      materialSaving,
       saveMaterialAsset,
       updateMaterialDraft,
     ]
   );
 
   return (
-    <AssetInspectorContext.Provider value={value}>
-      {children}
-    </AssetInspectorContext.Provider>
+    <AssetInspectionActionsContext.Provider value={actionsValue}>
+      <MaterialAssetFormContext.Provider value={materialFormValue}>
+        {children}
+      </MaterialAssetFormContext.Provider>
+    </AssetInspectionActionsContext.Provider>
   );
 }
 
-export function useAssetInspector(): AssetInspectorContextValue {
-  const ctx = useContext(AssetInspectorContext);
+export function useAssetInspectionActions(): AssetInspectionActionsContextValue {
+  const ctx = useContext(AssetInspectionActionsContext);
   if (!ctx) {
     throw new Error(
-      "useAssetInspector must be used within AssetInspectorProvider"
+      "useAssetInspectionActions must be used within AssetInspectorProvider"
     );
   }
   return ctx;
+}
+
+export function useMaterialAssetForm(): MaterialAssetFormContextValue {
+  const ctx = useContext(MaterialAssetFormContext);
+  if (!ctx) {
+    throw new Error(
+      "useMaterialAssetForm must be used within AssetInspectorProvider"
+    );
+  }
+  return ctx;
+}
+
+/**
+ * @deprecated Prefer useAssetInspectionActions, useMaterialAssetForm, and
+ * useSelectedAsset so consumers subscribe only to the editor state they need.
+ */
+export function useAssetInspector(): AssetInspectorContextValue {
+  return {
+    ...useAssetInspectionActions(),
+    ...useMaterialAssetForm(),
+  };
 }

@@ -31,7 +31,7 @@ import {
   type AssetType,
   type TreeNode,
 } from "@fnayr/editor-assets";
-import { useAssetInspector } from "@fnayr/editor-react";
+import { useAssetInspectionActions } from "@fnayr/editor-react";
 import {
   useAssetManifestStore,
   useEditor,
@@ -404,7 +404,7 @@ export function ProjectPanel() {
   const sceneDirty = useSceneDirty();
   const { confirmSceneAction } = useSceneSaveActions();
   const { closeAssetInspector, inspectFileAsset, inspectFolderAsset } =
-    useAssetInspector();
+    useAssetInspectionActions();
   const projectFolderVersion = projectFolder.getSnapshot();
   const currentSceneId = store.getSceneId();
   const [scenes, setScenes] = useState<EditorSceneSummary[]>([]);

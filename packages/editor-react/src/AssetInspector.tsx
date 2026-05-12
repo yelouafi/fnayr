@@ -19,7 +19,8 @@ import {
   type StandardMaterialData,
 } from "@fnayr/three-engine";
 import {
-  useAssetInspector,
+  useAssetInspectionActions,
+  useMaterialAssetForm,
   useSelectedAsset,
   type SelectedAsset,
 } from "./AssetInspectorContext";
@@ -643,8 +644,8 @@ export function AssetInspector() {
     materialSaving,
     updateMaterialDraft,
     saveMaterialAsset,
-    closeAssetInspector,
-  } = useAssetInspector();
+  } = useMaterialAssetForm();
+  const { closeAssetInspector } = useAssetInspectionActions();
   const selectedAsset = useSelectedAsset();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();

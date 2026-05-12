@@ -63,7 +63,7 @@ import {
   getDiagnosticsForAssetUris,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
-import { useAssetInspector } from "./AssetInspectorContext";
+import { useAssetInspectionActions } from "./AssetInspectorContext";
 import type { AssetDiagnostic } from "@fnayr/editor-assets";
 
 export { getDiagnosticsForAssetUris } from "./AssetDiagnosticsBadge";
@@ -1607,7 +1607,7 @@ export function AssetBrowser({
     inspectSubAsset,
     openMaterialAsset,
     closeAssetInspectorForPath,
-  } = useAssetInspector();
+  } = useAssetInspectionActions();
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const [selectedFolderPath, setSelectedFolderPath] = useState("");

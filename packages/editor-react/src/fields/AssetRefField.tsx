@@ -16,7 +16,7 @@ import {
   useReloadAsset,
   useThumbnailCache,
 } from "../EditorReactContext";
-import { useAssetInspector } from "../AssetInspectorContext";
+import { useAssetInspectionActions } from "../AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
   type AssetManifestStore,
@@ -227,7 +227,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const assetManifestStore = useAssetManifestStore();
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
-  const { inspectFileAsset } = useAssetInspector();
+  const { inspectFileAsset } = useAssetInspectionActions();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);

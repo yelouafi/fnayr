@@ -14,7 +14,7 @@ import {
   isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
 import { createMaterialAssetFile } from "@fnayr/editor-assets";
-import { useAssetInspector } from "./AssetInspectorContext";
+import { useAssetInspectionActions } from "./AssetInspectorContext";
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
@@ -202,7 +202,7 @@ export function MaterialSlotEditor({
   const projectFolder = useProjectFolder();
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
-  const { openMaterialAsset } = useAssetInspector();
+  const { openMaterialAsset } = useAssetInspectionActions();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
