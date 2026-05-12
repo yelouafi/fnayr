@@ -169,6 +169,7 @@ export class EcsWorld<
   private readonly stores = new Map<ComponentType<R>, SparseSetStore<unknown>>();
   private readonly destroyListeners = new Set<(entity: number) => void>();
   private readonly componentListeners = new Set<(entity: number, type: string) => void>();
+  private readonly resourceListeners = new Set<(type: string) => void>();
   private readonly changes = new Map<
     ComponentType<R>,
     { added: Set<number>; removed: Set<number>; updated: Set<number> }
@@ -562,6 +563,9 @@ export class EcsWorld<
   ): void {
     this.assertResourceRegistered(type);
     this.resources.set(type, data);
+    for (const listener of this.resourceListeners) {
+      listener(type);
+    }
   }
 
   /**
@@ -708,6 +712,16 @@ export class EcsWorld<
     this.componentListeners.add(listener);
     return () => {
       this.componentListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Registers a callback invoked when a resource is set.
+   */
+  onResourceChanged(listener: (type: string) => void): () => void {
+    this.resourceListeners.add(listener);
+    return () => {
+      this.resourceListeners.delete(listener);
     };
   }
 

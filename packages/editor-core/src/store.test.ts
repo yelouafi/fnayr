@@ -604,6 +604,122 @@ describe("EditorStore scene dirty state", () => {
     store.dispose();
   });
 
+  it("reacts to editor resources changed directly on the world", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    world.setComponent(first, "Meta", { name: "First" });
+    world.setComponent(second, "Meta", { name: "Second" });
+    world.setComponent(first, EDITOR_SELECTED);
+    world.setComponent(second, EDITOR_SELECTED);
+    store.markClean();
+
+    const selectionListener = vi.fn();
+    const focusListener = vi.fn();
+    const panelListener = vi.fn();
+    const inspectionListener = vi.fn();
+    const dragListener = vi.fn();
+    const toolListener = vi.fn();
+    const assetBrowserListener = vi.fn();
+
+    const unsubscribeSelection = store.subscribeSelection(selectionListener);
+    const unsubscribeFocus = store.subscribeInspectorFocus(focusListener);
+    const unsubscribePanels = store.subscribeInspectorPanels(panelListener);
+    const unsubscribeInspection =
+      store.subscribeInspectionTarget(inspectionListener);
+    const unsubscribeDrag = store.subscribeDragIntent(dragListener);
+    const unsubscribeTool = store.subscribeToolState(toolListener);
+    const unsubscribeAssetBrowser =
+      store.subscribeAssetBrowser(assetBrowserListener);
+
+    world.setResource(EDITOR_SELECTION, {
+      primary: first,
+      order: [second, first],
+    });
+    expect(store.getSelectedEntities()).toEqual([second, first]);
+    expect(store.getSelectedEntity()).toBe(first);
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+
+    world.setResource(EDITOR_INSPECTOR_FOCUS, {
+      entity: first,
+      componentType: "Meta",
+    });
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity: first,
+      componentType: "Meta",
+    });
+    expect(focusListener).toHaveBeenCalledTimes(1);
+
+    world.setResource(EDITOR_INSPECTOR_PANELS, {
+      expandedComponentTypes: ["Meta"],
+    });
+    expect(store.getInspectorPanelState()).toEqual({
+      expandedComponentTypes: ["Meta"],
+    });
+    expect(panelListener).toHaveBeenCalledTimes(1);
+
+    world.setResource(EDITOR_INSPECTION_TARGET, {
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      stableUri: "asset:textures-checker",
+    });
+    expect(store.getInspectionTarget()).toEqual({
+      kind: "file",
+      path: "textures/checker.png",
+      name: "checker.png",
+      assetType: null,
+      stableUri: "asset:textures-checker",
+    });
+    expect(inspectionListener).toHaveBeenCalledTimes(2);
+
+    world.setResource(EDITOR_DRAG_INTENT, {
+      kind: "asset",
+      source: "asset-browser",
+      path: "models/robot.glb",
+      label: "Robot",
+    });
+    expect(store.getDragIntent()).toEqual({
+      kind: "asset",
+      source: "asset-browser",
+      path: "models/robot.glb",
+      assetType: null,
+      label: "Robot",
+    });
+    expect(dragListener).toHaveBeenCalledTimes(1);
+
+    world.setResource(EDITOR_TOOL_STATE, {
+      mode: "scale",
+      space: "local",
+      snap: { scale: 0.25 },
+    });
+    expect(store.getToolState()).toEqual({
+      mode: "scale",
+      space: "local",
+      snap: { translate: null, rotate: null, scale: 0.25 },
+    });
+    expect(toolListener).toHaveBeenCalledTimes(1);
+
+    world.setResource(EDITOR_ASSET_BROWSER, {
+      currentFolderPath: "models",
+    });
+    expect(store.getAssetBrowserCurrentFolderPath()).toBe("models");
+    expect(assetBrowserListener).toHaveBeenCalledTimes(1);
+    expect(store.isSceneDirty()).toBe(false);
+
+    unsubscribeAssetBrowser();
+    unsubscribeTool();
+    unsubscribeDrag();
+    unsubscribeInspection();
+    unsubscribePanels();
+    unsubscribeFocus();
+    unsubscribeSelection();
+    store.dispose();
+  });
+
   it("tracks multi-selection with a primary entity", () => {
     const world = createWorld(testRegistry);
     const store = new EditorStore(world);

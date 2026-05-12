@@ -24,6 +24,7 @@ import {
   EDITOR_DRAG_INTENT,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
+  EDITOR_SELECTION,
   EDITOR_TOOL_STATE,
   getDefaultEditorAssetBrowserState,
   getDefaultEditorInspectorPanelState,
@@ -105,7 +106,9 @@ export class EditorStore<
   private hoverMutationDepth = 0;
   private selectionMutationDepth = 0;
   private readonly unsubComponentChanged: () => void;
+  private readonly unsubResourceChanged: () => void;
   private readonly unsubEntityDestroyed: () => void;
+  private editorResourceMutationDepth = 0;
 
   constructor(private readonly world: EcsWorld<R, Res>) {
     this.unsubComponentChanged = world.onComponentChanged(
@@ -164,6 +167,13 @@ export class EditorStore<
         }
       }
     );
+
+    this.unsubResourceChanged = world.onResourceChanged((type: string) => {
+      if (this.editorResourceMutationDepth > 0) {
+        return;
+      }
+      this.handleResourceChanged(type);
+    });
 
     this.unsubEntityDestroyed = world.onEntityDestroyed((entity: number) => {
       if (
@@ -677,6 +687,7 @@ export class EditorStore<
 
   dispose(): void {
     this.unsubComponentChanged();
+    this.unsubResourceChanged();
     this.unsubEntityDestroyed();
     this.hoverListeners.clear();
     this.inspectorFocusListeners.clear();
@@ -747,6 +758,117 @@ export class EditorStore<
   private notifyScene(): void {
     for (const listener of this.sceneListeners) {
       listener();
+    }
+  }
+
+  private handleResourceChanged(type: string): void {
+    if (type === EDITOR_SELECTION) {
+      this.handleSelectionResourceChanged();
+    } else if (type === EDITOR_INSPECTOR_FOCUS) {
+      this.handleInspectorFocusResourceChanged();
+    } else if (type === EDITOR_INSPECTOR_PANELS) {
+      this.handleInspectorPanelsResourceChanged();
+    } else if (type === EDITOR_INSPECTION_TARGET) {
+      this.handleInspectionTargetResourceChanged();
+    } else if (type === EDITOR_DRAG_INTENT) {
+      this.handleDragIntentResourceChanged();
+    } else if (type === EDITOR_TOOL_STATE) {
+      this.handleToolStateResourceChanged();
+    } else if (type === EDITOR_ASSET_BROWSER) {
+      this.handleAssetBrowserResourceChanged();
+    }
+  }
+
+  private handleSelectionResourceChanged(): void {
+    const previousPrimary = this.selectedEntity;
+    const previous = [...this.selectedEntities];
+    this.syncSelectionFromWorld();
+    if (
+      previousPrimary === this.selectedEntity &&
+      previous.length === this.selectedEntities.length &&
+      previous.every((entity, index) => entity === this.selectedEntities[index])
+    ) {
+      return;
+    }
+
+    this.selectionVersion++;
+    this.notifySelection();
+    this.syncInspectorFocusFromWorld();
+    if (
+      this.inspectorFocusedComponent !== null &&
+      this.inspectorFocusedComponent.entity !== this.selectedEntity
+    ) {
+      this.applyInspectorFocus(null);
+    }
+    this.applyInspectionTargetForSelection(this.selectedEntity);
+  }
+
+  private handleInspectorFocusResourceChanged(): void {
+    const previous = this.inspectorFocusedComponent;
+    this.syncInspectorFocusFromWorld();
+    if (sameInspectorFocus(previous, this.inspectorFocusedComponent)) {
+      return;
+    }
+    this.inspectorFocusVersion++;
+    this.notifyInspectorFocus();
+  }
+
+  private handleInspectorPanelsResourceChanged(): void {
+    const previous = this.inspectorPanelState;
+    this.syncInspectorPanelStateFromWorld();
+    if (sameInspectorPanelState(previous, this.inspectorPanelState)) {
+      return;
+    }
+    this.inspectorPanelVersion++;
+    this.notifyInspectorPanels();
+  }
+
+  private handleInspectionTargetResourceChanged(): void {
+    const previous = this.inspectionTarget;
+    this.syncInspectionTargetFromWorld();
+    if (sameInspectionTarget(previous, this.inspectionTarget)) {
+      return;
+    }
+    this.inspectionTargetVersion++;
+    this.notifyInspectionTarget();
+  }
+
+  private handleDragIntentResourceChanged(): void {
+    const previous = this.dragIntent;
+    this.syncDragIntentFromWorld();
+    if (sameDragIntent(previous, this.dragIntent)) {
+      return;
+    }
+    this.dragIntentVersion++;
+    this.notifyDragIntent();
+  }
+
+  private handleToolStateResourceChanged(): void {
+    const previous = this.toolState;
+    this.syncToolStateFromWorld();
+    if (sameToolState(previous, this.toolState)) {
+      return;
+    }
+    this.toolStateVersion++;
+    this.notifyToolState();
+  }
+
+  private handleAssetBrowserResourceChanged(): void {
+    const previous = this.assetBrowserState;
+    this.syncAssetBrowserStateFromWorld();
+    if (sameAssetBrowserState(previous, this.assetBrowserState)) {
+      return;
+    }
+    this.assetBrowserVersion++;
+    this.notifyAssetBrowser();
+  }
+
+  private writeEditorResource(write: () => void): void {
+    this.editorResourceMutationDepth++;
+    try {
+      write();
+    } finally {
+      this.editorResourceMutationDepth--;
     }
   }
 
@@ -925,7 +1047,9 @@ export class EditorStore<
       return;
     }
 
-    setEditorInspectorFocusState(this.world, next ?? {});
+    this.writeEditorResource(() => {
+      setEditorInspectorFocusState(this.world, next ?? {});
+    });
     this.inspectorFocusedComponent = next;
     this.inspectorFocusVersion++;
     this.notifyInspectorFocus();
@@ -938,7 +1062,9 @@ export class EditorStore<
     if (sameInspectorPanelState(this.inspectorPanelState, next)) {
       return;
     }
-    setEditorInspectorPanelState(this.world, next);
+    this.writeEditorResource(() => {
+      setEditorInspectorPanelState(this.world, next);
+    });
     this.inspectorPanelState = cloneEditorInspectorPanelState(next);
     this.inspectorPanelVersion++;
     this.notifyInspectorPanels();
@@ -959,7 +1085,9 @@ export class EditorStore<
       return;
     }
 
-    setEditorInspectionTarget(this.world, next);
+    this.writeEditorResource(() => {
+      setEditorInspectionTarget(this.world, next);
+    });
     this.inspectionTarget =
       next === null ? null : cloneEditorInspectionTarget(next);
     this.inspectionTargetVersion++;
@@ -979,7 +1107,9 @@ export class EditorStore<
       return;
     }
 
-    setEditorDragIntent(this.world, next);
+    this.writeEditorResource(() => {
+      setEditorDragIntent(this.world, next);
+    });
     this.dragIntent = next === null ? null : cloneEditorDragIntent(next);
     this.dragIntentVersion++;
     this.notifyDragIntent();
@@ -990,7 +1120,9 @@ export class EditorStore<
     if (sameToolState(this.toolState, next)) {
       return;
     }
-    setEditorToolState(this.world, next);
+    this.writeEditorResource(() => {
+      setEditorToolState(this.world, next);
+    });
     this.toolState = cloneEditorToolState(next);
     this.toolStateVersion++;
     this.notifyToolState();
@@ -1001,7 +1133,9 @@ export class EditorStore<
     if (sameAssetBrowserState(this.assetBrowserState, next)) {
       return;
     }
-    setEditorAssetBrowserState(this.world, next);
+    this.writeEditorResource(() => {
+      setEditorAssetBrowserState(this.world, next);
+    });
     this.assetBrowserState = cloneEditorAssetBrowserState(next);
     this.assetBrowserVersion++;
     this.notifyAssetBrowser();
@@ -1102,9 +1236,11 @@ export class EditorStore<
           }
         }
       }
-      setEditorSelectionState(this.world, {
-        order: next,
-        ...(nextPrimary !== null ? { primary: nextPrimary } : {}),
+      this.writeEditorResource(() => {
+        setEditorSelectionState(this.world, {
+          order: next,
+          ...(nextPrimary !== null ? { primary: nextPrimary } : {}),
+        });
       });
     } finally {
       this.selectionMutationDepth--;

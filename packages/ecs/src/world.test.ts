@@ -598,6 +598,31 @@ describe("Resources / singletons", () => {
     expect(world.getResource("Config")).toEqual({ debug: true });
   });
 
+  it("onResourceChanged fires when resources are set", () => {
+    const world = createWorld(registry, { resources: resourceRegistry });
+    const events: string[] = [];
+
+    world.onResourceChanged((type) => events.push(type));
+
+    world.setResource("Time", { delta: 0.016, elapsed: 0 });
+    world.setResource("Config", { debug: true });
+
+    expect(events).toEqual(["Time", "Config"]);
+  });
+
+  it("onResourceChanged unsubscribe stops notifications", () => {
+    const world = createWorld(registry, { resources: resourceRegistry });
+    const events: string[] = [];
+
+    const unsubscribe = world.onResourceChanged((type) => events.push(type));
+
+    world.setResource("Time", { delta: 0.016, elapsed: 0 });
+    unsubscribe();
+    world.setResource("Config", { debug: true });
+
+    expect(events).toEqual(["Time"]);
+  });
+
   it("world without resource registry has no resource methods that accept keys", () => {
     const world = createWorld(registry);
 

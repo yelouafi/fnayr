@@ -191,6 +191,8 @@ export interface World<R extends ComponentRegistry, Res extends ResourceRegistry
   getResource<K extends ResourceType<Res>>(type: K): ResourceData<Res, K> | undefined;
   /** Returns true if the resource has been set. */
   hasResource<K extends ResourceType<Res>>(type: K): boolean;
+  /** Registers a callback invoked when a resource is set. */
+  onResourceChanged(listener: (type: string) => void): () => void;
   /** Number of alive entities. */
   readonly entityCount: number;
   /** Number of entities that have the given component. */
