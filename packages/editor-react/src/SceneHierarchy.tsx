@@ -60,7 +60,6 @@ import {
   isEntityHidden,
   isEntityLocked,
 } from "./editorStateCommands";
-import { useAssetInspector } from "./AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
   cleanupEditorGeneratedMaterialAsset,
@@ -426,7 +425,6 @@ export function SceneHierarchy() {
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
   const getCreationTransform = useEditorCreationTransform();
-  const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
   const hoveredEntity = useHoveredEntity();
@@ -484,11 +482,10 @@ export function SceneHierarchy() {
         },
         undo: command.undo,
       });
-      closeAssetInspector();
       setAddMenuTarget(null);
       return true;
     },
-    [closeAssetInspector, commandStack, store]
+    [commandStack, store]
   );
 
   const handleCreateEntity = useCallback((preset: SceneEntityPreset, parent?: number) => {
@@ -548,7 +545,6 @@ export function SceneHierarchy() {
       )
     ) {
       store.selectEntities(entities);
-      closeAssetInspector();
     }
   }
 
@@ -562,7 +558,6 @@ export function SceneHierarchy() {
       )
     ) {
       store.selectEntities(entities);
-      closeAssetInspector();
     }
   }
 
@@ -691,7 +686,6 @@ export function SceneHierarchy() {
         }
       },
     });
-    closeAssetInspector();
   }
 
   function handleReparentEntities(
@@ -727,7 +721,6 @@ export function SceneHierarchy() {
     }
     if (commandStack.execute(command)) {
       store.selectEntities(targets);
-      closeAssetInspector();
     }
   }
 
@@ -767,7 +760,6 @@ export function SceneHierarchy() {
     }
     if (commandStack.execute(command)) {
       store.selectEntities(orderedTargets);
-      closeAssetInspector();
     }
   }
 
@@ -853,9 +845,6 @@ export function SceneHierarchy() {
         }
       },
     });
-    if (executed) {
-      closeAssetInspector();
-    }
     return executed;
   }
 
@@ -1064,7 +1053,6 @@ export function SceneHierarchy() {
     } else {
       store.selectEntity(entity);
     }
-    closeAssetInspector();
   }
 
   function isRootAddMenuOpen(): boolean {

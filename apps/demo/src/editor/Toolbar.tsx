@@ -142,7 +142,6 @@ export function ToolbarLeftGroup() {
       execute: () => {
         command.execute();
         store.selectEntity(null);
-        closeAssetInspector();
         void cleanupEditorGeneratedMaterialAssets({
           world,
           projectFolder,
@@ -177,7 +176,6 @@ export function ToolbarLeftGroup() {
       execute: () => {
         command.execute();
         store.selectEntities(command.getRootEntities());
-        closeAssetInspector();
       },
       undo: command.undo,
     });
@@ -210,7 +208,6 @@ export function ToolbarLeftGroup() {
       execute: () => {
         command.execute();
         store.selectEntities(command.getRootEntities());
-        closeAssetInspector();
       },
       undo: command.undo,
     });

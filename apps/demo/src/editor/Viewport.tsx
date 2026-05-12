@@ -33,7 +33,6 @@ import {
   resolveAssetDropPreview,
   resolveAssetDropOperation,
   type AssetDropPreview,
-  useAssetInspector,
 } from "@fnayr/editor-react";
 
 type Props = {
@@ -49,7 +48,6 @@ type ViewportDropPreview =
     };
 
 export function Viewport({ session }: Props) {
-  const { closeAssetInspector } = useAssetInspector();
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(
     session.renderer.domElement
@@ -144,7 +142,6 @@ export function Viewport({ session }: Props) {
           } else {
             session.store.selectEntity(targetEntity);
           }
-          closeAssetInspector();
         }
       }
       pointerDownPos = null;
@@ -202,7 +199,7 @@ export function Viewport({ session }: Props) {
         container.removeChild(canvas);
       }
     };
-  }, [closeAssetInspector, session, resize]);
+  }, [session, resize]);
 
   function assetDropPayloadFromEvent(
     e: React.DragEvent
@@ -432,7 +429,6 @@ export function Viewport({ session }: Props) {
           }
         },
       });
-      closeAssetInspector();
       return;
     }
 
@@ -507,7 +503,6 @@ export function Viewport({ session }: Props) {
         }
       },
     });
-    closeAssetInspector();
   };
 
   return (

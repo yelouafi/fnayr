@@ -172,6 +172,17 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
     resetMaterialState();
   }, [resetMaterialState, store]);
 
+  useEffect(() => {
+    if (
+      selectedAsset?.kind === "file" &&
+      selectedAsset.assetType === "material"
+    ) {
+      return;
+    }
+    materialLoadTokenRef.current++;
+    resetMaterialState();
+  }, [resetMaterialState, selectedAsset]);
+
   const inspectFolderAsset = useCallback(
     (asset: {
       path: string;

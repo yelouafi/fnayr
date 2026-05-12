@@ -371,19 +371,30 @@ describe("EditorStore scene dirty state", () => {
       fileCount: 2,
       itemCount: 3,
     });
-    store.clearAssetInspection();
+    store.selectEntity(entity);
     expect(store.getInspectionTarget()).toEqual({ kind: "entity", entity });
     expect(listener).toHaveBeenCalledTimes(4);
+
+    store.inspectAsset({
+      kind: "folder",
+      path: "textures",
+      name: "textures",
+      fileCount: 2,
+      itemCount: 3,
+    });
+    store.clearAssetInspection();
+    expect(store.getInspectionTarget()).toEqual({ kind: "entity", entity });
+    expect(listener).toHaveBeenCalledTimes(6);
 
     store.clearInspectionTarget();
     expect(store.getInspectionTarget()).toBeNull();
     expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({});
-    expect(listener).toHaveBeenCalledTimes(5);
+    expect(listener).toHaveBeenCalledTimes(7);
 
     store.inspectEntity(entity);
     world.destroyEntity(entity);
     expect(store.getInspectionTarget()).toBeNull();
-    expect(listener).toHaveBeenCalledTimes(7);
+    expect(listener).toHaveBeenCalledTimes(9);
 
     unsubscribe();
     store.dispose();

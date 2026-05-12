@@ -679,7 +679,6 @@ export function AssetInspector() {
   );
   const handleOpenUsage = (usage: EditorAssetUsage) => {
     store.inspectEntityComponent(usage.entity, usage.componentType);
-    closeAssetInspector();
   };
   const texturePath =
     selectedAsset?.kind === "file" && selectedAsset.assetType === "texture"
