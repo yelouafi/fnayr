@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { createWorld } from "@fnayr/ecs";
+import { testRegistry } from "./test-registry.test-utils";
+import {
+  EDITOR_HIDDEN,
+  EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
+  isEditorEditable,
+  isEditorHidden,
+  isEditorInspectable,
+  isEditorLocked,
+  isEditorPickTarget,
+  isEditorSelectable,
+  isEditorTransformTarget,
+} from "./editor-state";
+
+describe("editor state semantics", () => {
+  it("derives selectable, inspectable, editable, pickable, and transform target policy", () => {
+    const world = createWorld(testRegistry);
+    const normal = world.createEntity();
+    const locked = world.createEntity();
+    const hidden = world.createEntity();
+    const unselectable = world.createEntity();
+    const lockedHidden = world.createEntity();
+
+    world.setComponent(locked, EDITOR_LOCKED);
+    world.setComponent(hidden, EDITOR_HIDDEN);
+    world.setComponent(unselectable, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    world.setComponent(lockedHidden, EDITOR_LOCKED);
+    world.setComponent(lockedHidden, EDITOR_HIDDEN);
+
+    expect(isEditorSelectable(world, normal)).toBe(true);
+    expect(isEditorInspectable(world, normal)).toBe(true);
+    expect(isEditorEditable(world, normal)).toBe(true);
+    expect(isEditorPickTarget(world, normal)).toBe(true);
+    expect(isEditorTransformTarget(world, normal)).toBe(true);
+
+    expect(isEditorLocked(world, locked)).toBe(true);
+    expect(isEditorInspectable(world, locked)).toBe(true);
+    expect(isEditorEditable(world, locked)).toBe(false);
+    expect(isEditorPickTarget(world, locked)).toBe(false);
+    expect(isEditorTransformTarget(world, locked)).toBe(false);
+
+    expect(isEditorHidden(world, hidden)).toBe(true);
+    expect(isEditorInspectable(world, hidden)).toBe(true);
+    expect(isEditorEditable(world, hidden)).toBe(true);
+    expect(isEditorPickTarget(world, hidden)).toBe(false);
+    expect(isEditorTransformTarget(world, hidden)).toBe(false);
+
+    expect(isEditorSelectable(world, unselectable)).toBe(false);
+    expect(isEditorInspectable(world, unselectable)).toBe(false);
+    expect(isEditorEditable(world, unselectable)).toBe(false);
+    expect(isEditorPickTarget(world, unselectable)).toBe(false);
+    expect(isEditorTransformTarget(world, unselectable)).toBe(false);
+
+    expect(isEditorLocked(world, lockedHidden)).toBe(true);
+    expect(isEditorHidden(world, lockedHidden)).toBe(true);
+    expect(isEditorInspectable(world, lockedHidden)).toBe(true);
+    expect(isEditorEditable(world, lockedHidden)).toBe(false);
+    expect(isEditorPickTarget(world, lockedHidden)).toBe(false);
+    expect(isEditorTransformTarget(world, lockedHidden)).toBe(false);
+  });
+
+  it("returns false for dead entities", () => {
+    const world = createWorld(testRegistry);
+    const entity = world.createEntity();
+    world.destroyEntity(entity);
+
+    expect(isEditorSelectable(world, entity)).toBe(false);
+    expect(isEditorInspectable(world, entity)).toBe(false);
+    expect(isEditorEditable(world, entity)).toBe(false);
+    expect(isEditorPickTarget(world, entity)).toBe(false);
+    expect(isEditorTransformTarget(world, entity)).toBe(false);
+  });
+});

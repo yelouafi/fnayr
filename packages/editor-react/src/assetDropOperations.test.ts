@@ -7,7 +7,9 @@ import {
   type ProjectFolder,
 } from "@fnayr/editor-assets";
 import {
+  EDITOR_HIDDEN,
   EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
   editorStateRegistry,
 } from "@fnayr/editor-core";
 import {
@@ -223,6 +225,71 @@ describe("asset drop operations", () => {
     expect(
       operation
         ? createAssetDropCommand(world, hierarchy, operation, {
+            material,
+            registry,
+          })
+        : null
+    ).toBeNull();
+  });
+
+  it("uses editor editability for entity asset drops", () => {
+    const { world, hierarchy } = createHarness();
+    const hiddenMesh = world.createEntity();
+    const unselectableMesh = world.createEntity();
+    world.setComponent(hiddenMesh, "MeshRenderer", meshRenderer());
+    world.setComponent(hiddenMesh, EDITOR_HIDDEN);
+    world.setComponent(unselectableMesh, "MeshRenderer", meshRenderer());
+    world.setComponent(unselectableMesh, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+
+    expect(
+      resolveAssetDropPreview(world, { type: "material" }, {
+        kind: "entity",
+        entity: hiddenMesh,
+      })
+    ).toEqual({
+      kind: "assign-material",
+      effect: "assign",
+      label: "Assign material",
+    });
+
+    const hiddenOperation = resolveAssetDropOperation(
+      world,
+      {
+        path: "materials/hidden.material.json",
+        uri: "asset:hidden",
+        type: "material",
+      },
+      { kind: "entity", entity: hiddenMesh }
+    );
+    const hiddenCommand = hiddenOperation
+      ? createAssetDropCommand(world, hierarchy, hiddenOperation, {
+          material,
+          registry,
+        })
+      : null;
+    expect(hiddenCommand).not.toBeNull();
+
+    expect(
+      resolveAssetDropPreview(world, { type: "material" }, {
+        kind: "entity",
+        entity: unselectableMesh,
+      })
+    ).toBeNull();
+    const unselectableOperation = resolveAssetDropOperation(
+      world,
+      {
+        path: "materials/locked-out.material.json",
+        uri: "asset:locked-out",
+        type: "material",
+      },
+      { kind: "entity", entity: unselectableMesh }
+    );
+    expect(
+      unselectableOperation
+        ? createAssetDropCommand(world, hierarchy, unselectableOperation, {
             material,
             registry,
           })

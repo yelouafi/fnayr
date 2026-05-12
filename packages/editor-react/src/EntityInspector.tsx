@@ -70,6 +70,8 @@ import {
   cloneTransform3D,
   getWorldTransform3D,
   identityTransform3D,
+  isEditorEditable,
+  isEditorInspectable,
   isTransform3DLike,
   localTransformForWorldTransform3D,
   type Transform3DLike,
@@ -463,6 +465,10 @@ export function EntityInspector() {
     return <EmptyInspector label="Entity not alive" />;
   }
 
+  if (!isEditorInspectable(world, selectedEntity)) {
+    return <EmptyInspector label="Entity not inspectable" />;
+  }
+
   const allKeys = Object.keys(world.registry) as ComponentKey[];
   const componentTypes = allKeys.filter(
     (type) =>
@@ -477,6 +483,7 @@ export function EntityInspector() {
     selectedEntity
   );
   const selectedEntityLocked = isEntityLocked(world, selectedEntity);
+  const selectedEntityEditable = isEditorEditable(world, selectedEntity);
   const lockTargets = selectedEntities.filter((entity) =>
     world.isAlive(entity)
   );
@@ -493,7 +500,7 @@ export function EntityInspector() {
         : "Lock entity";
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
-    if (selectedEntityLocked) {
+    if (!selectedEntityEditable) {
       return;
     }
 
@@ -554,7 +561,7 @@ export function EntityInspector() {
   }
 
   function handleRemoveComponent(type: ComponentKey) {
-    if (selectedEntityLocked) {
+    if (!selectedEntityEditable) {
       return;
     }
 
@@ -572,7 +579,7 @@ export function EntityInspector() {
   function handleRepairAuthoringDiagnostic(
     diagnostic: ComponentAuthoringDiagnostic
   ) {
-    if (selectedEntityLocked) {
+    if (!selectedEntityEditable) {
       return;
     }
 
@@ -597,7 +604,7 @@ export function EntityInspector() {
   function beginComponentDragEdit(type: ComponentKey) {
     if (
       selectedEntity === null ||
-      selectedEntityLocked ||
+      !selectedEntityEditable ||
       type !== "Transform3D"
     ) {
       return;
@@ -627,7 +634,7 @@ export function EntityInspector() {
     if (!world.isAlive(edit.entity)) {
       return;
     }
-    if (isEntityLocked(world, edit.entity)) {
+    if (!isEditorEditable(world, edit.entity)) {
       return;
     }
 
@@ -674,7 +681,7 @@ export function EntityInspector() {
       <ComponentAuthoringDiagnosticsPanel
         diagnostics={authoringDiagnostics}
         onRepair={handleRepairAuthoringDiagnostic}
-        disabled={selectedEntityLocked}
+        disabled={!selectedEntityEditable}
       />
 
       {componentTypes.map((type) => {
@@ -687,7 +694,7 @@ export function EntityInspector() {
           (diagnostic) => diagnostic.componentType === type
         );
         const handleComponentChange = (newValue: unknown) => {
-          if (selectedEntityLocked) {
+          if (!selectedEntityEditable) {
             return;
           }
 
@@ -746,7 +753,7 @@ export function EntityInspector() {
               {policy.removable && (
                 <button
                   type="button"
-                  disabled={selectedEntityLocked}
+                  disabled={!selectedEntityEditable}
                   onClick={(e) => {
                     e.stopPropagation();
                     handleRemoveComponent(type);
@@ -755,6 +762,8 @@ export function EntityInspector() {
                   title={
                     selectedEntityLocked
                       ? `Unlock entity to remove ${policy.label}`
+                      : !selectedEntityEditable
+                        ? `Cannot remove ${policy.label}`
                       : `Remove ${policy.label}`
                   }
                 >
@@ -765,14 +774,14 @@ export function EntityInspector() {
             {!isCollapsed && (
               <div className="px-3 py-2">
                 {type === "MeshRenderer" ? (
-                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                  <InspectorEditFieldset locked={!selectedEntityEditable}>
                     <MeshRendererInspector
                       value={data as MeshRendererData}
                       onChange={handleComponentChange as (value: MeshRendererData) => void}
                     />
                   </InspectorEditFieldset>
                 ) : type === "ModelRenderer" ? (
-                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                  <InspectorEditFieldset locked={!selectedEntityEditable}>
                     <ModelRendererInspector
                       value={data as ModelRendererData}
                       diagnostics={componentDiagnostics}
@@ -797,7 +806,7 @@ export function EntityInspector() {
                         </button>
                       ))}
                     </div>
-                    <InspectorEditFieldset locked={selectedEntityLocked}>
+                    <InspectorEditFieldset locked={!selectedEntityEditable}>
                       <SchemaField
                         value={getTransformInspectorValue({
                           world,
@@ -814,7 +823,7 @@ export function EntityInspector() {
                     </InspectorEditFieldset>
                   </div>
                 ) : (
-                  <InspectorEditFieldset locked={selectedEntityLocked}>
+                  <InspectorEditFieldset locked={!selectedEntityEditable}>
                     <SchemaField
                       value={data}
                       schema={schema}
@@ -847,11 +856,13 @@ export function EntityInspector() {
           <select
             onChange={handleAddComponent}
             value=""
-            disabled={selectedEntityLocked}
+            disabled={!selectedEntityEditable}
             className="w-full cursor-pointer rounded border border-subtle bg-surface px-2 py-1.5 text-body text-secondary outline-none hover:border-border focus:border-focus disabled:cursor-default disabled:opacity-50 disabled:hover:border-subtle"
             title={
               selectedEntityLocked
                 ? "Unlock entity to add components"
+                : !selectedEntityEditable
+                  ? "Entity cannot be edited"
                 : undefined
             }
           >

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createWorld, Hierarchy, s } from "@fnayr/ecs";
 import {
   EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
   editorStateRegistry,
 } from "@fnayr/editor-core";
 import {
@@ -262,6 +263,29 @@ describe("selectionActions", () => {
     world.removeComponent(parent, EDITOR_LOCKED);
     expect(
       createDeleteSelectedEntitiesCommand(world, hierarchy, [child])
+    ).not.toBeNull();
+  });
+
+  it("does not create delete commands for uneditable entity trees", () => {
+    const { world, hierarchy, entity } = createHarness();
+    const parent = entity("Parent");
+    const child = entity("Child");
+    hierarchy.moveToParentEnd(child, parent);
+
+    world.setComponent(child, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    expect(
+      createDeleteSelectedEntitiesCommand(world, hierarchy, [parent])
+    ).toBeNull();
+
+    world.setComponent(child, EDITOR_SELECTABLE, {
+      enabled: true,
+      priority: 0,
+    });
+    expect(
+      createDeleteSelectedEntitiesCommand(world, hierarchy, [parent])
     ).not.toBeNull();
   });
 });

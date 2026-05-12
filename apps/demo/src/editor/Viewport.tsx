@@ -18,7 +18,7 @@ import {
 } from "@fnayr/editor-assets";
 import {
   createEntityCommand,
-  isEditorLocked,
+  isEditorPickTarget,
   type EntityCommandInput,
 } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
@@ -106,11 +106,24 @@ export function Viewport({ session }: Props) {
         const dx = e.clientX - pointerDownPos.x;
         const dy = e.clientY - pointerDownPos.y;
         if (dx * dx + dy * dy < 25) {
-          const entity = pickEntity(e, canvas, session.camera, session.binding);
-          if (entity !== null && (e.metaKey || e.ctrlKey || e.shiftKey)) {
-            session.store.toggleEntitySelection(entity);
+          const pickedEntity = pickEntity(
+            e,
+            canvas,
+            session.camera,
+            session.binding
+          );
+          const targetEntity =
+            pickedEntity !== null &&
+            isEditorPickTarget(session.world, pickedEntity)
+              ? pickedEntity
+              : null;
+          if (
+            targetEntity !== null &&
+            (e.metaKey || e.ctrlKey || e.shiftKey)
+          ) {
+            session.store.toggleEntitySelection(targetEntity);
           } else {
-            session.store.selectEntity(entity);
+            session.store.selectEntity(targetEntity);
           }
           closeAssetInspector();
         }
@@ -188,7 +201,7 @@ export function Viewport({ session }: Props) {
       session.binding
     );
     const targetEntity =
-      pickedEntity !== null && !isEditorLocked(session.world, pickedEntity)
+      pickedEntity !== null && isEditorPickTarget(session.world, pickedEntity)
         ? pickedEntity
         : null;
     const operationPreview = resolveAssetDropPreview(
@@ -308,7 +321,7 @@ export function Viewport({ session }: Props) {
       ? resolveAssetDropOperation(
           world,
           assetPayload,
-          pickedEntity !== null && !isEditorLocked(world, pickedEntity)
+          pickedEntity !== null && isEditorPickTarget(world, pickedEntity)
             ? {
                 kind: "entity",
                 entity: pickedEntity,

@@ -6,7 +6,7 @@ import type {
 } from "@fnayr/ecs";
 import {
   createSetComponentCommand,
-  isEditorLocked,
+  isEditorEditable,
   type EditorCommand,
 } from "@fnayr/editor-core";
 import {
@@ -379,7 +379,7 @@ export function resolveAssetDropPreview<R extends ComponentRegistry>(
   const canBeModel = isTypeCompatible("glb", type);
 
   if (target.kind === "entity" && world.isAlive(target.entity)) {
-    if (isEditorLocked(world, target.entity)) {
+    if (!isEditorEditable(world, target.entity)) {
       return null;
     }
 
@@ -437,7 +437,7 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   if (operation.kind === "create-model-entity") {
     if (
       operation.parent !== undefined &&
-      isEditorLocked(world, operation.parent)
+      !isEditorEditable(world, operation.parent)
     ) {
       return null;
     }
@@ -479,7 +479,7 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   }
 
   if (operation.kind === "assign-model-asset") {
-    if (isEditorLocked(world, operation.entity)) {
+    if (!isEditorEditable(world, operation.entity)) {
       return null;
     }
 
@@ -510,7 +510,7 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
   }
 
   if (operation.kind === "assign-material") {
-    if (isEditorLocked(world, operation.entity)) {
+    if (!isEditorEditable(world, operation.entity)) {
       return null;
     }
 
@@ -545,7 +545,7 @@ export function createAssetDropCommand<R extends ComponentRegistry>(
     operation.entity,
     meshRendererType
   );
-  if (!current || isEditorLocked(world, operation.entity)) {
+  if (!current || !isEditorEditable(world, operation.entity)) {
     return null;
   }
   const command = createSetKnownComponentCommand(

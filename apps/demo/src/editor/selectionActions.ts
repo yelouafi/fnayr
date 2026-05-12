@@ -8,7 +8,7 @@ import {
   createCompositeCommand,
   createDestroyEntityCommand,
   createDuplicateEntityTreeCommand,
-  isEditorLocked,
+  isEditorEditable,
   type EditorCommand,
 } from "@fnayr/editor-core";
 
@@ -112,7 +112,7 @@ export function getTopLevelSelectedEntities<R extends ComponentRegistry>(
   );
 }
 
-function hasLockedEntityInTree<R extends ComponentRegistry>(
+function hasReadOnlyEntityInTree<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   entity: number,
@@ -120,21 +120,21 @@ function hasLockedEntityInTree<R extends ComponentRegistry>(
   if (!world.isAlive(entity)) {
     return false;
   }
-  if (isEditorLocked(world, entity)) {
+  if (!isEditorEditable(world, entity)) {
     return true;
   }
   return hierarchy
     .getChildren(entity)
-    .some((child) => hasLockedEntityInTree(world, hierarchy, child));
+    .some((child) => hasReadOnlyEntityInTree(world, hierarchy, child));
 }
 
-function hasLockedParent<R extends ComponentRegistry>(
+function hasReadOnlyParent<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   hierarchy: Hierarchy<R>,
   entity: number,
 ): boolean {
   const parent = hierarchy.getParent(entity);
-  return parent !== undefined && isEditorLocked(world, parent);
+  return parent !== undefined && !isEditorEditable(world, parent);
 }
 
 function canDeleteEntityTree<R extends ComponentRegistry>(
@@ -144,8 +144,8 @@ function canDeleteEntityTree<R extends ComponentRegistry>(
 ): boolean {
   return (
     world.isAlive(entity) &&
-    !hasLockedParent(world, hierarchy, entity) &&
-    !hasLockedEntityInTree(world, hierarchy, entity)
+    !hasReadOnlyParent(world, hierarchy, entity) &&
+    !hasReadOnlyEntityInTree(world, hierarchy, entity)
   );
 }
 

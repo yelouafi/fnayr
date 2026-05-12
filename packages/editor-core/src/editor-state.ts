@@ -85,6 +85,11 @@ type ComponentPresenceWorld<R extends ComponentRegistry> = Pick<
   "registry" | "isAlive" | "hasComponent"
 >;
 
+type ComponentAccessWorld<R extends ComponentRegistry> = Pick<
+  World<R>,
+  "registry" | "isAlive" | "hasComponent" | "getComponent"
+>;
+
 const hasOwn = (value: object, key: PropertyKey): boolean =>
   Object.prototype.hasOwnProperty.call(value, key);
 
@@ -209,7 +214,7 @@ export function isEditorComponentSelected<R extends ComponentRegistry>(
 }
 
 export function isEditorSelectable<R extends ComponentRegistry>(
-  world: EcsWorld<R>,
+  world: ComponentAccessWorld<R>,
   entity: number
 ): boolean {
   if (!world.isAlive(entity)) {
@@ -247,20 +252,32 @@ export function isEditorHidden<R extends ComponentRegistry>(
   );
 }
 
-export function isEditorTransformTarget<R extends ComponentRegistry>(
-  world: EcsWorld<R>,
+export function isEditorInspectable<R extends ComponentRegistry>(
+  world: ComponentAccessWorld<R>,
   entity: number
 ): boolean {
-  if (!world.isAlive(entity)) {
-    return false;
-  }
-  if (isEditorLocked(world, entity)) {
-    return false;
-  }
-  if (isEditorHidden(world, entity)) {
-    return false;
-  }
-  return true;
+  return isEditorSelectable(world, entity);
+}
+
+export function isEditorEditable<R extends ComponentRegistry>(
+  world: ComponentAccessWorld<R>,
+  entity: number
+): boolean {
+  return isEditorInspectable(world, entity) && !isEditorLocked(world, entity);
+}
+
+export function isEditorPickTarget<R extends ComponentRegistry>(
+  world: ComponentAccessWorld<R>,
+  entity: number
+): boolean {
+  return isEditorEditable(world, entity) && !isEditorHidden(world, entity);
+}
+
+export function isEditorTransformTarget<R extends ComponentRegistry>(
+  world: ComponentAccessWorld<R>,
+  entity: number
+): boolean {
+  return isEditorPickTarget(world, entity);
 }
 
 export function getEditorTransformTargetEntities<R extends ComponentRegistry>(

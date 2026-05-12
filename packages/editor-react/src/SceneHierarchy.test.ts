@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createWorld, Hierarchy, s } from "@fnayr/ecs";
 import {
+  EDITOR_HIDDEN,
   EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
   editorStateRegistry,
 } from "@fnayr/editor-core";
 import type { MaterialGraphData } from "@fnayr/three-engine";
@@ -145,6 +147,32 @@ describe("SceneHierarchy helpers", () => {
     world.setComponent(lockedTarget, EDITOR_LOCKED);
     expect(canReparentEntity(world, hierarchy, child, lockedTarget)).toBe(false);
     expect(canReorderEntity(world, hierarchy, child, lockedTarget)).toBe(false);
+  });
+
+  it("uses editor editability for hierarchy mutations", () => {
+    const world = createWorld(registry);
+    const hierarchy = new Hierarchy(world);
+    const parent = world.createEntity();
+    const child = world.createEntity();
+    const sibling = world.createEntity();
+    hierarchy.setParent(child, parent);
+
+    world.setComponent(child, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    expect(canMutateHierarchyEntityTree(world, hierarchy, child)).toBe(false);
+    expect(canReparentEntity(world, hierarchy, child, sibling)).toBe(false);
+    expect(canReorderEntity(world, hierarchy, child, sibling)).toBe(false);
+
+    world.setComponent(child, EDITOR_SELECTABLE, {
+      enabled: true,
+      priority: 0,
+    });
+    world.setComponent(child, EDITOR_HIDDEN);
+    expect(canMutateHierarchyEntityTree(world, hierarchy, child)).toBe(true);
+    expect(canReparentEntity(world, hierarchy, child, sibling)).toBe(true);
+    expect(canReorderEntity(world, hierarchy, child, sibling)).toBe(true);
   });
 
   it("parses dragged entity ids without treating empty payloads as entity zero", () => {

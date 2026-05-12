@@ -50,6 +50,7 @@ import {
   createReparentEntityCommand,
   createReorderEntityCommand,
   createSetComponentCommand,
+  isEditorEditable,
   type EntityReorderPlacement,
 } from "@fnayr/editor-core";
 import {
@@ -310,7 +311,7 @@ export function canReparentEntity(
   if (parent === undefined) {
     return hierarchy.getParent(entity) !== undefined;
   }
-  if (isEntityLocked(world, parent)) {
+  if (!isEditorEditable(world, parent)) {
     return false;
   }
   return (
@@ -330,14 +331,14 @@ export function canReorderEntity(
   if (
     !canMutateHierarchyEntityTree(world, hierarchy, entity) ||
     !world.isAlive(target) ||
-    isEntityLocked(world, target) ||
+    !isEditorEditable(world, target) ||
     entity === target
   ) {
     return false;
   }
 
   const targetParent = hierarchy.getParent(target);
-  if (targetParent !== undefined && isEntityLocked(world, targetParent)) {
+  if (targetParent !== undefined && !isEditorEditable(world, targetParent)) {
     return false;
   }
   return (
@@ -346,7 +347,7 @@ export function canReorderEntity(
   );
 }
 
-export function hasLockedEntityInTree(
+export function hasReadOnlyEntityInTree(
   world: EcsWorld<any>,
   hierarchy: Hierarchy<any>,
   entity: number
@@ -354,12 +355,29 @@ export function hasLockedEntityInTree(
   if (!world.isAlive(entity)) {
     return false;
   }
-  if (isEntityLocked(world, entity)) {
+  if (!isEditorEditable(world, entity)) {
     return true;
   }
   return hierarchy
     .getChildren(entity)
-    .some((child) => hasLockedEntityInTree(world, hierarchy, child as number));
+    .some((child) => hasReadOnlyEntityInTree(world, hierarchy, child as number));
+}
+
+export function hasLockedEntityInTree(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number
+): boolean {
+  return hasReadOnlyEntityInTree(world, hierarchy, entity);
+}
+
+export function isHierarchyParentReadOnly(
+  world: EcsWorld<any>,
+  hierarchy: Hierarchy<any>,
+  entity: number
+): boolean {
+  const parent = hierarchy.getParent(entity);
+  return parent !== undefined && !isEditorEditable(world, parent);
 }
 
 export function isHierarchyParentLocked(
@@ -367,8 +385,7 @@ export function isHierarchyParentLocked(
   hierarchy: Hierarchy<any>,
   entity: number
 ): boolean {
-  const parent = hierarchy.getParent(entity);
-  return parent !== undefined && isEntityLocked(world, parent);
+  return isHierarchyParentReadOnly(world, hierarchy, entity);
 }
 
 export function canMutateHierarchyEntityTree(
@@ -378,8 +395,8 @@ export function canMutateHierarchyEntityTree(
 ): boolean {
   return (
     world.isAlive(entity) &&
-    !isHierarchyParentLocked(world, hierarchy, entity) &&
-    !hasLockedEntityInTree(world, hierarchy, entity)
+    !isHierarchyParentReadOnly(world, hierarchy, entity) &&
+    !hasReadOnlyEntityInTree(world, hierarchy, entity)
   );
 }
 
@@ -473,7 +490,7 @@ export function SceneHierarchy() {
   );
 
   const handleCreateEntity = useCallback((preset: SceneEntityPreset, parent?: number) => {
-    if (parent !== undefined && isEntityLocked(world, parent)) {
+    if (parent !== undefined && !isEditorEditable(world, parent)) {
       return;
     }
     const material = getEditorMaterialGraph(
@@ -766,7 +783,7 @@ export function SceneHierarchy() {
     e: React.DragEvent,
     target: AssetDropTarget
   ): AssetDropPreview | null {
-    if (target.kind === "entity" && isEntityLocked(world, target.entity)) {
+    if (target.kind === "entity" && !isEditorEditable(world, target.entity)) {
       return null;
     }
     const payload = assetDropPayloadFromEvent(e);
@@ -852,7 +869,7 @@ export function SceneHierarchy() {
     const operation = payload
       ? resolveAssetDropOperation(world, payload, target)
       : null;
-    if (!operation || isAssetDropOperationLocked(operation)) {
+    if (!operation || isAssetDropOperationReadOnly(operation)) {
       return false;
     }
 
@@ -886,16 +903,16 @@ export function SceneHierarchy() {
     return executeAssetDropCommand(command, generatedMaterialSnapshot);
   }
 
-  function isAssetDropOperationLocked(operation: AssetDropOperation): boolean {
+  function isAssetDropOperationReadOnly(operation: AssetDropOperation): boolean {
     switch (operation.kind) {
       case "assign-model-asset":
       case "assign-material":
       case "assign-texture-material":
-        return isEntityLocked(world, operation.entity);
+        return !isEditorEditable(world, operation.entity);
       case "create-model-entity":
         return (
           operation.parent !== undefined &&
-          isEntityLocked(world, operation.parent)
+          !isEditorEditable(world, operation.parent)
         );
     }
   }
@@ -1002,7 +1019,7 @@ export function SceneHierarchy() {
   }
 
   function startRename(entity: number, currentName: string) {
-    if (isEntityLocked(world, entity)) {
+    if (!isEditorEditable(world, entity)) {
       return;
     }
     setRenamingEntity(entity);
@@ -1010,7 +1027,7 @@ export function SceneHierarchy() {
   }
 
   function commitRename(entity: number) {
-    if (isEntityLocked(world, entity)) {
+    if (!isEditorEditable(world, entity)) {
       setRenamingEntity(null);
       return;
     }
@@ -1062,6 +1079,7 @@ export function SceneHierarchy() {
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
     const isLocked = isEntityLocked(world, entity);
+    const canEditEntity = isEditorEditable(world, entity);
     const isHidden = isEntityHidden(world, entity);
     const hierarchyActionTargets = actionEntities(entity);
     const visibilityTargets = selectedActionEntities(entity);
@@ -1118,9 +1136,9 @@ export function SceneHierarchy() {
             ${isHidden ? "opacity-60" : ""}
           `}
           style={{ paddingLeft: `${8 + depth * 14}px`, paddingRight: 8, paddingTop: 3, paddingBottom: 3 }}
-          draggable={!isRenaming && !isLocked}
+          draggable={!isRenaming && canEditEntity}
           onDragStart={(e) => {
-            if (isLocked) {
+            if (!canEditEntity) {
               e.preventDefault();
               return;
             }

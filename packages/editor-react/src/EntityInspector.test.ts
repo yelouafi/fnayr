@@ -12,11 +12,13 @@ import {
 import {
   EDITOR_HIDDEN,
   EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
   EDITOR_SELECTED,
   editorStateRegistry,
 } from "@fnayr/editor-core";
 import {
   canAddComponentType,
+  canEditEntityComponents,
   createAddComponentAuthoringCommand,
   createComponentAuthoringRepairCommand,
   createRemoveComponentAuthoringCommand,
@@ -383,6 +385,33 @@ describe("component authoring policy", () => {
     expect(diagnostic?.code).toBe("missing-required-component");
     expect(
       createComponentAuthoringRepairCommand(world, diagnostic!)
+    ).toBeNull();
+  });
+
+  it("uses editor editability for inspector authoring commands", () => {
+    const world = createWorld(registry);
+    const hiddenEntity = world.createEntity();
+    const unselectableEntity = world.createEntity();
+    world.setComponent(hiddenEntity, EDITOR_HIDDEN);
+    world.setComponent(unselectableEntity, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+
+    expect(canEditEntityComponents(world, hiddenEntity)).toBe(true);
+    expect(isEntityAuthoringLocked(world, hiddenEntity)).toBe(false);
+    expect(
+      createAddComponentAuthoringCommand(world, hiddenEntity, "Spin", {
+        speed: 1,
+      })
+    ).not.toBeNull();
+
+    expect(canEditEntityComponents(world, unselectableEntity)).toBe(false);
+    expect(isEntityAuthoringLocked(world, unselectableEntity)).toBe(true);
+    expect(
+      createAddComponentAuthoringCommand(world, unselectableEntity, "Spin", {
+        speed: 1,
+      })
     ).toBeNull();
   });
 

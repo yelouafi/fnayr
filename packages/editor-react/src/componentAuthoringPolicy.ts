@@ -14,7 +14,7 @@ import {
   createCompositeCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
-  isEditorLocked,
+  isEditorEditable,
   type EditorCommand,
 } from "@fnayr/editor-core";
 
@@ -248,7 +248,14 @@ export function isEntityAuthoringLocked<R extends ComponentRegistry>(
   world: EcsWorld<R>,
   entity: number
 ): boolean {
-  return isEditorLocked(world, entity);
+  return !canEditEntityComponents(world, entity);
+}
+
+export function canEditEntityComponents<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  return isEditorEditable(world, entity);
 }
 
 function getExistingComponentTypes<R extends ComponentRegistry>(
