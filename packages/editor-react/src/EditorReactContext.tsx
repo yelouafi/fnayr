@@ -11,6 +11,7 @@ import type {
   EditorAssetBrowserStateValue,
   EditorDragIntentValue,
   EditorInspectionTargetValue,
+  EditorInspectorPanelStateValue,
   EditorInspectorFocusTarget,
   EditorToolStateValue,
   EditorStore,
@@ -133,6 +134,15 @@ export function useInspectorFocusedComponent(): EditorInspectorFocusTarget | nul
     store.getInspectorFocusSnapshot
   );
   return store.getInspectorFocusedComponent();
+}
+
+export function useEditorInspectorPanelState(): EditorInspectorPanelStateValue {
+  const { store } = useEditorReact();
+  useSyncExternalStore(
+    store.subscribeInspectorPanels,
+    store.getInspectorPanelSnapshot
+  );
+  return store.getInspectorPanelState();
 }
 
 export function useEditorInspectionTarget(): EditorInspectionTargetValue | null {

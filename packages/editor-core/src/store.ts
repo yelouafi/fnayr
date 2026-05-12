@@ -10,19 +10,23 @@ import {
   type EditorDragIntentTarget,
   type EditorDragIntentValue,
   type EditorInspectionTargetValue,
+  type EditorInspectorPanelStateValue,
   type EditorInspectorFocusTarget,
   type EditorToolStateValue,
   type EditorTransformMode,
   type EditorTransformSpace,
   cloneEditorAssetBrowserState,
+  cloneEditorInspectorPanelState,
   EDITOR_ASSET_BROWSER,
   EDITOR_INSPECTION_TARGET,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_INSPECTOR_PANELS,
   EDITOR_DRAG_INTENT,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
   EDITOR_TOOL_STATE,
   getDefaultEditorAssetBrowserState,
+  getDefaultEditorInspectorPanelState,
   getEditorAssetBrowserState,
   cloneEditorDragIntent,
   cloneEditorInspectionTarget,
@@ -35,6 +39,7 @@ import {
   getEditorHoveredEntity,
   getEditorInspectorFocus,
   getEditorInspectorFocusState,
+  getEditorInspectorPanelState,
   getEditorPrimarySelectedEntity,
   getEditorSelectedEntities,
   getEditorSelectionState,
@@ -48,6 +53,7 @@ import {
   setEditorDragIntent,
   setEditorInspectionTarget,
   setEditorInspectorFocusState,
+  setEditorInspectorPanelState,
   setEditorSelectionState,
   setEditorToolState,
   shouldDirtyEditorComponent,
@@ -64,6 +70,8 @@ export class EditorStore<
   private selectedEntity: number | null = null;
   private hoveredEntity: number | null = null;
   private inspectorFocusedComponent: EditorInspectorFocusTarget | null = null;
+  private inspectorPanelState: EditorInspectorPanelStateValue =
+    getDefaultEditorInspectorPanelState();
   private inspectionTarget: EditorInspectionTargetValue | null = null;
   private dragIntent: EditorDragIntentValue | null = null;
   private toolState: EditorToolStateValue = getDefaultEditorToolState();
@@ -72,6 +80,7 @@ export class EditorStore<
   private selectedEntities: number[] = [];
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
+  private readonly inspectorPanelListeners = new Set<() => void>();
   private readonly inspectionTargetListeners = new Set<() => void>();
   private readonly dragIntentListeners = new Set<() => void>();
   private readonly toolStateListeners = new Set<() => void>();
@@ -82,6 +91,7 @@ export class EditorStore<
   private entityVersion = 0;
   private hoverVersion = 0;
   private inspectorFocusVersion = 0;
+  private inspectorPanelVersion = 0;
   private inspectionTargetVersion = 0;
   private dragIntentVersion = 0;
   private toolStateVersion = 0;
@@ -217,6 +227,33 @@ export class EditorStore<
 
   clearInspectorFocusedComponent(): void {
     this.applyInspectorFocus(null);
+  }
+
+  getInspectorPanelState(): EditorInspectorPanelStateValue {
+    this.syncInspectorPanelStateFromWorld();
+    return cloneEditorInspectorPanelState(this.inspectorPanelState);
+  }
+
+  isInspectorComponentExpanded(componentType: string): boolean {
+    return this.getInspectorPanelState().expandedComponentTypes.includes(
+      componentType
+    );
+  }
+
+  setInspectorComponentExpanded(
+    componentType: string,
+    expanded: boolean
+  ): void {
+    const current = this.getInspectorPanelState();
+    const expandedComponentTypes = new Set(current.expandedComponentTypes);
+    if (expanded) {
+      expandedComponentTypes.add(componentType);
+    } else {
+      expandedComponentTypes.delete(componentType);
+    }
+    this.applyInspectorPanelState({
+      expandedComponentTypes: [...expandedComponentTypes],
+    });
   }
 
   getInspectionTarget(): EditorInspectionTargetValue | null {
@@ -464,6 +501,10 @@ export class EditorStore<
     return this.inspectorFocusVersion;
   };
 
+  getInspectorPanelSnapshot = (): number => {
+    return this.inspectorPanelVersion;
+  };
+
   getInspectionTargetSnapshot = (): number => {
     return this.inspectionTargetVersion;
   };
@@ -491,6 +532,13 @@ export class EditorStore<
     this.inspectorFocusListeners.add(callback);
     return () => {
       this.inspectorFocusListeners.delete(callback);
+    };
+  };
+
+  subscribeInspectorPanels = (callback: () => void): (() => void) => {
+    this.inspectorPanelListeners.add(callback);
+    return () => {
+      this.inspectorPanelListeners.delete(callback);
     };
   };
 
@@ -632,6 +680,7 @@ export class EditorStore<
     this.unsubEntityDestroyed();
     this.hoverListeners.clear();
     this.inspectorFocusListeners.clear();
+    this.inspectorPanelListeners.clear();
     this.inspectionTargetListeners.clear();
     this.dragIntentListeners.clear();
     this.toolStateListeners.clear();
@@ -649,6 +698,12 @@ export class EditorStore<
 
   private notifyInspectorFocus(): void {
     for (const listener of this.inspectorFocusListeners) {
+      listener();
+    }
+  }
+
+  private notifyInspectorPanels(): void {
+    for (const listener of this.inspectorPanelListeners) {
       listener();
     }
   }
@@ -749,6 +804,17 @@ export class EditorStore<
       return;
     }
     this.inspectorFocusedComponent = inspectorFocusedComponent;
+  }
+
+  private syncInspectorPanelStateFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_INSPECTOR_PANELS)) {
+      return;
+    }
+    const inspectorPanelState = getEditorInspectorPanelState(this.world);
+    if (sameInspectorPanelState(this.inspectorPanelState, inspectorPanelState)) {
+      return;
+    }
+    this.inspectorPanelState = inspectorPanelState;
   }
 
   private syncInspectionTargetFromWorld(): void {
@@ -863,6 +929,19 @@ export class EditorStore<
     this.inspectorFocusedComponent = next;
     this.inspectorFocusVersion++;
     this.notifyInspectorFocus();
+  }
+
+  private applyInspectorPanelState(
+    next: EditorInspectorPanelStateValue
+  ): void {
+    this.syncInspectorPanelStateFromWorld();
+    if (sameInspectorPanelState(this.inspectorPanelState, next)) {
+      return;
+    }
+    setEditorInspectorPanelState(this.world, next);
+    this.inspectorPanelState = cloneEditorInspectorPanelState(next);
+    this.inspectorPanelVersion++;
+    this.notifyInspectorPanels();
   }
 
   private applyInspectionTarget(
@@ -1062,6 +1141,20 @@ function sameInspectorFocus(
   return (
     left?.entity === right?.entity &&
     left?.componentType === right?.componentType
+  );
+}
+
+function sameInspectorPanelState(
+  left: EditorInspectorPanelStateValue,
+  right: EditorInspectorPanelStateValue
+): boolean {
+  return (
+    left.expandedComponentTypes.length ===
+      right.expandedComponentTypes.length &&
+    left.expandedComponentTypes.every(
+      (componentType, index) =>
+        componentType === right.expandedComponentTypes[index]
+    )
   );
 }
 

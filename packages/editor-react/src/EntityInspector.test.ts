@@ -5,7 +5,6 @@ import type { MeshRendererData } from "@fnayr/three-engine";
 import type { AssetManifestStore } from "@fnayr/editor-assets";
 import {
   getComponentDefaultValue,
-  getInitialCollapsedComponents,
   getLocalTransformFromInspectorValue,
   getTransformInspectorValue,
 } from "./EntityInspector";
@@ -52,19 +51,6 @@ describe("EntityInspector helpers", () => {
       scale: s.tuple([s.number(), s.number(), s.number()]),
     }),
   } as const;
-
-  it("keeps Transform3D expanded and other components collapsed initially", () => {
-    expect(
-      getInitialCollapsedComponents({
-        Meta: {},
-        Transform3D: {},
-        MeshRenderer: {},
-      })
-    ).toEqual({
-      Meta: true,
-      MeshRenderer: true,
-    });
-  });
 
   it("adds the editor default material when creating a MeshRenderer component", () => {
     const value = getComponentDefaultValue({

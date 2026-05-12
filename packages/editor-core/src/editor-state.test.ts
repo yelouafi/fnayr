@@ -7,6 +7,7 @@ import {
   EDITOR_HIDDEN,
   EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_INSPECTOR_PANELS,
   EDITOR_INSPECTION_TARGET,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
@@ -17,6 +18,7 @@ import {
   getEditorHoveredEntity,
   getEditorInspectionTarget,
   getEditorInspectorFocus,
+  getEditorInspectorPanelState,
   getEditorToolState,
   isEditorEditable,
   isEditorHovered,
@@ -30,6 +32,7 @@ import {
   setEditorAssetBrowserState,
   setEditorDragIntent,
   setEditorInspectorFocusState,
+  setEditorInspectorPanelState,
   setEditorToolState,
 } from "./editor-state";
 
@@ -153,6 +156,34 @@ describe("editor state semantics", () => {
       priority: 0,
     });
     expect(getEditorInspectorFocus(world)).toBeNull();
+  });
+
+  it("reads inspector panel state from session resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+
+    expect(getEditorInspectorPanelState(world)).toEqual({
+      expandedComponentTypes: ["Transform3D"],
+    });
+
+    setEditorInspectorPanelState(world, {
+      expandedComponentTypes: ["Meta", "Transform3D", "Meta"],
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_PANELS)).toEqual({
+      expandedComponentTypes: ["Meta", "Transform3D"],
+    });
+    expect(getEditorInspectorPanelState(world)).toEqual({
+      expandedComponentTypes: ["Meta", "Transform3D"],
+    });
+
+    setEditorInspectorPanelState(world, {
+      expandedComponentTypes: [],
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_PANELS)).toEqual({
+      expandedComponentTypes: [],
+    });
+    expect(getEditorInspectorPanelState(world)).toEqual({
+      expandedComponentTypes: [],
+    });
   });
 
   it("reads inspection targets from session resources", () => {

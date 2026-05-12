@@ -7,6 +7,7 @@ import {
   EDITOR_HOVERED,
   EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_INSPECTOR_PANELS,
   EDITOR_INSPECTION_TARGET,
   EDITOR_SELECTED,
   EDITOR_SELECTION,
@@ -305,6 +306,41 @@ describe("EditorStore scene dirty state", () => {
     expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
     expect(store.isSceneDirty()).toBe(true);
     expect(listener).toHaveBeenCalledTimes(4);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks inspector panel expansion as a session resource", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeInspectorPanels(listener);
+
+    expect(store.getInspectorPanelState()).toEqual({
+      expandedComponentTypes: ["Transform3D"],
+    });
+    expect(store.isInspectorComponentExpanded("Transform3D")).toBe(true);
+    expect(store.isInspectorComponentExpanded("Meta")).toBe(false);
+
+    store.setInspectorComponentExpanded("Meta", true);
+    expect(store.isInspectorComponentExpanded("Meta")).toBe(true);
+    expect(world.getResource(EDITOR_INSPECTOR_PANELS)).toEqual({
+      expandedComponentTypes: ["Transform3D", "Meta"],
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.setInspectorComponentExpanded("Transform3D", false);
+    expect(store.isInspectorComponentExpanded("Transform3D")).toBe(false);
+    expect(world.getResource(EDITOR_INSPECTOR_PANELS)).toEqual({
+      expandedComponentTypes: ["Meta"],
+    });
+    expect(listener).toHaveBeenCalledTimes(2);
 
     unsubscribe();
     store.dispose();

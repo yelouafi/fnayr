@@ -15,6 +15,7 @@ export const EDITOR_LOCKED = "EditorLocked";
 export const EDITOR_HIDDEN = "EditorHidden";
 export const EDITOR_SELECTION = "EditorSelection";
 export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
+export const EDITOR_INSPECTOR_PANELS = "EditorInspectorPanels";
 export const EDITOR_TOOL_STATE = "EditorToolState";
 export const EDITOR_INSPECTION_TARGET = "EditorInspectionTarget";
 export const EDITOR_DRAG_INTENT = "EditorDragIntent";
@@ -78,6 +79,15 @@ export const EditorInspectorFocus = defineSchema(
     {
       entity: s.optional(s.number({ integer: true })),
       componentType: s.optional(s.string()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
+export const EditorInspectorPanels = defineSchema(
+  s.object(
+    {
+      expandedComponentTypes: s.optional(s.array(s.string())),
     },
     { meta: sessionMeta }
   )
@@ -191,6 +201,7 @@ export const editorStateRegistry = {
 export const editorStateResources = {
   EditorSelection,
   EditorInspectorFocus,
+  EditorInspectorPanels,
   EditorToolState,
   EditorInspectionTarget,
   EditorDragIntent,
@@ -210,6 +221,14 @@ export type EditorInspectorFocusState = {
 export type EditorInspectorFocusTarget = {
   entity: number;
   componentType: string;
+};
+
+export type EditorInspectorPanelStateResource = {
+  expandedComponentTypes?: string[];
+};
+
+export type EditorInspectorPanelStateValue = {
+  expandedComponentTypes: string[];
 };
 
 export type EditorTransformMode = "translate" | "rotate" | "scale";
@@ -419,6 +438,10 @@ const DEFAULT_EDITOR_TOOL_STATE: EditorToolStateValue = {
   },
 };
 
+const DEFAULT_EDITOR_INSPECTOR_PANEL_STATE: EditorInspectorPanelStateValue = {
+  expandedComponentTypes: ["Transform3D"],
+};
+
 const DEFAULT_EDITOR_ASSET_BROWSER_STATE: EditorAssetBrowserStateValue = {
   currentFolderPath: "",
 };
@@ -509,6 +532,65 @@ export function setEditorInspectorFocusState(
   (world as { setResource(type: string, data: unknown): void }).setResource(
     EDITOR_INSPECTOR_FOCUS,
     next
+  );
+}
+
+function uniqueStrings(values: readonly unknown[] | undefined): string[] {
+  return Array.from(new Set((values ?? []).filter(isString)));
+}
+
+export function cloneEditorInspectorPanelState(
+  state: EditorInspectorPanelStateValue
+): EditorInspectorPanelStateValue {
+  return { expandedComponentTypes: [...state.expandedComponentTypes] };
+}
+
+export function getDefaultEditorInspectorPanelState(): EditorInspectorPanelStateValue {
+  return cloneEditorInspectorPanelState(
+    DEFAULT_EDITOR_INSPECTOR_PANEL_STATE
+  );
+}
+
+export function normalizeEditorInspectorPanelState(
+  state: Partial<EditorInspectorPanelStateResource> | null | undefined
+): EditorInspectorPanelStateValue {
+  return {
+    expandedComponentTypes: Array.isArray(state?.expandedComponentTypes)
+      ? uniqueStrings(state.expandedComponentTypes)
+      : [...DEFAULT_EDITOR_INSPECTOR_PANEL_STATE.expandedComponentTypes],
+  };
+}
+
+export function toEditorInspectorPanelStateResource(
+  state: EditorInspectorPanelStateValue
+): EditorInspectorPanelStateResource {
+  return {
+    expandedComponentTypes: uniqueStrings(state.expandedComponentTypes),
+  };
+}
+
+export function getEditorInspectorPanelState(
+  world: unknown
+): EditorInspectorPanelStateValue {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTOR_PANELS)) {
+    return getDefaultEditorInspectorPanelState();
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_INSPECTOR_PANELS
+  ) as EditorInspectorPanelStateResource | undefined;
+  return normalizeEditorInspectorPanelState(state);
+}
+
+export function setEditorInspectorPanelState(
+  world: unknown,
+  state: EditorInspectorPanelStateValue
+): void {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTOR_PANELS)) {
+    return;
+  }
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_INSPECTOR_PANELS,
+    toEditorInspectorPanelStateResource(state)
   );
 }
 

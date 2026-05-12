@@ -3,7 +3,6 @@ import {
   type ReactNode,
   useEffect,
   useRef,
-  useState,
 } from "react";
 import {
   AlertTriangle,
@@ -20,6 +19,7 @@ import {
   useAssetDiagnosticsStore,
   useEditorCommandStack,
   useEditorHierarchy,
+  useEditorInspectorPanelState,
   useEditorStore,
   useEditorToolState,
   useEditorWorld,
@@ -370,18 +370,6 @@ function InspectorEditFieldset({
   );
 }
 
-export function getInitialCollapsedComponents(
-  registry: Record<string, unknown>
-): Record<string, boolean> {
-  const initial: Record<string, boolean> = {};
-  for (const key of Object.keys(registry)) {
-    if (key !== "Transform3D") {
-      initial[key] = true;
-    }
-  }
-  return initial;
-}
-
 export function getComponentDefaultValue({
   type,
   schema,
@@ -425,6 +413,7 @@ export function EntityInspector() {
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
   const inspectorFocusedComponent = useInspectorFocusedComponent();
+  const inspectorPanelState = useEditorInspectorPanelState();
   const toolState = useEditorToolState();
   const selectedAsset = useSelectedAsset();
   const diagnostics = useAssetDiagnostics(selectedEntity);
@@ -433,9 +422,6 @@ export function EntityInspector() {
     inspectorFocusedComponent?.entity === selectedEntity
       ? inspectorFocusedComponent.componentType
       : null;
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
-    getInitialCollapsedComponents(world.registry)
-  );
   const transformSpace = toolState.space;
 
   useEffect(
@@ -450,13 +436,8 @@ export function EntityInspector() {
     if (selectedEntity === null || !focusedComponentType) {
       return;
     }
-
-    setCollapsed((prev) =>
-      prev[focusedComponentType] === false
-        ? prev
-        : { ...prev, [focusedComponentType]: false }
-    );
-  }, [focusedComponentType, selectedEntity]);
+    store.setInspectorComponentExpanded(focusedComponentType, true);
+  }, [focusedComponentType, selectedEntity, store]);
 
   if (selectedAsset) {
     return <AssetInspector />;
@@ -692,7 +673,9 @@ export function EntityInspector() {
       {componentTypes.map((type) => {
         const schema = world.registry[type] as SchemaLike;
         const data = world.getComponent(selectedEntity, type);
-        const isCollapsed = collapsed[type];
+        const isCollapsed = !inspectorPanelState.expandedComponentTypes.includes(
+          type
+        );
         const isInspectorFocused =
           inspectorFocusedComponent?.entity === selectedEntity &&
           inspectorFocusedComponent.componentType === type;
@@ -758,7 +741,7 @@ export function EntityInspector() {
               }`}
               onClick={() => {
                 store.focusInspectorComponent(selectedEntity, type);
-                setCollapsed((prev) => ({ ...prev, [type]: !prev[type] }));
+                store.setInspectorComponentExpanded(type, isCollapsed);
               }}
             >
               <span className="flex items-center gap-1.5 font-medium">
