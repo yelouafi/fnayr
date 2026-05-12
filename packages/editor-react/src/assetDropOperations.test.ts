@@ -11,6 +11,7 @@ import {
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
   editorStateRegistry,
+  type EditorCommand,
 } from "@fnayr/editor-core";
 import {
   MeshRenderer,
@@ -23,6 +24,7 @@ import {
 import {
   createAssetDropCommand,
   createStandardMaterialForTextureDrop,
+  executeAssetDropOperation,
   resolveAssetDropPreview,
   resolveAssetDropOperation,
 } from "./assetDropOperations";
@@ -44,9 +46,9 @@ const material: MaterialGraphData = {
   metalness: 0,
 };
 
-function makeProjectFolder(): ProjectFolder {
+function makeProjectFolder(isOpen = true): ProjectFolder {
   return {
-    isOpen: true,
+    isOpen,
     getFile: vi.fn(),
     writeTextFile: vi.fn(),
     createObjectURL: vi.fn((path: string) => `/api/assets/file/${path}`),
@@ -55,8 +57,8 @@ function makeProjectFolder(): ProjectFolder {
   } as unknown as ProjectFolder;
 }
 
-function makeAssetManifestStore(): AssetManifestStore {
-  const folder = makeProjectFolder();
+function makeAssetManifestStore(isOpen = true): AssetManifestStore {
+  const folder = makeProjectFolder(isOpen);
   return new AssetManifestStore(
     folder,
     new AssetManager(),
@@ -660,5 +662,47 @@ describe("asset drop operations", () => {
     expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual(
       material
     );
+  });
+
+  it("executes asset drop operations through a shared command wrapper", async () => {
+    const { world, hierarchy } = createHarness();
+    const meshEntity = world.createEntity();
+    world.setComponent(meshEntity, "MeshRenderer", meshRenderer());
+    const operation = resolveAssetDropOperation(
+      world,
+      { path: "textures/checker.png", uri: "asset:checker", type: "texture" },
+      { kind: "entity", entity: meshEntity }
+    );
+    const executeCommand = vi.fn((command: EditorCommand) => {
+      command.execute();
+      return true;
+    });
+    const selectEntity = vi.fn();
+
+    await expect(
+      executeAssetDropOperation(world, hierarchy, operation, {
+        projectFolder: makeProjectFolder(false),
+        assetManifestStore: makeAssetManifestStore(false),
+        registry,
+        executeCommand,
+        selectEntity,
+      })
+    ).resolves.toBe(true);
+
+    expect(executeCommand).toHaveBeenCalledOnce();
+    expect(selectEntity).toHaveBeenCalledWith(meshEntity);
+    expect(world.getComponent(meshEntity, "MeshRenderer")?.material).toEqual({
+      kind: "standard",
+      color: [1, 1, 1, 1],
+      roughness: 0.5,
+      metalness: 0,
+      baseColorTexture: {
+        kind: "asset",
+        type: "texture",
+        uri: "asset:checker",
+        sub: "",
+        options: {},
+      },
+    });
   });
 });

@@ -10,16 +10,20 @@ import {
   type EditorCommand,
 } from "@fnayr/editor-core";
 import {
+  cleanupEditorGeneratedMaterialAsset,
   createMaterialAssetFile,
   draggedAssetPayloadType,
   draggedAssetPayloadUri,
   droppedAssetEntityName,
   editorGeneratedMaterialMeta,
+  getEditorMaterialGraph,
   isTypeCompatible,
   type AssetManifestStore,
   type DraggedAssetPayload,
   type EditorGeneratedMaterialAssetSnapshot,
   type ProjectFolder,
+  restoreEditorGeneratedMaterialAsset,
+  type ThumbnailInvalidator,
 } from "@fnayr/editor-assets";
 import type {
   MaterialAssetRefData,
@@ -103,6 +107,18 @@ export type AssetDropCommandContext<R extends ComponentRegistry> =
     assetManifestStore?: AssetManifestStore;
     textureMaterial?: MaterialGraphData;
   };
+
+export type ExecuteAssetDropOperationContext<
+  R extends ComponentRegistry,
+> = {
+  projectFolder: ProjectFolder;
+  assetManifestStore: AssetManifestStore;
+  thumbnailCache?: ThumbnailInvalidator;
+  registry?: R;
+  material?: MaterialGraphData;
+  executeCommand: (command: EditorCommand) => boolean;
+  selectEntity?: (entity: number) => void;
+};
 
 const modelRendererType = "ModelRenderer";
 const meshRendererType = "MeshRenderer";
@@ -368,6 +384,105 @@ export function resolveAssetDropOperation<R extends ComponentRegistry>(
     model,
     transform: target.transform,
   };
+}
+
+export function canExecuteAssetDropOperation<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  operation: AssetDropOperation
+): boolean {
+  switch (operation.kind) {
+    case "assign-model-asset":
+    case "assign-material":
+    case "assign-texture-material":
+      return isEditorEditable(world, operation.entity);
+    case "create-model-entity":
+      return (
+        operation.parent === undefined ||
+        isEditorEditable(world, operation.parent)
+      );
+  }
+}
+
+export async function executeAssetDropOperation<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  hierarchy: Hierarchy<R>,
+  operation: AssetDropOperation | null,
+  context: ExecuteAssetDropOperationContext<R>
+): Promise<boolean> {
+  if (!operation || !canExecuteAssetDropOperation(world, operation)) {
+    return false;
+  }
+
+  let textureMaterial: MaterialGraphData | undefined;
+  let generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null =
+    null;
+  if (operation.kind === "assign-texture-material") {
+    const prepared = await createTextureDropMaterialGraph({
+      projectFolder: context.projectFolder,
+      assetManifestStore: context.assetManifestStore,
+      texture: operation.texture,
+      name: operation.name,
+    });
+    textureMaterial = prepared.material;
+    generatedMaterialSnapshot = prepared.generatedMaterialSnapshot;
+  }
+
+  const command = createAssetDropCommand(world, hierarchy, operation, {
+    material:
+      context.material ??
+      getEditorMaterialGraph(
+        context.assetManifestStore,
+        "default",
+        context.projectFolder.isOpen
+      ),
+    registry: context.registry ?? world.registry,
+    assetManifestStore: context.assetManifestStore,
+    textureMaterial,
+  });
+  if (!command) {
+    if (generatedMaterialSnapshot) {
+      void cleanupEditorGeneratedMaterialAsset({
+        world,
+        projectFolder: context.projectFolder,
+        assetManifestStore: context.assetManifestStore,
+        thumbnailCache: context.thumbnailCache,
+        snapshot: generatedMaterialSnapshot,
+      });
+    }
+    return false;
+  }
+
+  let hasExecuted = false;
+  return context.executeCommand({
+    label: command.label,
+    execute: () => {
+      if (hasExecuted && generatedMaterialSnapshot) {
+        void restoreEditorGeneratedMaterialAsset({
+          projectFolder: context.projectFolder,
+          assetManifestStore: context.assetManifestStore,
+          snapshot: generatedMaterialSnapshot,
+        });
+      }
+      hasExecuted = true;
+      command.execute();
+      const entity = command.getEntity();
+      if (entity !== null) {
+        context.selectEntity?.(entity);
+      }
+    },
+    undo: () => {
+      command.undo();
+      if (generatedMaterialSnapshot) {
+        void cleanupEditorGeneratedMaterialAsset({
+          world,
+          projectFolder: context.projectFolder,
+          assetManifestStore: context.assetManifestStore,
+          thumbnailCache: context.thumbnailCache,
+          snapshot: generatedMaterialSnapshot,
+        });
+      }
+    },
+  });
 }
 
 export function resolveAssetDropPreview<R extends ComponentRegistry>(

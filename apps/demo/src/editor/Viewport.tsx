@@ -1,5 +1,4 @@
 import { useRef, useEffect, useCallback } from "react";
-import type { MaterialGraphData } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import {
   pickEntity,
@@ -9,7 +8,6 @@ import {
   draggedAssetPayloadType,
   droppedAssetEntityName,
   inferAssetType,
-  getEditorMaterialGraph,
   upsertImportedFileAsset,
   type DraggedAssetPayload,
 } from "@fnayr/editor-assets";
@@ -27,8 +25,8 @@ import {
 } from "@fnayr/editor-assets";
 import {
   assetDropPayloadFromEditorSource,
-  createAssetDropCommand,
   createTextureDropMaterialGraph,
+  executeAssetDropOperation,
   editorDragIntentFromDataTransfer,
   resolveAssetDropPreview,
   resolveAssetDropOperation,
@@ -396,79 +394,19 @@ export function Viewport({ session }: Props) {
     const operation = resolveAssetDropOperation(world, assetPayload, target);
 
     if (operation) {
-      const material = getEditorMaterialGraph(
-        session.assetManifestStore,
-        "default",
-        session.projectFolder.isOpen
-      );
-      let textureMaterial: MaterialGraphData | undefined;
-      let generatedMaterialSnapshot:
-        | EditorGeneratedMaterialAssetSnapshot
-        | null = null;
-      if (operation.kind === "assign-texture-material") {
-        const prepared = await createTextureDropMaterialGraph({
-          projectFolder: session.projectFolder,
-          assetManifestStore: session.assetManifestStore,
-          texture: operation.texture,
-          name: operation.name,
-        });
-        textureMaterial = prepared.material;
-        generatedMaterialSnapshot = prepared.generatedMaterialSnapshot;
-      }
-      const command = createAssetDropCommand(
+      return executeAssetDropOperation(
         world,
         session.hierarchy,
         operation,
         {
-          material,
           registry: world.registry,
+          projectFolder: session.projectFolder,
           assetManifestStore: session.assetManifestStore,
-          textureMaterial,
+          thumbnailCache: session.thumbnailCache,
+          executeCommand: (command) => commandStack.execute(command),
+          selectEntity: (entity) => store.selectEntity(entity),
         }
       );
-      if (!command) {
-        if (generatedMaterialSnapshot) {
-          void cleanupEditorGeneratedMaterialAsset({
-            world,
-            projectFolder: session.projectFolder,
-            assetManifestStore: session.assetManifestStore,
-            thumbnailCache: session.thumbnailCache,
-            snapshot: generatedMaterialSnapshot,
-          });
-        }
-        return false;
-      }
-      let hasExecuted = false;
-      return commandStack.execute({
-        label: command.label,
-        execute: () => {
-          if (hasExecuted && generatedMaterialSnapshot) {
-            void restoreEditorGeneratedMaterialAsset({
-              projectFolder: session.projectFolder,
-              assetManifestStore: session.assetManifestStore,
-              snapshot: generatedMaterialSnapshot,
-            });
-          }
-          hasExecuted = true;
-          command.execute();
-          const entity = command.getEntity();
-          if (entity !== null) {
-            store.selectEntity(entity);
-          }
-        },
-        undo: () => {
-          command.undo();
-          if (generatedMaterialSnapshot) {
-            void cleanupEditorGeneratedMaterialAsset({
-              world,
-              projectFolder: session.projectFolder,
-              assetManifestStore: session.assetManifestStore,
-              thumbnailCache: session.thumbnailCache,
-              snapshot: generatedMaterialSnapshot,
-            });
-          }
-        },
-      });
     }
 
     const uri = assetPayload.uri ?? assetPayload.path ?? null;

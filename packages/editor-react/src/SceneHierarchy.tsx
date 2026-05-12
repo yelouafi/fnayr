@@ -64,13 +64,10 @@ import {
 } from "./editorStateCommands";
 import {
   FNAYR_ASSET_MIME,
-  cleanupEditorGeneratedMaterialAsset,
   captureEntityEditorGeneratedMaterialAssets,
-  restoreEditorGeneratedMaterialAsset,
   cleanupEditorGeneratedMaterialAssets,
-  restoreEditorGeneratedMaterialAssets,
   getEditorMaterialGraph,
-  type EditorGeneratedMaterialAssetSnapshot,
+  restoreEditorGeneratedMaterialAssets,
 } from "@fnayr/editor-assets";
 import {
   EMPTY_ENTITY_TEMPLATE,
@@ -82,12 +79,9 @@ import {
   type EntityTemplateSpec,
 } from "./entityTemplates";
 import {
-  createAssetDropCommand,
-  createTextureDropMaterialGraph,
+  executeAssetDropOperation,
   resolveAssetDropPreview,
   resolveAssetDropOperation,
-  type AssetDropCommand,
-  type AssetDropOperation,
   type AssetDropPreview,
   type AssetDropTarget,
 } from "./assetDropOperations";
@@ -802,70 +796,6 @@ export function SceneHierarchy() {
     return payload ? resolveAssetDropPreview(world, payload, target) : null;
   }
 
-  async function prepareAssetDropMaterial(
-    operation: AssetDropOperation
-  ): Promise<{
-    textureMaterial?: MaterialGraphData;
-    generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null;
-  }> {
-    if (operation.kind !== "assign-texture-material") {
-      return { generatedMaterialSnapshot: null };
-    }
-
-    const prepared = await createTextureDropMaterialGraph({
-      projectFolder,
-      assetManifestStore,
-      texture: operation.texture,
-      name: operation.name,
-    });
-    return {
-      textureMaterial: prepared.material,
-      generatedMaterialSnapshot: prepared.generatedMaterialSnapshot,
-    };
-  }
-
-  function executeAssetDropCommand(
-    command: AssetDropCommand | null,
-    generatedMaterialSnapshot: EditorGeneratedMaterialAssetSnapshot | null
-  ): boolean {
-    if (!command) {
-      return false;
-    }
-
-    let hasExecuted = false;
-    const executed = commandStack.execute({
-      label: command.label,
-      execute: () => {
-        if (hasExecuted && generatedMaterialSnapshot) {
-          void restoreEditorGeneratedMaterialAsset({
-            projectFolder,
-            assetManifestStore,
-            snapshot: generatedMaterialSnapshot,
-          });
-        }
-        hasExecuted = true;
-        command.execute();
-        const entity = command.getEntity();
-        if (entity !== null) {
-          store.selectEntity(entity);
-        }
-      },
-      undo: () => {
-        command.undo();
-        if (generatedMaterialSnapshot) {
-          void cleanupEditorGeneratedMaterialAsset({
-            world,
-            projectFolder,
-            assetManifestStore,
-            thumbnailCache,
-            snapshot: generatedMaterialSnapshot,
-          });
-        }
-      },
-    });
-    return executed;
-  }
-
   async function handleAssetDrop(target: AssetDropTarget): Promise<boolean> {
     const action = resolveEditorDropAction(store.getDragIntent());
     if (
@@ -880,52 +810,19 @@ export function SceneHierarchy() {
       assetDropPayloadFromEditorSource(action.asset),
       target
     );
-    if (!operation || isAssetDropOperationReadOnly(operation)) {
-      return false;
-    }
-
-    const material = getEditorMaterialGraph(
-      assetManifestStore,
-      "default",
-      projectFolder.isOpen
-    );
-    const { textureMaterial, generatedMaterialSnapshot } =
-      await prepareAssetDropMaterial(operation);
-    const command = createAssetDropCommand(
+    return executeAssetDropOperation(
       world,
       hierarchy,
       operation,
       {
-        material,
         registry: world.registry,
-        assetManifestStore,
-        textureMaterial,
-      },
-    );
-    if (!command && generatedMaterialSnapshot) {
-      void cleanupEditorGeneratedMaterialAsset({
-        world,
         projectFolder,
         assetManifestStore,
         thumbnailCache,
-        snapshot: generatedMaterialSnapshot,
-      });
-    }
-    return executeAssetDropCommand(command, generatedMaterialSnapshot);
-  }
-
-  function isAssetDropOperationReadOnly(operation: AssetDropOperation): boolean {
-    switch (operation.kind) {
-      case "assign-model-asset":
-      case "assign-material":
-      case "assign-texture-material":
-        return !isEditorEditable(world, operation.entity);
-      case "create-model-entity":
-        return (
-          operation.parent !== undefined &&
-          !isEditorEditable(world, operation.parent)
-        );
-    }
+        executeCommand: (command) => commandStack.execute(command),
+        selectEntity: (entity) => store.selectEntity(entity),
+      }
+    );
   }
 
   function draggedEntityFromEvent(e: React.DragEvent): number | null {
