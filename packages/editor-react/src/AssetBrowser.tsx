@@ -63,7 +63,7 @@ import {
   type EditorDragIntentValue,
 } from "@fnayr/editor-core";
 import {
-  assetPathInFolder,
+  editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "./editorDropActions";
 import {
@@ -286,11 +286,6 @@ function hasAssetFileDrag(dataTransfer: DataTransfer): boolean {
   return Array.from(dataTransfer.types).includes(
     ASSET_BROWSER_FILE_DRAG_MIME
   );
-}
-
-function getAssetFileDragPath(dataTransfer: DataTransfer): string | null {
-  const path = dataTransfer.getData(ASSET_BROWSER_FILE_DRAG_MIME).trim();
-  return path && !path.includes("..") ? path : null;
 }
 
 function treeContainsFile(nodes: readonly TreeNode[], path: string): boolean {
@@ -2161,18 +2156,24 @@ export function AssetBrowser({
     if (!hasAssetFileDrag(event.dataTransfer)) {
       return;
     }
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "move";
-    store.setDragIntentTarget({
-      kind: "asset-browser-folder",
+    const target = {
+      kind: "asset-browser-folder" as const,
       path: targetFolderPath,
-      effect: "move",
+      effect: "move" as const,
       label: targetFolderPath
         ? `Move to ${fileNameForPath(targetFolderPath)}`
         : "Move to Assets",
       valid: true,
-    });
+    };
+    const intent = editorDragIntentFromDataTransfer(event.dataTransfer, target);
+    if (intent?.kind !== "asset" || !intent.path) {
+      store.clearDragIntentTarget();
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    store.beginDragIntent(intent);
   }
 
   function handleFolderMoveDragLeave(
@@ -2204,35 +2205,23 @@ export function AssetBrowser({
 
     if (action.kind === "move-asset") {
       void requestAssetMove(action.sourcePath, action.targetPath);
-      return;
     }
-
-    const sourcePath = getAssetFileDragPath(event.dataTransfer);
-    if (!sourcePath) {
-      return;
-    }
-
-    const targetPath = assetPathInFolder(sourcePath, targetFolderPath);
-    void requestAssetMove(sourcePath, targetPath);
   }
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (e.dataTransfer.types.includes("Files")) {
-      e.preventDefault();
-      e.dataTransfer.dropEffect = "copy";
-      store.beginDragIntent({
-        kind: "external-file",
-        source: "os",
-        label: "Import files",
-        effect: "copy",
-        target: {
-          kind: "asset-browser-root",
-          effect: "copy",
-          label: "Import files",
-          valid: true,
-        },
-      });
+    const target = {
+      kind: "asset-browser-root" as const,
+      effect: "copy" as const,
+      label: "Import files",
+      valid: true,
+    };
+    const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
+    if (intent?.kind !== "external-file") {
+      return;
     }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    store.beginDragIntent(intent);
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
@@ -2245,10 +2234,7 @@ export function AssetBrowser({
     e.preventDefault();
     const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
-    if (
-      (action.kind === "import-assets" || e.dataTransfer.files.length > 0) &&
-      e.dataTransfer.files.length > 0
-    ) {
+    if (action.kind === "import-assets" && e.dataTransfer.files.length > 0) {
       importFiles(e.dataTransfer.files);
     }
   };

@@ -1,9 +1,14 @@
 import type {
   EditorDragEffect,
   EditorDragIntentValue,
+  EditorDragIntentTarget,
   EditorDragTargetKind,
   EditorDragTargetPosition,
 } from "@fnayr/editor-core";
+import {
+  draggedAssetPayloadFromDataTransfer,
+  draggedAssetPayloadType,
+} from "@fnayr/editor-assets";
 
 export type EditorDroppedAssetSource = {
   path?: string;
@@ -11,6 +16,16 @@ export type EditorDroppedAssetSource = {
   assetType?: string | null;
   sub?: string;
   label?: string;
+};
+
+export type EditorDragDataTransfer = Pick<DataTransfer, "getData" | "types"> & {
+  files?: Pick<FileList, "length">;
+};
+
+export type EditorDragIntentFromDataTransferOptions = {
+  source?: string;
+  label?: string;
+  effect?: EditorDragEffect;
 };
 
 export type EditorDropAction =
@@ -105,6 +120,47 @@ export function assetPathInFolder(
   folderPath: string
 ): string {
   return [folderPath, fileNameForPath(sourcePath)].filter(Boolean).join("/");
+}
+
+function hasExternalFiles(dataTransfer: EditorDragDataTransfer): boolean {
+  return (
+    Array.from(dataTransfer.types).includes("Files") ||
+    (dataTransfer.files?.length ?? 0) > 0
+  );
+}
+
+export function editorDragIntentFromDataTransfer(
+  dataTransfer: EditorDragDataTransfer,
+  target: EditorDragIntentTarget,
+  options: EditorDragIntentFromDataTransferOptions = {}
+): EditorDragIntentValue | null {
+  if (hasExternalFiles(dataTransfer)) {
+    return {
+      kind: "external-file",
+      source: options.source ?? "os",
+      label: options.label ?? target.label,
+      effect: options.effect ?? "copy",
+      target,
+    };
+  }
+
+  const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
+  if (!payload) {
+    return null;
+  }
+
+  const assetType = payload.type ?? draggedAssetPayloadType(payload);
+  return {
+    kind: "asset",
+    source: options.source ?? "data-transfer",
+    ...(payload.path ? { path: payload.path } : {}),
+    ...(payload.uri ? { uri: payload.uri } : {}),
+    ...(assetType !== undefined ? { assetType } : {}),
+    ...(payload.sub ? { sub: payload.sub } : {}),
+    label: options.label ?? payload.label ?? target.label,
+    effect: options.effect ?? "copy",
+    target,
+  };
 }
 
 function none(reason: Extract<EditorDropAction, { kind: "none" }>["reason"]) {

@@ -1,10 +1,93 @@
 import { describe, expect, it } from "vitest";
+import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import {
   assetPathInFolder,
+  editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "./editorDropActions";
 
+function dataTransfer({
+  data = {},
+  filesLength = 0,
+  types = Object.keys(data),
+}: {
+  data?: Record<string, string>;
+  filesLength?: number;
+  types?: string[];
+}) {
+  return {
+    files: { length: filesLength },
+    getData: (type: string) => data[type] ?? "",
+    types,
+  };
+}
+
 describe("editor drop actions", () => {
+  it("adapts browser data transfer payloads into editor drag intent", () => {
+    const target = {
+      kind: "asset-ref" as const,
+      effect: "assign" as const,
+      label: "Assign texture",
+      valid: true,
+    };
+
+    expect(
+      editorDragIntentFromDataTransfer(
+        dataTransfer({
+          data: {
+            [FNAYR_ASSET_MIME]: JSON.stringify({
+              path: "textures/albedo.png",
+              uri: "asset:textures-albedo",
+              type: "texture",
+              label: "Albedo",
+            }),
+          },
+        }),
+        target
+      )
+    ).toEqual({
+      kind: "asset",
+      source: "data-transfer",
+      path: "textures/albedo.png",
+      uri: "asset:textures-albedo",
+      assetType: "texture",
+      label: "Albedo",
+      effect: "copy",
+      target,
+    });
+
+    expect(
+      editorDragIntentFromDataTransfer(
+        dataTransfer({
+          filesLength: 1,
+          types: ["Files"],
+        }),
+        target
+      )
+    ).toEqual({
+      kind: "external-file",
+      source: "os",
+      label: "Assign texture",
+      effect: "copy",
+      target,
+    });
+
+    expect(
+      editorDragIntentFromDataTransfer(
+        dataTransfer({
+          data: {
+            [assetTypeDragMime("material")!]: "1",
+          },
+        }),
+        target
+      )
+    ).toMatchObject({
+      kind: "asset",
+      assetType: "material",
+      target,
+    });
+  });
+
   it("resolves asset browser imports and moves", () => {
     expect(assetPathInFolder("textures/albedo.png", "materials")).toBe(
       "materials/albedo.png"

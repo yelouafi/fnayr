@@ -17,15 +17,11 @@ import {
 } from "../EditorReactContext";
 import { useAssetInspectionActions } from "../AssetInspectorContext";
 import {
-  FNAYR_ASSET_MIME,
   type AssetManifestStore,
-  draggedAssetPayloadFromDataTransfer,
-  draggedAssetPayloadType,
-  draggedAssetPayloadUri,
   inferAssetType,
   isTypeCompatible,
-  isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
+import type { EditorDragIntentValue } from "@fnayr/editor-core";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import {
   AssetStatusBadge,
@@ -36,7 +32,10 @@ import {
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
 } from "../AssetDiagnosticsBadge";
-import { resolveEditorDropAction } from "../editorDropActions";
+import {
+  editorDragIntentFromDataTransfer,
+  resolveEditorDropAction,
+} from "../editorDropActions";
 
 export type TextureRef = {
   kind: "asset";
@@ -196,15 +195,17 @@ export function TextureSlotField({ value, onChange }: Props) {
     return file ? isTypeCompatible("texture", inferAssetType(file.name)) : true;
   }
 
-  function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
-    const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
-    if (payload) {
-      return isDraggedAssetPayloadCompatible("texture", payload);
+  function isDragIntentCompatible(
+    intent: EditorDragIntentValue,
+    file: File | undefined
+  ): boolean {
+    if (intent.kind === "external-file") {
+      return isFileDropCompatible(file);
     }
-    if (dataTransfer.types.includes("Files")) {
-      return isFileDropCompatible(dataTransfer.files?.[0]);
+    if (intent.kind !== "asset") {
+      return false;
     }
-    return false;
+    return isTypeCompatible("texture", droppedAssetType(intent));
   }
 
   async function importFileToCatalog(file: File): Promise<string> {
@@ -242,30 +243,21 @@ export function TextureSlotField({ value, onChange }: Props) {
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (!isDataTransferCompatible(e.dataTransfer)) {
-      store.clearDragIntentTarget();
-      setDragOver(false);
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
     const target = {
       kind: "texture-slot" as const,
       effect: "assign" as const,
       label: "Assign texture",
       valid: true,
     };
-    if (e.dataTransfer.types.includes("Files")) {
-      store.beginDragIntent({
-        kind: "external-file",
-        source: "os",
-        label: target.label,
-        effect: "copy",
-        target,
-      });
-    } else {
-      store.setDragIntentTarget(target);
+    const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
+    if (!intent || !isDragIntentCompatible(intent, e.dataTransfer.files?.[0])) {
+      store.clearDragIntentTarget();
+      setDragOver(false);
+      return;
     }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    store.beginDragIntent(intent);
     setDragOver(true);
   };
 
@@ -308,24 +300,6 @@ export function TextureSlotField({ value, onChange }: Props) {
       }
     }
 
-    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
-      const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
-      if (payload) {
-        if (checkTypeWarning(draggedAssetPayloadType(payload))) return;
-        const nextUri = draggedAssetPayloadUri(payload);
-        if (nextUri) {
-          onChange(makeTextureRef(nextUri, payload.sub ?? ""));
-        } else {
-          setTypeWarning("Missing texture URI");
-        }
-        return;
-      }
-      setTypeWarning("Could not read texture asset");
-      return;
-    }
-
-    const file = e.dataTransfer.files?.[0];
-    if (file) await handleFile(file);
   };
 
   const openImporter = () => {

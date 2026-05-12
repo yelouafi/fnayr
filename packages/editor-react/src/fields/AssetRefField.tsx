@@ -19,16 +19,13 @@ import {
 } from "../EditorReactContext";
 import { useAssetInspectionActions } from "../AssetInspectorContext";
 import {
-  FNAYR_ASSET_MIME,
   type AssetManifestStore,
   type AssetType,
-  draggedAssetPayloadFromDataTransfer,
-  draggedAssetPayloadType,
-  draggedAssetPayloadUri,
   inferAssetType,
   isTypeCompatible,
   isDraggedAssetPayloadCompatible,
 } from "@fnayr/editor-assets";
+import type { EditorDragIntentValue } from "@fnayr/editor-core";
 import { upsertImportedFileAsset } from "@fnayr/editor-assets";
 import {
   AssetStatusBadge,
@@ -40,7 +37,10 @@ import {
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
 } from "../AssetDiagnosticsBadge";
-import { resolveEditorDropAction } from "../editorDropActions";
+import {
+  editorDragIntentFromDataTransfer,
+  resolveEditorDropAction,
+} from "../editorDropActions";
 
 type Props = {
   value: Record<string, unknown>;
@@ -349,19 +349,6 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     return file ? isTypeCompatible(assetType, inferAssetType(file.name)) : true;
   }
 
-  function isDataTransferCompatible(dataTransfer: DataTransfer): boolean {
-    const payload = draggedAssetPayloadFromDataTransfer(dataTransfer);
-    if (payload) {
-      return assetType
-        ? isDraggedAssetPayloadCompatible(assetType, payload)
-        : true;
-    }
-    if (dataTransfer.types.includes("Files")) {
-      return isFileDropCompatible(dataTransfer.files?.[0]);
-    }
-    return false;
-  }
-
   function checkTypeWarning(filename: string): boolean {
     return checkTypeWarningForType(inferAssetType(filename));
   }
@@ -396,6 +383,24 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       : !checkTypeWarningForType(droppedAssetType(payload));
   }
 
+  function isDragIntentCompatible(
+    intent: EditorDragIntentValue,
+    file: File | undefined
+  ): boolean {
+    if (intent.kind === "external-file") {
+      return isFileDropCompatible(file);
+    }
+    if (intent.kind !== "asset") {
+      return false;
+    }
+    return isDroppedAssetCompatible({
+      path: intent.path,
+      uri: intent.uri,
+      sub: intent.sub,
+      assetType: intent.assetType,
+    });
+  }
+
   function droppedAssetRef(payload: {
     path?: string;
     uri?: string;
@@ -404,7 +409,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     uri: string;
     sub: string;
   } {
-    let uri = draggedAssetPayloadUri(payload);
+    let uri = payload.uri ?? payload.path ?? "";
     const payloadSub = payload.sub ?? "";
 
     if (assetType === "mesh" && payload.path && payloadSub.startsWith("mesh/")) {
@@ -456,30 +461,21 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   };
 
   const handleDragOver = (e: React.DragEvent) => {
-    if (!isDataTransferCompatible(e.dataTransfer)) {
-      store.clearDragIntentTarget();
-      setDragOver(false);
-      return;
-    }
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
     const target = {
       kind: "asset-ref" as const,
       effect: "assign" as const,
       label: `Assign ${assetNoun}`,
       valid: true,
     };
-    if (e.dataTransfer.types.includes("Files")) {
-      store.beginDragIntent({
-        kind: "external-file",
-        source: "os",
-        label: target.label,
-        effect: "copy",
-        target,
-      });
-    } else {
-      store.setDragIntentTarget(target);
+    const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
+    if (!intent || !isDragIntentCompatible(intent, e.dataTransfer.files?.[0])) {
+      store.clearDragIntentTarget();
+      setDragOver(false);
+      return;
     }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    store.beginDragIntent(intent);
     setDragOver(true);
   };
 
@@ -543,55 +539,6 @@ export function AssetRefField({ value, schema, onChange }: Props) {
       }
     }
 
-    // Internal asset browser drop
-    if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
-      const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);
-      if (payload) {
-        if (
-          assetType
-            ? !isDraggedAssetPayloadCompatible(assetType, payload)
-            : checkTypeWarningForType(draggedAssetPayloadType(payload))
-        ) {
-          if (assetType) {
-            setTypeWarning(
-              `Expected ${assetType}, got ${draggedAssetPayloadType(payload)}`
-            );
-          }
-          return;
-        }
-        setTypeWarning(null);
-        const { uri, sub } = droppedAssetRef(payload);
-        if (!uri) {
-          setTypeWarning("Missing asset URI");
-          return;
-        }
-        manualUriEditRef.current = false;
-        onChange({
-          ...value,
-          uri,
-          sub,
-        });
-        return;
-      }
-      setTypeWarning("Could not read asset");
-      return;
-    }
-
-    // External file drop from OS
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      if (checkTypeWarning(file.name)) {
-        return;
-      }
-
-      try {
-        const uri = await importFileToCatalog(file);
-        manualUriEditRef.current = false;
-        onChange({ ...value, uri });
-      } catch (err) {
-        console.warn("Failed to import dropped file:", err);
-      }
-    }
   };
 
   function isExternalUrl(s: string): boolean {
