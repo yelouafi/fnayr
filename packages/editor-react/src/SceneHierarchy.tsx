@@ -70,7 +70,6 @@ import {
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
   getEditorMaterialGraph,
-  type DraggedAssetPayload,
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
 import {
@@ -93,9 +92,9 @@ import {
   type AssetDropTarget,
 } from "./assetDropOperations";
 import {
+  assetDropPayloadFromEditorSource,
   editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
-  type EditorDroppedAssetSource,
 } from "./editorDropActions";
 
 export type SceneEntityPreset = EntityTemplateSpec;
@@ -776,25 +775,13 @@ export function SceneHierarchy() {
     return e.dataTransfer.types.includes(FNAYR_ASSET_MIME);
   }
 
-  function assetDropPayloadFromSource(
-    asset: EditorDroppedAssetSource
-  ): DraggedAssetPayload {
-    return {
-      ...(asset.path ? { path: asset.path } : {}),
-      ...(asset.uri ? { uri: asset.uri } : {}),
-      ...(asset.sub ? { sub: asset.sub } : {}),
-      ...(asset.label ? { label: asset.label } : {}),
-      ...(asset.assetType !== undefined ? { type: asset.assetType } : {}),
-    };
-  }
-
   function assetDropPayloadFromIntent(
     intent: EditorDragIntentValue | null
-  ): DraggedAssetPayload | null {
+  ): ReturnType<typeof assetDropPayloadFromEditorSource> | null {
     if (intent?.kind !== "asset") {
       return null;
     }
-    const payload = assetDropPayloadFromSource({
+    const payload = assetDropPayloadFromEditorSource({
       path: intent.path,
       uri: intent.uri,
       assetType: intent.assetType,
@@ -890,7 +877,7 @@ export function SceneHierarchy() {
     }
     const operation = resolveAssetDropOperation(
       world,
-      assetDropPayloadFromSource(action.asset),
+      assetDropPayloadFromEditorSource(action.asset),
       target
     );
     if (!operation || isAssetDropOperationReadOnly(operation)) {

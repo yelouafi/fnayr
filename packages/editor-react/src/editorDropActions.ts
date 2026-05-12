@@ -8,6 +8,7 @@ import type {
 import {
   draggedAssetPayloadFromDataTransfer,
   draggedAssetPayloadType,
+  type DraggedAssetPayload,
 } from "@fnayr/editor-assets";
 
 export type EditorDroppedAssetSource = {
@@ -120,6 +121,18 @@ export function assetPathInFolder(
   folderPath: string
 ): string {
   return [folderPath, fileNameForPath(sourcePath)].filter(Boolean).join("/");
+}
+
+export function assetDropPayloadFromEditorSource(
+  asset: EditorDroppedAssetSource
+): DraggedAssetPayload {
+  return {
+    ...(asset.path ? { path: asset.path } : {}),
+    ...(asset.uri ? { uri: asset.uri } : {}),
+    ...(asset.sub ? { sub: asset.sub } : {}),
+    ...(asset.label ? { label: asset.label } : {}),
+    ...(asset.assetType !== undefined ? { type: asset.assetType } : {}),
+  };
 }
 
 function hasExternalFiles(dataTransfer: EditorDragDataTransfer): boolean {

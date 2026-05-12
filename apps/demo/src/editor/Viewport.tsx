@@ -6,12 +6,9 @@ import {
   viewportPointOnGroundPlane,
 } from "@fnayr/editor-three";
 import {
-  FNAYR_ASSET_MIME,
-  draggedAssetPayloadFromDataTransfer,
   draggedAssetPayloadType,
   droppedAssetEntityName,
   inferAssetType,
-  parseDraggedAssetPayload,
   getEditorMaterialGraph,
   upsertImportedFileAsset,
   type DraggedAssetPayload,
@@ -19,6 +16,7 @@ import {
 import {
   createEntityCommand,
   isEditorPickTarget,
+  type EditorDragIntentValue,
   type EntityCommandInput,
 } from "@fnayr/editor-core";
 import type { editorRegistry } from "./editorRegistry";
@@ -28,11 +26,15 @@ import {
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
 import {
+  assetDropPayloadFromEditorSource,
   createAssetDropCommand,
   createTextureDropMaterialGraph,
+  editorDragIntentFromDataTransfer,
   resolveAssetDropPreview,
   resolveAssetDropOperation,
+  resolveEditorDropAction,
   type AssetDropPreview,
+  type AssetDropTarget,
   useEditorDragIntent,
 } from "@fnayr/editor-react";
 
@@ -205,12 +207,6 @@ export function Viewport({ session }: Props) {
     };
   }, [session, resize]);
 
-  function assetDropPayloadFromEvent(
-    e: React.DragEvent
-  ): { path?: string; uri?: string; type?: string | null } | null {
-    return draggedAssetPayloadFromDataTransfer(e.dataTransfer);
-  }
-
   function viewportTargetEntityFromEvent(e: React.DragEvent): number | null {
     const pickedEntity = pickEntity(
       { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
@@ -224,15 +220,33 @@ export function Viewport({ session }: Props) {
       : null;
   }
 
-  function getViewportDropPreview(e: React.DragEvent): ViewportDropPreview | null {
-    const payload = assetDropPayloadFromEvent(e);
-    if (!payload) {
-      return e.dataTransfer.types.includes("Files")
-        ? { kind: "drop-file", effect: "create", label: "Drop file" }
-        : null;
+  function assetDropPayloadFromIntent(
+    intent: EditorDragIntentValue | null
+  ): DraggedAssetPayload | null {
+    if (intent?.kind !== "asset") {
+      return null;
+    }
+    const payload = assetDropPayloadFromEditorSource({
+      path: intent.path,
+      uri: intent.uri,
+      assetType: intent.assetType,
+      sub: intent.sub,
+      label: intent.label,
+    });
+    return payload.path || payload.uri || payload.type ? payload : null;
+  }
+
+  function getViewportDropPreview(
+    intent: EditorDragIntentValue | null,
+    targetEntity: number | null
+  ): ViewportDropPreview | null {
+    if (intent?.kind === "external-file") {
+      return { kind: "drop-file", effect: "create", label: "Drop file" };
     }
 
-    const targetEntity = viewportTargetEntityFromEvent(e);
+    const payload = assetDropPayloadFromIntent(intent);
+    if (!payload) return null;
+
     const operationPreview = resolveAssetDropPreview(
       session.world,
       payload,
@@ -256,6 +270,23 @@ export function Viewport({ session }: Props) {
     return null;
   }
 
+  function viewportTargetForDrag(
+    intent: EditorDragIntentValue,
+    targetEntity: number | null,
+    preview: ViewportDropPreview
+  ) {
+    const includeEntity =
+      targetEntity !== null &&
+      (intent.kind === "external-file" || preview.effect === "assign");
+    return {
+      kind: "viewport" as const,
+      ...(includeEntity ? { entity: targetEntity } : {}),
+      effect: preview.effect,
+      label: preview.label,
+      valid: true,
+    };
+  }
+
   function clearViewportDragIntent() {
     if (session.store.getDragIntent()?.kind === "external-file") {
       session.store.clearDragIntent();
@@ -265,125 +296,104 @@ export function Viewport({ session }: Props) {
   }
 
   const handleViewportDragOver = (e: React.DragEvent) => {
-    const preview = getViewportDropPreview(e);
-    if (!preview) {
+    const targetEntity = viewportTargetEntityFromEvent(e);
+    const draftTarget = {
+      kind: "viewport" as const,
+      ...(targetEntity !== null ? { entity: targetEntity } : {}),
+      effect: "create" as const,
+      label: "Drop asset",
+      valid: true,
+    };
+    const intent = editorDragIntentFromDataTransfer(
+      e.dataTransfer,
+      draftTarget
+    );
+    const preview = getViewportDropPreview(intent, targetEntity);
+    if (!intent || !preview) {
       clearViewportDragIntent();
       return;
     }
 
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
-    const targetEntity = viewportTargetEntityFromEvent(e);
-    const target = {
-      kind: "viewport" as const,
-      ...(targetEntity !== null ? { entity: targetEntity } : {}),
+    session.store.beginDragIntent({
+      ...intent,
+      label: intent.kind === "external-file" ? preview.label : intent.label,
       effect: preview.effect,
-      label: preview.label,
-      valid: true,
-    };
-    if (e.dataTransfer.types.includes("Files")) {
-      session.store.beginDragIntent({
-        kind: "external-file",
-        source: "os",
-        label: preview.label,
-        effect: preview.effect,
-        target,
-      });
-    } else {
-      session.store.setDragIntentTarget(target);
-    }
+      target: viewportTargetForDrag(intent, targetEntity, preview),
+    });
   };
 
   const handleViewportDragLeave = () => {
     clearViewportDragIntent();
   };
 
-  const handleViewportDrop = async (e: React.DragEvent) => {
-    e.preventDefault();
-    session.store.clearDragIntent();
-    const dropPosition = viewportPointOnGroundPlane({
-      camera: session.camera,
-      bounds: canvasRef.current.getBoundingClientRect(),
-      clientX: e.clientX,
-      clientY: e.clientY,
-    });
-    const pickedEntity = pickEntity(
-      { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
-      canvasRef.current,
-      session.camera,
-      session.binding
-    );
-
-    let uri: string | null = null;
-    let type: string | null = null;
+  async function externalFileAssetPayload(
+    file: File
+  ): Promise<DraggedAssetPayload> {
+    const type = inferAssetType(file.name);
     let name = "Imported Asset";
-    let assetPayload: DraggedAssetPayload | null = null;
+    let uri: string | null = null;
+    let payload: DraggedAssetPayload = {
+      path: file.name,
+      type,
+      label: droppedAssetEntityName({ path: file.name }),
+    };
 
-    // Internal asset browser drop
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    if (assetData) {
-      const parsed = parseDraggedAssetPayload(assetData);
-      if (parsed) {
-        assetPayload = parsed;
-        uri = parsed.uri ?? parsed.path ?? null;
-        type = parsed.type ?? null;
-        name = droppedAssetEntityName(parsed);
-      }
-    }
-
-    // External file drop from OS
-    if (!uri) {
-      const file = e.dataTransfer.files?.[0];
-      if (!file) return;
-      type = inferAssetType(file.name);
-      name = droppedAssetEntityName({ path: file.name });
-
-      if (session.projectFolder.isOpen) {
-        try {
-          const relativePath = await session.projectFolder.importFile(file);
-          uri = relativePath;
-          name = droppedAssetEntityName({ path: relativePath });
-          assetPayload = { path: relativePath, uri, type, label: name };
-          const entry = await upsertImportedFileAsset(
-            session.assetManifestStore,
-            relativePath,
-            file,
-            type
-          );
-          if (entry) {
-            await session.assetManifestStore.save();
-            uri = session.assetManifestStore.stableUriForEntry(entry);
-            assetPayload = { path: relativePath, uri, type, label: name };
-          }
-        } catch (err) {
-          console.warn("Failed to import dropped file:", err);
+    if (session.projectFolder.isOpen) {
+      try {
+        const relativePath = await session.projectFolder.importFile(file);
+        uri = relativePath;
+        name = droppedAssetEntityName({ path: relativePath });
+        payload = { path: relativePath, uri, type, label: name };
+        const entry = await upsertImportedFileAsset(
+          session.assetManifestStore,
+          relativePath,
+          file,
+          type
+        );
+        if (entry) {
+          await session.assetManifestStore.save();
+          uri = session.assetManifestStore.stableUriForEntry(entry);
+          payload = { path: relativePath, uri, type, label: name };
         }
-      }
-      if (!uri) {
-        uri = URL.createObjectURL(file);
-        assetPayload = { path: file.name, uri, type, label: name };
+      } catch (err) {
+        console.warn("Failed to import dropped file:", err);
       }
     }
 
-    if (!uri) return;
+    if (!uri) {
+      uri = URL.createObjectURL(file);
+      payload = { path: file.name, uri, type, label: payload.label };
+    }
 
+    return payload;
+  }
+
+  function viewportAssetDropTarget(
+    entity: number | undefined,
+    dropPosition: [number, number, number],
+    options: { createChild?: boolean } = {}
+  ): AssetDropTarget {
+    return entity !== undefined
+      ? {
+          kind: "entity",
+          entity,
+          ...(options.createChild ? { fallbackParent: entity } : {}),
+          transform: { position: dropPosition },
+        }
+      : {
+          kind: "root",
+          transform: { position: dropPosition },
+        };
+  }
+
+  async function executeViewportAssetDrop(
+    assetPayload: DraggedAssetPayload,
+    target: AssetDropTarget
+  ): Promise<boolean> {
     const { world, store, commandStack } = session;
-    const operation = assetPayload
-      ? resolveAssetDropOperation(
-          world,
-          assetPayload,
-          pickedEntity !== null && isEditorPickTarget(world, pickedEntity)
-            ? {
-                kind: "entity",
-                entity: pickedEntity,
-                transform: { position: dropPosition },
-              }
-            : {
-                kind: "root",
-                transform: { position: dropPosition },
-              }
-        )
-      : null;
+    const operation = resolveAssetDropOperation(world, assetPayload, target);
 
     if (operation) {
       const material = getEditorMaterialGraph(
@@ -426,10 +436,10 @@ export function Viewport({ session }: Props) {
             snapshot: generatedMaterialSnapshot,
           });
         }
-        return;
+        return false;
       }
       let hasExecuted = false;
-      commandStack.execute({
+      return commandStack.execute({
         label: command.label,
         execute: () => {
           if (hasExecuted && generatedMaterialSnapshot) {
@@ -459,13 +469,19 @@ export function Viewport({ session }: Props) {
           }
         },
       });
-      return;
     }
 
+    const uri = assetPayload.uri ?? assetPayload.path ?? null;
+    if (!uri) return false;
+
+    const type = draggedAssetPayloadType(assetPayload);
+    const name = droppedAssetEntityName(assetPayload);
+    const position =
+      target.transform?.position ?? ([0, 0, 0] as [number, number, number]);
     const components: EntityCommandInput<typeof editorRegistry>["components"] = {
       Meta: { name },
       Transform3D: {
-        position: dropPosition,
+        position,
         rotation: [0, 0, 0, 1],
         scale: [1, 1, 1],
       },
@@ -503,7 +519,7 @@ export function Viewport({ session }: Props) {
       components,
     });
     let hasExecuted = false;
-    commandStack.execute({
+    return commandStack.execute({
       label: command.label,
       execute: () => {
         if (hasExecuted && generatedMaterialSnapshot) {
@@ -533,6 +549,54 @@ export function Viewport({ session }: Props) {
         }
       },
     });
+  }
+
+  const handleViewportDrop = async (e: React.DragEvent) => {
+    e.preventDefault();
+    const action = resolveEditorDropAction(session.store.getDragIntent());
+    session.store.clearDragIntent();
+    const dropPosition = viewportPointOnGroundPlane({
+      camera: session.camera,
+      bounds: canvasRef.current.getBoundingClientRect(),
+      clientX: e.clientX,
+      clientY: e.clientY,
+    });
+
+    if (
+      action.kind === "create-entity-from-asset" &&
+      action.target === "viewport"
+    ) {
+      await executeViewportAssetDrop(
+        assetDropPayloadFromEditorSource(action.asset),
+        viewportAssetDropTarget(action.parent, dropPosition, {
+          createChild: action.parent !== undefined,
+        })
+      );
+      return;
+    }
+
+    if (
+      action.kind === "assign-asset-to-entity" &&
+      action.target === "viewport"
+    ) {
+      await executeViewportAssetDrop(
+        assetDropPayloadFromEditorSource(action.asset),
+        viewportAssetDropTarget(action.entity, dropPosition)
+      );
+      return;
+    }
+
+    if (
+      action.kind === "import-external-file" &&
+      action.targetKind === "viewport"
+    ) {
+      const file = e.dataTransfer.files?.[0];
+      if (!file) return;
+      await executeViewportAssetDrop(
+        await externalFileAssetPayload(file),
+        viewportAssetDropTarget(action.targetEntity, dropPosition)
+      );
+    }
   };
 
   return (

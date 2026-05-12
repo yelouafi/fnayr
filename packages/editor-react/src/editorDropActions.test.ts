@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { FNAYR_ASSET_MIME, assetTypeDragMime } from "@fnayr/editor-assets";
 import {
   assetPathInFolder,
+  assetDropPayloadFromEditorSource,
   editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "./editorDropActions";
@@ -23,6 +24,24 @@ function dataTransfer({
 }
 
 describe("editor drop actions", () => {
+  it("converts editor asset sources back to drop payloads", () => {
+    expect(
+      assetDropPayloadFromEditorSource({
+        path: "models/robot.glb",
+        uri: "asset:models-robot",
+        assetType: "glb",
+        sub: "node/Robot",
+        label: "Robot",
+      })
+    ).toEqual({
+      path: "models/robot.glb",
+      uri: "asset:models-robot",
+      type: "glb",
+      sub: "node/Robot",
+      label: "Robot",
+    });
+  });
+
   it("adapts browser data transfer payloads into editor drag intent", () => {
     const target = {
       kind: "asset-ref" as const,
