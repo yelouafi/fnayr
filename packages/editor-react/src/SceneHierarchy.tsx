@@ -394,15 +394,6 @@ export function canMutateHierarchyEntityTree(
   );
 }
 
-export function parseDraggedEntityId(raw: string): number | null {
-  const value = raw.trim();
-  if (!value) {
-    return null;
-  }
-  const parsed = Number(value);
-  return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
-}
-
 export function createSceneEntityComponents(
   preset: SceneEntityPreset,
   material: MaterialGraphData
@@ -429,7 +420,6 @@ export function SceneHierarchy() {
   );
   const [renamingEntity, setRenamingEntity] = useState<number | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [draggedEntity, setDraggedEntity] = useState<number | null>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   useEntities();
 
@@ -825,24 +815,24 @@ export function SceneHierarchy() {
     );
   }
 
-  function draggedEntityFromEvent(e: React.DragEvent): number | null {
-    if (draggedEntity !== null) {
-      return draggedEntity;
-    }
-    const raw = e.dataTransfer.getData("application/x-fnayr-entity");
-    return parseDraggedEntityId(raw);
-  }
-
-  function draggedEntitiesFromEvent(e: React.DragEvent): number[] {
-    const entity = draggedEntityFromEvent(e);
-    if (entity === null) {
+  function draggedHierarchyEntities(): number[] {
+    const intent = store.getDragIntent();
+    if (intent?.kind !== "entity") {
       return [];
     }
-    return actionEntities(entity);
+    const entities =
+      intent.entities && intent.entities.length > 0
+        ? intent.entities
+        : intent.entity !== undefined
+          ? [intent.entity]
+          : [];
+    return getTopLevelEntities(
+      hierarchy,
+      orderEntitiesByHierarchy(hierarchy, entities)
+    ).filter((entity) => world.isAlive(entity));
   }
 
   function clearDragState() {
-    setDraggedEntity(null);
     store.clearDragIntent();
   }
 
@@ -886,7 +876,7 @@ export function SceneHierarchy() {
       return;
     }
 
-    const entities = draggedEntitiesFromEvent(e);
+    const entities = draggedHierarchyEntities();
     if (
       entities.length === 0 ||
       !entities.every((entity) =>
@@ -925,16 +915,6 @@ export function SceneHierarchy() {
       return;
     }
 
-    const entities = draggedEntitiesFromEvent(e);
-    if (
-      entities.length > 0 &&
-      entities.every((entity) =>
-        canReparentEntity(world, hierarchy, entity, undefined)
-      )
-    ) {
-      e.preventDefault();
-      handleReparentEntities(entities, undefined);
-    }
     clearDragState();
   }
 
@@ -1084,7 +1064,6 @@ export function SceneHierarchy() {
               return;
             }
             e.stopPropagation();
-            setDraggedEntity(entity);
             store.beginDragIntent({
               kind: "entity",
               source: "hierarchy",
@@ -1094,7 +1073,7 @@ export function SceneHierarchy() {
               effect: "move",
             });
             e.dataTransfer.effectAllowed = "move";
-            e.dataTransfer.setData("application/x-fnayr-entity", String(entity));
+            e.dataTransfer.setData("text/plain", label);
           }}
           onDragEnd={clearDragState}
           onDragOver={(e) => {
@@ -1135,7 +1114,7 @@ export function SceneHierarchy() {
               return;
             }
 
-            const draggedEntities = draggedEntitiesFromEvent(e);
+            const draggedEntities = draggedHierarchyEntities();
             if (
               draggedEntities.length === 0 ||
               draggedEntities.includes(entity)
@@ -1199,7 +1178,6 @@ export function SceneHierarchy() {
               return;
             }
 
-            const draggedEntities = draggedEntitiesFromEvent(e);
             e.stopPropagation();
             const action = resolveEditorDropAction(store.getDragIntent());
             if (
@@ -1223,34 +1201,6 @@ export function SceneHierarchy() {
               return;
             }
 
-            const currentTarget = store.getDragIntent()?.target;
-            const position =
-              currentTarget?.kind === "hierarchy-entity" &&
-              currentTarget.entity === entity &&
-              currentTarget.position
-                ? currentTarget.position
-                : getEntityDropPosition(e);
-            if (
-              draggedEntities.length > 0 &&
-              position === "inside" &&
-              !draggedEntities.includes(entity) &&
-              draggedEntities.every((child) =>
-                canReparentEntity(world, hierarchy, child, entity)
-              )
-            ) {
-              e.preventDefault();
-              handleReparentEntities(draggedEntities, entity);
-            } else if (
-              draggedEntities.length > 0 &&
-              position !== "inside" &&
-              !draggedEntities.includes(entity) &&
-              draggedEntities.every((child) =>
-                canReorderEntity(world, hierarchy, child, entity)
-              )
-            ) {
-              e.preventDefault();
-              handleReorderEntities(draggedEntities, entity, position);
-            }
             clearDragState();
           }}
         >

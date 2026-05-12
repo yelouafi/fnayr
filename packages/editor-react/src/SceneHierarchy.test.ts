@@ -21,7 +21,6 @@ import {
   getHierarchyEntityRange,
   getRootEntities,
   getTopLevelEntities,
-  parseDraggedEntityId,
 } from "./SceneHierarchy";
 
 const registry = {
@@ -173,14 +172,6 @@ describe("SceneHierarchy helpers", () => {
     expect(canMutateHierarchyEntityTree(world, hierarchy, child)).toBe(true);
     expect(canReparentEntity(world, hierarchy, child, sibling)).toBe(true);
     expect(canReorderEntity(world, hierarchy, child, sibling)).toBe(true);
-  });
-
-  it("parses dragged entity ids without treating empty payloads as entity zero", () => {
-    expect(parseDraggedEntityId("0")).toBe(0);
-    expect(parseDraggedEntityId(" 12 ")).toBe(12);
-    expect(parseDraggedEntityId("")).toBeNull();
-    expect(parseDraggedEntityId("not-an-entity")).toBeNull();
-    expect(parseDraggedEntityId("-1")).toBeNull();
   });
 
   it("derives hierarchy ranges and top-level selected entities", () => {
