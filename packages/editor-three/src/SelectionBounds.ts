@@ -1,8 +1,13 @@
 import * as THREE from "three";
-import type { ComponentRegistry } from "@fnayr/ecs";
+import type { ComponentRegistry, EcsWorld } from "@fnayr/ecs";
 import type { RenderRuntime as ThreeBinding } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import type { EditorStore } from "@fnayr/editor-core";
+import {
+  EDITOR_SELECTED,
+  getEditorSelectedEntities,
+  hasEditorComponentType,
+  type EditorStore,
+} from "@fnayr/editor-core";
 
 const tempBox = new THREE.Box3();
 const tempLocalBox = new THREE.Box3();
@@ -154,7 +159,8 @@ export class SelectionBounds<R extends ComponentRegistry> {
 
   constructor(
     private readonly binding: ThreeBinding<R>,
-    private readonly store: EditorStore<R>
+    private readonly store: EditorStore<R>,
+    private readonly world?: EcsWorld<R>
   ) {
     this.unsubscribe = store.subscribeSelection(() => this.syncToSelection());
     this.syncToSelection();
@@ -286,8 +292,11 @@ export class SelectionBounds<R extends ComponentRegistry> {
   }
 
   private getSelectedObjects(): THREE.Object3D[] {
-    return this.store
-      .getSelectedEntities()
+    const entities =
+      this.world && hasEditorComponentType(this.world, EDITOR_SELECTED)
+        ? getEditorSelectedEntities(this.world)
+        : this.store.getSelectedEntities();
+    return entities
       .map((entity) => this.binding.get(entity))
       .filter((object): object is THREE.Object3D => object != null);
   }

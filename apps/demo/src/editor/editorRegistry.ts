@@ -1,5 +1,9 @@
 import { defineSchema, s } from "@fnayr/ecs";
 import {
+  editorStateRegistry,
+  editorStateResources,
+} from "@fnayr/editor-core";
+import {
   ActiveCamera,
   AmbientLight,
   Background,
@@ -54,11 +58,13 @@ export const LoadingState = defineSchema(
 );
 
 export const editorResources = {
+  ...editorStateResources,
   LoadingState,
   RendererSettings,
 } as const;
 
 export const editorRegistry = {
+  ...editorStateRegistry,
   Meta,
   Transform3D,
   MeshRenderer,

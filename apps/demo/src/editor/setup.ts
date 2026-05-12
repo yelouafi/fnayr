@@ -326,7 +326,7 @@ export async function createEditorSession(canvas: HTMLCanvasElement): Promise<Ed
     camera,
     canvas
   );
-  const selectionBounds = new SelectionBounds(binding, store);
+  const selectionBounds = new SelectionBounds(binding, store, world);
   const controls = new EditorCameraControls(camera, canvas);
   controls.attach();
 

@@ -16,6 +16,7 @@ import {
   createSetComponentSnapshotsCommand,
 } from "./commands";
 import { testRegistry } from "./test-registry.test-utils";
+import { EDITOR_SELECTED } from "./editor-state";
 
 function createHarness() {
   const world = createWorld(testRegistry);
@@ -476,6 +477,7 @@ describe("EditorCommandStack", () => {
     const grandchild = world.createEntity();
     world.setComponent(targetParent, "Meta", { name: "Target" });
     world.setComponent(parent, "Meta", { name: "Parent" });
+    world.setComponent(parent, EDITOR_SELECTED);
     world.setComponent(parent, "Transform3D", {
       position: [1, 2, 3],
       rotation: [0, 0, 0, 1],
@@ -522,6 +524,7 @@ describe("EditorCommandStack", () => {
     expect(world.getComponent(duplicateParent!, "Transform3D")).toEqual(
       world.getComponent(parent, "Transform3D")
     );
+    expect(world.hasComponent(duplicateParent!, EDITOR_SELECTED)).toBe(false);
 
     const duplicateTransform = world.getMut(duplicateParent!, "Transform3D");
     (duplicateTransform!.position as unknown as number[])[0] = 9;

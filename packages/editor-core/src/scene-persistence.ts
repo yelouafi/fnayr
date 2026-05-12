@@ -9,6 +9,7 @@ import {
   type ValidationIssue,
   type WorldJson,
 } from "@fnayr/ecs";
+import { shouldPersistEditorComponent } from "./editor-state";
 
 export type ReplaceEditorSceneResult = {
   issues: ValidationIssue[];
@@ -38,6 +39,17 @@ function stripRuntimeResources(json: unknown): unknown {
   return sceneJson;
 }
 
+function stripSessionComponents<R extends ComponentRegistry>(
+  registry: R,
+  components: ComponentMap
+): ComponentMap {
+  return Object.fromEntries(
+    Object.entries(components).filter(([componentName]) =>
+      shouldPersistEditorComponent(registry, componentName)
+    )
+  );
+}
+
 export function serializeEditorScene<R extends ComponentRegistry>(
   registry: R,
   world: EcsWorld<R>,
@@ -45,6 +57,12 @@ export function serializeEditorScene<R extends ComponentRegistry>(
 ): WorldJson {
   const { json } = worldToJson(registry, world, { hierarchy });
   const { resources: _resources, ...sceneJson } = json;
+  for (const entity of sceneJson.entities) {
+    entity.components = stripSessionComponents(
+      registry,
+      entity.components
+    ) as typeof entity.components;
+  }
   return sceneJson;
 }
 
@@ -77,7 +95,10 @@ export function replaceEditorScene<R extends ComponentRegistry>(
           entityData.unknownComponents
         )
       : entityData.components;
-    for (const [componentName, componentValue] of Object.entries(components)) {
+    const loadableComponents = stripSessionComponents(registry, components);
+    for (const [componentName, componentValue] of Object.entries(
+      loadableComponents
+    )) {
       if (componentValue !== undefined) {
         world.setComponent(
           newEntity,

@@ -12,9 +12,14 @@ import type {
 import type { EditorStore } from "@fnayr/editor-core";
 import type { EditorCommandStack } from "@fnayr/editor-core";
 import {
+  EDITOR_SELECTED,
   cloneTransform3D,
   createSetComponentSnapshotCommand,
   createSetComponentSnapshotsCommand,
+  getEditorPrimarySelectedEntity,
+  getEditorTransformTargetEntities,
+  hasEditorComponentType,
+  isEditorTransformTarget,
 } from "@fnayr/editor-core";
 import { EDITOR_LAYER } from "./editorConstants";
 
@@ -245,7 +250,7 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
   tick(): void {
     if (this._attachedEntity == null) {
       // An entity may be selected but not yet attached (e.g. async model load).
-      if (this.store.getSelectedEntities().length > 0) {
+      if (this.getSelectedTransformTargets().length > 0) {
         this.syncToSelection();
       }
       return;
@@ -272,9 +277,9 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
       return;
     }
 
-    const entities = this.store
-      .getSelectedEntities()
-      .filter((entity) => this.world.isAlive(entity) && this.binding.get(entity));
+    const entities = this.getSelectedTransformTargets().filter(
+      (entity) => this.world.isAlive(entity) && this.binding.get(entity)
+    );
 
     if (entities.length === 0) {
       this.controls.detach();
@@ -291,7 +296,9 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
         return;
       }
       this.controls.attach(this.groupPivot);
-      this._attachedEntity = this.store.getSelectedEntity();
+      this._attachedEntity = hasEditorComponentType(this.world, EDITOR_SELECTED)
+        ? getEditorPrimarySelectedEntity(this.world)
+        : this.store.getSelectedEntity();
       this._attachedEntities = entities;
       return;
     }
@@ -308,6 +315,15 @@ export class GizmoManager<R extends ComponentRegistry = ComponentRegistry> {
     this.controls.attach(obj);
     this._attachedEntity = entity;
     this._attachedEntities = [entity];
+  }
+
+  private getSelectedTransformTargets(): number[] {
+    if (hasEditorComponentType(this.world, EDITOR_SELECTED)) {
+      return getEditorTransformTargetEntities(this.world);
+    }
+    return this.store
+      .getSelectedEntities()
+      .filter((entity) => isEditorTransformTarget(this.world, entity));
   }
 
   private beginTransformDrag(): void {

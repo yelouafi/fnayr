@@ -1,5 +1,21 @@
-import type { EcsWorld } from "@fnayr/ecs";
-import type { ComponentRegistry, ResourceRegistry } from "@fnayr/ecs";
+import type {
+  ComponentRegistry,
+  ComponentType,
+  EcsWorld,
+  ResourceRegistry,
+} from "@fnayr/ecs";
+import {
+  EDITOR_SELECTED,
+  getEditorFocusedComponentType,
+  getEditorPrimarySelectedEntity,
+  getEditorSelectedEntities,
+  getEditorSelectionState,
+  hasEditorComponentType,
+  isEditorSelectable,
+  setEditorSelectionState,
+  shouldDirtyEditorComponent,
+  shouldNotifyEntityListForComponent,
+} from "./editor-state";
 
 /**
  * Push-based store that bridges ECS world changes to React via useSyncExternalStore.
@@ -21,55 +37,45 @@ export class EditorStore<
   private sceneName: string | null = null;
   private sceneDirty = false;
   private dirtySuppressionDepth = 0;
+  private selectionMutationDepth = 0;
   private readonly unsubComponentChanged: () => void;
   private readonly unsubEntityDestroyed: () => void;
 
   constructor(private readonly world: EcsWorld<R, Res>) {
     this.unsubComponentChanged = world.onComponentChanged(
-      (entity: number, _type: string) => {
-        if (this.selectedEntities.includes(entity)) {
+      (entity: number, type: string) => {
+        if (type === EDITOR_SELECTED && this.selectionMutationDepth === 0) {
+          this.syncSelectionFromWorld();
+          this.selectionVersion++;
+          this.notifySelection();
+        } else if (
+          this.selectionMutationDepth === 0 &&
+          this.selectedEntities.includes(entity)
+        ) {
           this.selectionVersion++;
           this.notifySelection();
         }
-        // Component add/remove also affects entity tree display
-        this.entityVersion++;
-        this.notifyEntities();
-        this.markDirty();
+        if (shouldNotifyEntityListForComponent(this.world.registry, type)) {
+          this.entityVersion++;
+          this.notifyEntities();
+        }
+        if (shouldDirtyEditorComponent(this.world.registry, type)) {
+          this.markDirty();
+        }
       }
     );
 
     this.unsubEntityDestroyed = world.onEntityDestroyed((entity: number) => {
-      if (this.selectedEntities.includes(entity)) {
-        this.selectedEntities = this.selectedEntities.filter(
-          (selected) => selected !== entity
+      if (
+        this.selectedEntities.includes(entity) ||
+        entity === this.selectedEntity
+      ) {
+        const previousPrimary = this.selectedEntity;
+        this.applySelection(
+          this.selectedEntities.filter((selected) => selected !== entity),
+          previousPrimary === entity ? null : this.selectedComponentType,
+          previousPrimary === entity ? undefined : previousPrimary
         );
-        this.selectedEntity =
-          this.selectedEntity === entity
-            ? (this.selectedEntities[this.selectedEntities.length - 1] ?? null)
-            : this.selectedEntity;
-        if (this.selectedEntity === null) {
-          this.selectedComponentType = null;
-        }
-        if (
-          this.selectedEntity !== null &&
-          !this.selectedEntities.includes(this.selectedEntity)
-        ) {
-          this.selectedEntity =
-            this.selectedEntities[this.selectedEntities.length - 1] ?? null;
-        }
-        if (this.selectedEntities.length === 0) {
-          this.selectedEntity = null;
-        }
-        if (this.selectedEntity === null) {
-          this.selectedComponentType = null;
-        }
-        this.selectionVersion++;
-        this.notifySelection();
-      } else if (entity === this.selectedEntity) {
-        this.selectedEntity = this.selectedEntities[0] ?? null;
-        this.selectedComponentType = null;
-        this.selectionVersion++;
-        this.notifySelection();
       }
       this.entityVersion++;
       this.notifyEntities();
@@ -78,14 +84,17 @@ export class EditorStore<
   }
 
   getSelectedEntity(): number | null {
+    this.syncSelectionFromWorld();
     return this.selectedEntity;
   }
 
   getSelectedEntities(): readonly number[] {
+    this.syncSelectionFromWorld();
     return this.selectedEntities;
   }
 
   isEntitySelected(entity: number): boolean {
+    this.syncSelectionFromWorld();
     return this.selectedEntities.includes(entity);
   }
 
@@ -96,18 +105,18 @@ export class EditorStore<
     ) {
       return;
     }
-    this.selectedEntity = entity;
-    this.selectedEntities = entity === null ? [] : [entity];
-    this.selectedComponentType = null;
-    this.selectionVersion++;
-    this.notifySelection();
+    this.applySelection(entity === null ? [] : [entity], null);
   }
 
   selectEntities(entities: readonly number[]): void {
     const next: number[] = [];
     const seen = new Set<number>();
     for (const entity of entities) {
-      if (!this.world.isAlive(entity) || seen.has(entity)) {
+      if (
+        !this.world.isAlive(entity) ||
+        !isEditorSelectable(this.world, entity) ||
+        seen.has(entity)
+      ) {
         continue;
       }
       seen.add(entity);
@@ -123,11 +132,7 @@ export class EditorStore<
       return;
     }
 
-    this.selectedEntity = nextPrimary;
-    this.selectedEntities = next;
-    this.selectedComponentType = null;
-    this.selectionVersion++;
-    this.notifySelection();
+    this.applySelection(next, null);
   }
 
   addEntityToSelection(entity: number): void {
@@ -138,36 +143,21 @@ export class EditorStore<
       if (this.selectedEntity === entity) {
         return;
       }
-      this.selectedEntity = entity;
-      this.selectedComponentType = null;
-      this.selectionVersion++;
-      this.notifySelection();
+      this.applySelection(this.selectedEntities, null, entity);
       return;
     }
-    this.selectedEntities = [...this.selectedEntities, entity];
-    this.selectedEntity = entity;
-    this.selectedComponentType = null;
-    this.selectionVersion++;
-    this.notifySelection();
+    this.applySelection([...this.selectedEntities, entity], null);
   }
 
   removeEntityFromSelection(entity: number): void {
     if (!this.selectedEntities.includes(entity)) {
       return;
     }
-    this.selectedEntities = this.selectedEntities.filter(
-      (selected) => selected !== entity
+    this.applySelection(
+      this.selectedEntities.filter((selected) => selected !== entity),
+      null,
+      this.selectedEntity === entity ? undefined : this.selectedEntity
     );
-    this.selectedEntity =
-      this.selectedEntity === entity
-        ? (this.selectedEntities[this.selectedEntities.length - 1] ?? null)
-        : this.selectedEntity;
-    if (this.selectedEntities.length === 0) {
-      this.selectedEntity = null;
-    }
-    this.selectedComponentType = null;
-    this.selectionVersion++;
-    this.notifySelection();
   }
 
   toggleEntitySelection(entity: number): void {
@@ -182,14 +172,11 @@ export class EditorStore<
     if (!this.world.isAlive(entity)) {
       return;
     }
-    this.selectedEntity = entity;
-    this.selectedEntities = [entity];
-    this.selectedComponentType = componentType;
-    this.selectionVersion++;
-    this.notifySelection();
+    this.applySelection([entity], componentType);
   }
 
   getSelectedComponentType(): string | null {
+    this.syncSelectionFromWorld();
     return this.selectedComponentType;
   }
 
@@ -197,9 +184,7 @@ export class EditorStore<
     if (this.selectedComponentType === null) {
       return;
     }
-    this.selectedComponentType = null;
-    this.selectionVersion++;
-    this.notifySelection();
+    this.applySelection(this.selectedEntities, null, this.selectedEntity);
   }
 
   getSelectionSnapshot = (): number => {
@@ -335,5 +320,119 @@ export class EditorStore<
     for (const listener of this.sceneListeners) {
       listener();
     }
+  }
+
+  private syncSelectionFromWorld(): void {
+    const hasSelectionComponent = hasEditorComponentType(
+      this.world,
+      EDITOR_SELECTED
+    );
+    const selectionState = getEditorSelectionState(this.world);
+    if (!hasSelectionComponent && !selectionState) {
+      return;
+    }
+    const selectedEntities = getEditorSelectedEntities(this.world);
+    const selectedEntity = selectionState
+      ? getEditorPrimarySelectedEntity(this.world)
+      : this.selectedEntity !== null &&
+          selectedEntities.includes(this.selectedEntity)
+        ? this.selectedEntity
+        : (selectedEntities[selectedEntities.length - 1] ?? null);
+    const selectedComponentType = selectionState
+      ? getEditorFocusedComponentType(this.world)
+      : this.selectedComponentType;
+    const sameSelection =
+      this.selectedEntity === selectedEntity &&
+      this.selectedComponentType === selectedComponentType &&
+      this.selectedEntities.length === selectedEntities.length &&
+      this.selectedEntities.every(
+        (entity, index) => entity === selectedEntities[index]
+      );
+    if (sameSelection) {
+      return;
+    }
+    this.selectedEntities = selectedEntities;
+    this.selectedEntity = selectedEntity;
+    this.selectedComponentType = selectedComponentType;
+  }
+
+  private applySelection(
+    entities: readonly number[],
+    focusedComponentType: string | null,
+    primaryOverride?: number | null
+  ): void {
+    const next: number[] = [];
+    const seen = new Set<number>();
+    for (const entity of entities) {
+      if (
+        !this.world.isAlive(entity) ||
+        !isEditorSelectable(this.world, entity) ||
+        seen.has(entity)
+      ) {
+        continue;
+      }
+      seen.add(entity);
+      next.push(entity);
+    }
+
+    const nextPrimary =
+      primaryOverride === null
+        ? null
+        : primaryOverride !== undefined &&
+            next.includes(primaryOverride) &&
+            this.world.isAlive(primaryOverride)
+          ? primaryOverride
+          : (next[next.length - 1] ?? null);
+    const nextFocusedComponentType = focusedComponentType;
+    const unchanged =
+      this.selectedEntity === nextPrimary &&
+      this.selectedComponentType === nextFocusedComponentType &&
+      this.selectedEntities.length === next.length &&
+      this.selectedEntities.every((entity, index) => entity === next[index]);
+    if (unchanged) {
+      return;
+    }
+
+    const previous = this.selectedEntities;
+    const nextSet = new Set(next);
+    const previousSet = new Set(previous);
+    this.selectionMutationDepth++;
+    try {
+      if (hasEditorComponentType(this.world, EDITOR_SELECTED)) {
+        const selectedType = EDITOR_SELECTED as ComponentType<R>;
+        for (const entity of previous) {
+          if (
+            !nextSet.has(entity) &&
+            this.world.isAlive(entity) &&
+            this.world.hasComponent(entity, selectedType)
+          ) {
+            this.world.removeComponent(entity, selectedType);
+          }
+        }
+        for (const entity of next) {
+          if (
+            !previousSet.has(entity) ||
+            !this.world.hasComponent(entity, selectedType)
+          ) {
+            this.world.setComponent(entity, selectedType);
+          }
+        }
+      }
+      setEditorSelectionState(this.world, {
+        order: next,
+        ...(nextPrimary !== null ? { primary: nextPrimary } : {}),
+        ...(nextFocusedComponentType !== null
+          ? { focusedComponentType: nextFocusedComponentType }
+          : {}),
+      });
+    } finally {
+      this.selectionMutationDepth--;
+    }
+
+    this.selectedEntity = nextPrimary;
+    this.selectedEntities = next;
+    this.selectedComponentType = nextFocusedComponentType;
+    this.selectionVersion++;
+    this.notifySelection();
   }
 }

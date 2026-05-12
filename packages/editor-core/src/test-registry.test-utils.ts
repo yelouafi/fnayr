@@ -1,4 +1,5 @@
 import { s } from "@fnayr/ecs";
+import { editorStateRegistry, editorStateResources } from "./editor-state";
 
 const vec3 = s.tuple([
   s.number({ finite: true }),
@@ -14,6 +15,7 @@ const quat = s.tuple([
 ]);
 
 export const testRegistry = {
+  ...editorStateRegistry,
   Meta: s.object({
     name: s.string({ default: "" }),
   }),
@@ -34,6 +36,7 @@ export const testRegistry = {
 } as const;
 
 export const testResources = {
+  ...editorStateResources,
   LoadingState: s.object({
     pending: s.number({ integer: true, default: 0 }),
     ready: s.number({ integer: true, default: 0 }),

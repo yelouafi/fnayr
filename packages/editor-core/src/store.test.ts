@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWorld } from "@fnayr/ecs";
 import { EditorStore } from "./store";
 import { testRegistry, testResources } from "./test-registry.test-utils";
+import { EDITOR_SELECTED, EDITOR_SELECTION } from "./editor-state";
 
 function stubLocalStorage() {
   const values = new Map<string, string>();
@@ -51,6 +52,11 @@ describe("EditorStore scene dirty state", () => {
 
     store.selectEntity(entity);
     expect(store.isSceneDirty()).toBe(false);
+    expect(world.hasComponent(entity, EDITOR_SELECTED)).toBe(true);
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: entity,
+      order: [entity],
+    });
 
     world.setResource("LoadingState", {
       pending: 1,
@@ -60,6 +66,60 @@ describe("EditorStore scene dirty state", () => {
       blockGameplay: false,
     });
     expect(store.isSceneDirty()).toBe(false);
+
+    store.dispose();
+  });
+
+  it("stores selection membership as ECS tags and keeps primary order in a resource", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const first = world.createEntity();
+    const second = world.createEntity();
+    const third = world.createEntity();
+    world.setComponent(third, "EditorSelectable", {
+      enabled: false,
+      priority: 0,
+    });
+
+    store.selectEntities([first, third, second, first]);
+    expect(world.hasComponent(first, EDITOR_SELECTED)).toBe(true);
+    expect(world.hasComponent(second, EDITOR_SELECTED)).toBe(true);
+    expect(world.hasComponent(third, EDITOR_SELECTED)).toBe(false);
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: second,
+      order: [first, second],
+    });
+
+    world.setComponent(third, "EditorSelectable", {
+      enabled: true,
+      priority: 0,
+    });
+    store.addEntityToSelection(third);
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: third,
+      order: [first, second, third],
+    });
+
+    store.focusEntityComponent(first, "Meta");
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: first,
+      order: [first],
+      focusedComponentType: "Meta",
+    });
+
+    store.clearSelectedComponentType();
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: first,
+      order: [first],
+    });
+
+    store.selectEntity(null);
+    expect(world.hasComponent(first, EDITOR_SELECTED)).toBe(false);
+    expect(world.hasComponent(second, EDITOR_SELECTED)).toBe(false);
+    expect(world.hasComponent(third, EDITOR_SELECTED)).toBe(false);
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({ order: [] });
 
     store.dispose();
   });

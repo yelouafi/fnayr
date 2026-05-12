@@ -6,8 +6,13 @@ import {
   threeEngineRegistry,
 } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import { EditorStore } from "@fnayr/editor-core";
+import { EditorStore, editorStateRegistry } from "@fnayr/editor-core";
 import { SelectionBounds } from "./SelectionBounds";
+
+const testRegistry = {
+  ...editorStateRegistry,
+  ...threeEngineRegistry,
+} as const;
 
 function selectionHelpers(scene: THREE.Scene): THREE.Object3D[] {
   const helpers: THREE.Object3D[] = [];
@@ -47,10 +52,10 @@ function createFullySkinnedBox(width: number): THREE.SkinnedMesh {
 
 describe("SelectionBounds", () => {
   it("adds editor-layer bounds for the selected render object", () => {
-    const world = createWorld(threeEngineRegistry);
+    const world = createWorld(testRegistry);
     const binding = new ThreeBinding(world);
     const store = new EditorStore(world);
-    const bounds = new SelectionBounds(binding, store);
+    const bounds = new SelectionBounds(binding, store, world);
     const entity = world.createEntity();
     const mesh = new THREE.Mesh(
       new THREE.BoxGeometry(1, 1, 1),

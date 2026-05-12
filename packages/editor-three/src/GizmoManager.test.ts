@@ -6,9 +6,14 @@ import {
   threeEngineRegistry,
 } from "@fnayr/three-engine";
 import { EDITOR_LAYER } from "./editorConstants";
-import { EditorCommandStack } from "@fnayr/editor-core";
+import { EditorCommandStack, editorStateRegistry } from "@fnayr/editor-core";
 import { EditorStore } from "@fnayr/editor-core";
 import { GizmoManager } from "./GizmoManager";
+
+const testRegistry = {
+  ...editorStateRegistry,
+  ...threeEngineRegistry,
+} as const;
 
 type GizmoInternals = {
   controls: {
@@ -46,7 +51,7 @@ function createCanvas(): HTMLCanvasElement {
 }
 
 function createHarness() {
-  const world = createWorld(threeEngineRegistry);
+  const world = createWorld(testRegistry);
   const binding = new ThreeBinding(world);
   const store = new EditorStore(world);
   const commandStack = new EditorCommandStack(store);
@@ -180,6 +185,29 @@ describe("GizmoManager", () => {
       0, 0, 0,
     ]);
     expect(store.isSceneDirty()).toBe(false);
+
+    disposeHarness(harness);
+  });
+
+  it("does not attach transform controls to locked selected entities", () => {
+    const harness = createHarness();
+    const { binding, controls, gizmo, store, world } = harness;
+    const entity = world.createEntity();
+    const object = new THREE.Object3D();
+    world.setComponent(entity, "Transform3D", {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0, 1],
+      scale: [1, 1, 1],
+    });
+    world.setComponent(entity, "EditorLocked");
+    binding.set(entity, object);
+
+    store.selectEntity(entity);
+    gizmo.tick();
+
+    expect(gizmo.attachedEntity).toBeNull();
+    expect(gizmo.attachedEntities).toEqual([]);
+    expect(controls.object).toBeUndefined();
 
     disposeHarness(harness);
   });

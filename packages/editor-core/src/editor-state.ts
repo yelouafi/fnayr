@@ -1,0 +1,276 @@
+import {
+  defineSchema,
+  s,
+  type ComponentRegistry,
+  type ComponentType,
+  type EcsWorld,
+  type ResourceRegistry,
+} from "@fnayr/ecs";
+
+export const EDITOR_SELECTED = "EditorSelected";
+export const EDITOR_SELECTABLE = "EditorSelectable";
+export const EDITOR_LOCKED = "EditorLocked";
+export const EDITOR_HIDDEN = "EditorHidden";
+export const EDITOR_SELECTION = "EditorSelection";
+
+const sessionMeta = {
+  scope: "editor",
+  persistence: "session",
+  dirty: false,
+  affectsEntityList: false,
+} as const;
+
+const authoringMeta = {
+  scope: "editor",
+  persistence: "authoring",
+  dirty: true,
+} as const;
+
+export const EditorSelected = defineSchema({
+  type: "tag",
+  meta: sessionMeta,
+});
+
+export const EditorSelectable = defineSchema(
+  s.object(
+    {
+      enabled: s.boolean({ default: true }),
+      priority: s.number({ default: 0 }),
+    },
+    { meta: authoringMeta }
+  )
+);
+
+export const EditorLocked = defineSchema({
+  type: "tag",
+  meta: authoringMeta,
+});
+
+export const EditorHidden = defineSchema({
+  type: "tag",
+  meta: authoringMeta,
+});
+
+export const EditorSelection = defineSchema(
+  s.object(
+    {
+      primary: s.optional(s.number({ integer: true })),
+      order: s.array(s.number({ integer: true })),
+      focusedComponentType: s.optional(s.string()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
+export const editorStateRegistry = {
+  EditorSelected,
+  EditorSelectable,
+  EditorLocked,
+  EditorHidden,
+} as const;
+
+export const editorStateResources = {
+  EditorSelection,
+} as const;
+
+export type EditorSelectionState = {
+  primary?: number;
+  order: number[];
+  focusedComponentType?: string;
+};
+
+const hasOwn = (value: object, key: PropertyKey): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key);
+
+export function hasEditorComponentType<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  type: string
+): boolean {
+  return hasOwn(world.registry, type);
+}
+
+export function hasEditorResourceType(world: unknown, type: string): boolean {
+  const resourceRegistry = (world as { resourceRegistry?: ResourceRegistry })
+    .resourceRegistry;
+  return Boolean(resourceRegistry && hasOwn(resourceRegistry, type));
+}
+
+export function getEditorSelectionState(
+  world: unknown
+): EditorSelectionState | null {
+  if (!hasEditorResourceType(world, EDITOR_SELECTION)) {
+    return null;
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_SELECTION
+  ) as EditorSelectionState | undefined;
+  return state ?? { order: [] };
+}
+
+export function setEditorSelectionState(
+  world: unknown,
+  state: EditorSelectionState
+): void {
+  if (!hasEditorResourceType(world, EDITOR_SELECTION)) {
+    return;
+  }
+  const next: EditorSelectionState = {
+    order: [...state.order],
+  };
+  if (state.primary !== undefined) {
+    next.primary = state.primary;
+  }
+  if (state.focusedComponentType !== undefined) {
+    next.focusedComponentType = state.focusedComponentType;
+  }
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_SELECTION,
+    next
+  );
+}
+
+export function getEditorSelectedEntities<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): number[] {
+  const selectedType = EDITOR_SELECTED as ComponentType<R>;
+  const hasSelectedTag = hasEditorComponentType(world, EDITOR_SELECTED);
+  const resourceState = getEditorSelectionState(world);
+  const selected: number[] = [];
+  const seen = new Set<number>();
+
+  if (resourceState) {
+    for (const entity of resourceState.order) {
+      if (
+        !world.isAlive(entity) ||
+        !isEditorSelectable(world, entity) ||
+        seen.has(entity) ||
+        (hasSelectedTag && !world.hasComponent(entity, selectedType))
+      ) {
+        continue;
+      }
+      seen.add(entity);
+      selected.push(entity);
+    }
+  }
+
+  if (hasSelectedTag) {
+    for (const { entity } of world.query([selectedType] as const)) {
+      if (
+        !world.isAlive(entity) ||
+        !isEditorSelectable(world, entity) ||
+        seen.has(entity)
+      ) {
+        continue;
+      }
+      seen.add(entity);
+      selected.push(entity);
+    }
+  }
+
+  return selected;
+}
+
+export function getEditorPrimarySelectedEntity<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): number | null {
+  const selected = getEditorSelectedEntities(world);
+  if (selected.length === 0) {
+    return null;
+  }
+  const state = getEditorSelectionState(world);
+  if (
+    state?.primary !== undefined &&
+    selected.includes(state.primary) &&
+    world.isAlive(state.primary)
+  ) {
+    return state.primary;
+  }
+  return selected[selected.length - 1] ?? null;
+}
+
+export function getEditorFocusedComponentType(world: unknown): string | null {
+  return getEditorSelectionState(world)?.focusedComponentType ?? null;
+}
+
+export function isEditorComponentSelected<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  if (hasEditorComponentType(world, EDITOR_SELECTED)) {
+    return world.hasComponent(entity, EDITOR_SELECTED as ComponentType<R>);
+  }
+  return false;
+}
+
+export function isEditorSelectable<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  if (!world.isAlive(entity)) {
+    return false;
+  }
+  if (!hasEditorComponentType(world, EDITOR_SELECTABLE)) {
+    return true;
+  }
+  const selectable = world.getComponent(
+    entity,
+    EDITOR_SELECTABLE as ComponentType<R>
+  ) as { enabled?: boolean } | undefined;
+  return selectable?.enabled !== false;
+}
+
+export function isEditorTransformTarget<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  entity: number
+): boolean {
+  if (!world.isAlive(entity)) {
+    return false;
+  }
+  if (
+    hasEditorComponentType(world, EDITOR_LOCKED) &&
+    world.hasComponent(entity, EDITOR_LOCKED as ComponentType<R>)
+  ) {
+    return false;
+  }
+  if (
+    hasEditorComponentType(world, EDITOR_HIDDEN) &&
+    world.hasComponent(entity, EDITOR_HIDDEN as ComponentType<R>)
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function getEditorTransformTargetEntities<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): number[] {
+  return getEditorSelectedEntities(world).filter((entity) =>
+    isEditorTransformTarget(world, entity)
+  );
+}
+
+export function shouldPersistEditorComponent<R extends ComponentRegistry>(
+  registry: R,
+  type: string
+): boolean {
+  const schema = registry[type as ComponentType<R>];
+  return (
+    schema?.meta?.persistence !== "session" && schema?.meta?.serialize !== false
+  );
+}
+
+export function shouldDirtyEditorComponent<R extends ComponentRegistry>(
+  registry: R,
+  type: string
+): boolean {
+  const schema = registry[type as ComponentType<R>];
+  return schema?.meta?.dirty !== false;
+}
+
+export function shouldNotifyEntityListForComponent<R extends ComponentRegistry>(
+  registry: R,
+  type: string
+): boolean {
+  const schema = registry[type as ComponentType<R>];
+  return schema?.meta?.affectsEntityList !== false;
+}

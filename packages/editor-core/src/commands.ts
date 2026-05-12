@@ -10,6 +10,7 @@ import {
   createPreserveWorldTransformSnapshot,
   type Transform3DSnapshot,
 } from "./transforms";
+import { shouldPersistEditorComponent } from "./editor-state";
 
 type ComponentKey<R extends ComponentRegistry> = ComponentType<R>;
 
@@ -101,6 +102,9 @@ function getEntityComponentSnapshots<R extends ComponentRegistry>(
 ): ComponentSnapshot<R>[] {
   const snapshots: ComponentSnapshot<R>[] = [];
   for (const type of Object.keys(world.registry) as ComponentKey<R>[]) {
+    if (!shouldPersistEditorComponent(world.registry, type)) {
+      continue;
+    }
     if (!world.hasComponent(entity, type)) {
       continue;
     }
