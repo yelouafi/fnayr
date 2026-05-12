@@ -42,6 +42,7 @@ import {
   editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "../editorDropActions";
+import { useTransientPickerState } from "../transientPickerState";
 
 type Props = {
   value: Record<string, unknown>;
@@ -235,10 +236,8 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const { inspectFileAsset } = useAssetInspectionActions();
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerQuery, setPickerQuery] = useState("");
-  const [subPickerOpen, setSubPickerOpen] = useState(false);
-  const [subPickerQuery, setSubPickerQuery] = useState("");
+  const assetPickerState = useTransientPickerState();
+  const subAssetPickerState = useTransientPickerState();
   const dropTargetId = useId();
 
   const assetType = value.type as string | undefined;
@@ -281,9 +280,22 @@ export function AssetRefField({ value, schema, onChange }: Props) {
   const assetPickerOptions = useMemo(
     () =>
       useAssetPicker
-        ? getAssetPickerOptions(assetManifestStore, assetType, pickerQuery, uri, sub)
+        ? getAssetPickerOptions(
+            assetManifestStore,
+            assetType,
+            assetPickerState.query,
+            uri,
+            sub
+          )
         : [],
-    [assetManifestStore, assetType, pickerQuery, sub, uri, useAssetPicker]
+    [
+      assetManifestStore,
+      assetPickerState.query,
+      assetType,
+      sub,
+      uri,
+      useAssetPicker,
+    ]
   );
   const subPickerOptions = useMemo(
     () =>
@@ -291,11 +303,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
         ? getGltfSubAssetPickerOptions(
             assetManifestStore,
             uri,
-            subPickerQuery,
+            subAssetPickerState.query,
             sub
           )
         : [],
-    [assetManifestStore, sub, subPickerQuery, uri, useSubPicker]
+    [assetManifestStore, sub, subAssetPickerState.query, uri, useSubPicker]
   );
   const selectedSubOption = useMemo(
     () =>
@@ -588,13 +600,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
   function openAssetPicker(event: React.MouseEvent<HTMLButtonElement>): void {
     event.stopPropagation();
-    setPickerQuery("");
-    setPickerOpen(true);
+    assetPickerState.openPicker();
   }
 
   function closeAssetPicker(): void {
-    setPickerOpen(false);
-    setPickerQuery("");
+    assetPickerState.closePicker();
   }
 
   function assignAsset(option: AssetPickerOption): void {
@@ -613,13 +623,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     if (!uri) {
       return;
     }
-    setSubPickerQuery("");
-    setSubPickerOpen(true);
+    subAssetPickerState.openPicker();
   }
 
   function closeSubPicker(): void {
-    setSubPickerOpen(false);
-    setSubPickerQuery("");
+    subAssetPickerState.closePicker();
   }
 
   function assignSubAsset(option: GltfSubAssetPickerOption): void {
@@ -807,7 +815,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           </button>
         )}
 
-        {pickerOpen && (
+        {assetPickerState.open && (
           <div
             className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
             role="dialog"
@@ -848,9 +856,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
                     data-testid={`asset-ref-picker-search-${assetType}`}
                     type="search"
                     autoFocus
-                    value={pickerQuery}
+                    value={assetPickerState.query}
                     placeholder={`Search ${assetNoun}s`}
-                    onChange={(event) => setPickerQuery(event.target.value)}
+                    onChange={(event) =>
+                      assetPickerState.setPickerQuery(event.target.value)
+                    }
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
                         closeAssetPicker();
@@ -907,7 +917,7 @@ export function AssetRefField({ value, schema, onChange }: Props) {
           </div>
         )}
 
-        {useSubPicker && subPickerOpen && (
+        {useSubPicker && subAssetPickerState.open && (
           <div
             className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
             role="dialog"
@@ -948,9 +958,11 @@ export function AssetRefField({ value, schema, onChange }: Props) {
                     data-testid={`asset-ref-sub-picker-search-${assetType}`}
                     type="search"
                     autoFocus
-                    value={subPickerQuery}
+                    value={subAssetPickerState.query}
                     placeholder="Search parts"
-                    onChange={(event) => setSubPickerQuery(event.target.value)}
+                    onChange={(event) =>
+                      subAssetPickerState.setPickerQuery(event.target.value)
+                    }
                     onKeyDown={(event) => {
                       if (event.key === "Escape") {
                         closeSubPicker();

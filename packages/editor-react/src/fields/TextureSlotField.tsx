@@ -37,6 +37,7 @@ import {
   editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "../editorDropActions";
+import { useTransientPickerState } from "../transientPickerState";
 
 export type TextureRef = {
   kind: "asset";
@@ -124,8 +125,7 @@ export function TextureSlotField({ value, onChange }: Props) {
   const { inspectFileAsset } = useAssetInspectionActions();
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerQuery, setPickerQuery] = useState("");
+  const texturePickerState = useTransientPickerState();
   const dropTargetId = useId();
 
   const uri = value?.uri ?? "";
@@ -151,8 +151,13 @@ export function TextureSlotField({ value, onChange }: Props) {
   const diagnosticErrors = assetDiagnosticErrors(textureDiagnostics);
   const previousUriRef = useRef(uri);
   const texturePickerOptions = useMemo(
-    () => getTextureAssetPickerOptions(assetManifestStore, pickerQuery, uri),
-    [assetManifestStore, pickerQuery, uri]
+    () =>
+      getTextureAssetPickerOptions(
+        assetManifestStore,
+        texturePickerState.query,
+        uri
+      ),
+    [assetManifestStore, texturePickerState.query, uri]
   );
   const dragOver =
     dragIntent?.target?.kind === "texture-slot" &&
@@ -312,13 +317,11 @@ export function TextureSlotField({ value, onChange }: Props) {
 
   function openAssetPicker(event: React.MouseEvent<HTMLButtonElement>): void {
     event.stopPropagation();
-    setPickerQuery("");
-    setPickerOpen(true);
+    texturePickerState.openPicker();
   }
 
   function closeAssetPicker(): void {
-    setPickerOpen(false);
-    setPickerQuery("");
+    texturePickerState.closePicker();
   }
 
   function assignTextureAsset(option: TextureAssetPickerOption): void {
@@ -442,7 +445,7 @@ export function TextureSlotField({ value, onChange }: Props) {
         />
       </div>
 
-      {pickerOpen && (
+      {texturePickerState.open && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
           role="dialog"
@@ -483,9 +486,11 @@ export function TextureSlotField({ value, onChange }: Props) {
                   data-testid="asset-ref-picker-search-texture"
                   type="search"
                   autoFocus
-                  value={pickerQuery}
+                  value={texturePickerState.query}
                   placeholder="Search textures"
-                  onChange={(event) => setPickerQuery(event.target.value)}
+                  onChange={(event) =>
+                    texturePickerState.setPickerQuery(event.target.value)
+                  }
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       closeAssetPicker();

@@ -35,6 +35,7 @@ import {
   editorDragIntentFromDataTransfer,
   resolveEditorDropAction,
 } from "./editorDropActions";
+import { useTransientPickerState } from "./transientPickerState";
 
 type MaterialSlotEditorProps = {
   testId: string;
@@ -211,8 +212,7 @@ export function MaterialSlotEditor({
   const { openMaterialAsset } = useAssetInspectionActions();
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
   const [extracting, setExtracting] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [pickerQuery, setPickerQuery] = useState("");
+  const materialPickerState = useTransientPickerState();
   const dropTargetId = useId();
   const hasValue = value !== undefined && value !== null;
   const embeddedMaterial = value?.kind === "standard" ? value : undefined;
@@ -253,10 +253,10 @@ export function MaterialSlotEditor({
     () =>
       getMaterialAssetPickerOptions(
         assetManifestStore,
-        pickerQuery,
+        materialPickerState.query,
         materialAssetUri
       ),
-    [assetManifestStore, materialAssetUri, pickerQuery]
+    [assetManifestStore, materialAssetUri, materialPickerState.query]
   );
   const dragOver =
     dragIntent?.target?.kind === "material-slot" &&
@@ -289,13 +289,11 @@ export function MaterialSlotEditor({
   }
 
   function openPicker(): void {
-    setPickerQuery("");
-    setPickerOpen(true);
+    materialPickerState.openPicker();
   }
 
   function closePicker(): void {
-    setPickerOpen(false);
-    setPickerQuery("");
+    materialPickerState.closePicker();
   }
 
   function assignMaterialAsset(option: MaterialAssetPickerOption): void {
@@ -539,7 +537,7 @@ export function MaterialSlotEditor({
           </div>
         ))}
       </div>
-      {pickerOpen && (
+      {materialPickerState.open && (
         <div
           className="fixed inset-0 z-50 flex items-start justify-end bg-black/25 px-3 py-10"
           role="dialog"
@@ -580,9 +578,11 @@ export function MaterialSlotEditor({
                   data-testid={`${testId}-picker-search`}
                   type="search"
                   autoFocus
-                  value={pickerQuery}
+                  value={materialPickerState.query}
                   placeholder="Search materials"
-                  onChange={(event) => setPickerQuery(event.target.value)}
+                  onChange={(event) =>
+                    materialPickerState.setPickerQuery(event.target.value)
+                  }
                   onKeyDown={(event) => {
                     if (event.key === "Escape") {
                       closePicker();
