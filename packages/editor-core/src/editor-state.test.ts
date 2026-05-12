@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { createWorld } from "@fnayr/ecs";
-import { testRegistry } from "./test-registry.test-utils";
+import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
   EDITOR_HIDDEN,
+  EDITOR_INSPECTOR_FOCUS,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
   getEditorHoveredEntity,
+  getEditorInspectorFocus,
   isEditorEditable,
   isEditorHovered,
   isEditorHidden,
@@ -15,6 +17,7 @@ import {
   isEditorPickTarget,
   isEditorSelectable,
   isEditorTransformTarget,
+  setEditorInspectorFocusState,
 } from "./editor-state";
 
 describe("editor state semantics", () => {
@@ -98,5 +101,44 @@ describe("editor state semantics", () => {
       priority: 0,
     });
     expect(getEditorHoveredEntity(world)).toBe(second);
+  });
+
+  it("reads inspector focus from session resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+    const entity = world.createEntity();
+    const other = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Box" });
+    world.setComponent(other, "Meta", { name: "Ground" });
+
+    expect(getEditorInspectorFocus(world)).toBeNull();
+
+    setEditorInspectorFocusState(world, {
+      entity,
+      componentType: "Meta",
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(getEditorInspectorFocus(world)).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+
+    setEditorInspectorFocusState(world, {
+      entity,
+      componentType: "MissingComponent",
+    });
+    expect(getEditorInspectorFocus(world)).toBeNull();
+
+    setEditorInspectorFocusState(world, {
+      entity: other,
+      componentType: "Meta",
+    });
+    world.setComponent(other, EDITOR_SELECTABLE, {
+      enabled: false,
+      priority: 0,
+    });
+    expect(getEditorInspectorFocus(world)).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import { EditorStore } from "./store";
 import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
+  EDITOR_INSPECTOR_FOCUS,
   EDITOR_SELECTED,
   EDITOR_SELECTION,
 } from "./editor-state";
@@ -203,6 +204,60 @@ describe("EditorStore scene dirty state", () => {
     expect(store.getSelectedComponentType()).toBeNull();
     expect(store.isSceneDirty()).toBe(false);
     expect(listener).toHaveBeenCalledTimes(2);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks inspector focus as a session resource", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    const other = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Box" });
+    world.setComponent(other, "Meta", { name: "Ground" });
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeInspectorFocus(listener);
+
+    store.focusEntityComponent(entity, "Meta");
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.clearSelectedComponentType();
+    expect(store.getSelectedComponentType()).toBeNull();
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.selectEntity(other);
+    expect(store.getInspectorFocusedComponent()).toBeNull();
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    store.focusInspectorComponent(other, "Meta");
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity: other,
+      componentType: "Meta",
+    });
+    world.removeComponent(other, "Meta");
+    expect(store.getInspectorFocusedComponent()).toBeNull();
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
+    expect(store.isSceneDirty()).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(4);
 
     unsubscribe();
     store.dispose();

@@ -22,6 +22,7 @@ import {
   useEditorHierarchy,
   useEditorStore,
   useEditorWorld,
+  useInspectorFocusedComponent,
   useProjectFolder,
   useSelectedEntities,
   useSelectedEntity,
@@ -421,6 +422,7 @@ export function EntityInspector() {
   const assetManifestStore = useAssetManifestStore();
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
+  const inspectorFocusedComponent = useInspectorFocusedComponent();
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
   const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
@@ -688,6 +690,9 @@ export function EntityInspector() {
         const schema = world.registry[type] as SchemaLike;
         const data = world.getComponent(selectedEntity, type);
         const isCollapsed = collapsed[type];
+        const isInspectorFocused =
+          inspectorFocusedComponent?.entity === selectedEntity &&
+          inspectorFocusedComponent.componentType === type;
         const isTransform3D = type === "Transform3D";
         const policy = getComponentAuthoringPolicy(type);
         const componentDiagnostics = diagnostics.filter(
@@ -732,14 +737,26 @@ export function EntityInspector() {
         };
 
         return (
-          <div key={type} className="border-b border-subtle">
+          <div
+            key={type}
+            className="border-b border-subtle"
+            onFocusCapture={() =>
+              store.focusInspectorComponent(selectedEntity, type)
+            }
+            onPointerDownCapture={() =>
+              store.focusInspectorComponent(selectedEntity, type)
+            }
+          >
             {/* Component header */}
             <div
               data-testid={`component-header-${type}`}
-              className="px-3 py-1.5 bg-surface/50 text-primary text-body flex items-center justify-between cursor-pointer select-none hover:bg-surface"
-              onClick={() =>
-                setCollapsed((prev) => ({ ...prev, [type]: !prev[type] }))
-              }
+              className={`px-3 py-1.5 text-primary text-body flex items-center justify-between cursor-pointer select-none hover:bg-surface ${
+                isInspectorFocused ? "bg-selected/70" : "bg-surface/50"
+              }`}
+              onClick={() => {
+                store.focusInspectorComponent(selectedEntity, type);
+                setCollapsed((prev) => ({ ...prev, [type]: !prev[type] }));
+              }}
             >
               <span className="flex items-center gap-1.5 font-medium">
                 {isCollapsed ? (

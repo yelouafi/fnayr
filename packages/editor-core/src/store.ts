@@ -5,16 +5,22 @@ import type {
   ResourceRegistry,
 } from "@fnayr/ecs";
 import {
+  type EditorInspectorFocusTarget,
+  EDITOR_INSPECTOR_FOCUS,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
   getEditorHoveredEntity,
   getEditorFocusedComponentType,
+  getEditorInspectorFocus,
+  getEditorInspectorFocusState,
   getEditorPrimarySelectedEntity,
   getEditorSelectedEntities,
   getEditorSelectionState,
   hasEditorComponentType,
+  hasEditorResourceType,
   isEditorInspectable,
   isEditorSelectable,
+  setEditorInspectorFocusState,
   setEditorSelectionState,
   shouldDirtyEditorComponent,
   shouldNotifyEntityListForComponent,
@@ -29,14 +35,17 @@ export class EditorStore<
 > {
   private selectedEntity: number | null = null;
   private hoveredEntity: number | null = null;
+  private inspectorFocusedComponent: EditorInspectorFocusTarget | null = null;
   private selectedEntities: number[] = [];
   private selectedComponentType: string | null = null;
   private readonly hoverListeners = new Set<() => void>();
+  private readonly inspectorFocusListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
   private readonly sceneListeners = new Set<() => void>();
   private entityVersion = 0;
   private hoverVersion = 0;
+  private inspectorFocusVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
   private sceneId: string | null = null;
@@ -73,6 +82,17 @@ export class EditorStore<
           this.hoverVersion++;
           this.notifyHover();
         }
+        if (
+          this.inspectorFocusedComponent?.entity === entity &&
+          type !== EDITOR_SELECTED &&
+          type !== EDITOR_HOVERED
+        ) {
+          const previous = this.inspectorFocusedComponent;
+          const next = this.resolveInspectorFocus(previous);
+          if (!sameInspectorFocus(previous, next)) {
+            this.applyInspectorFocus(next);
+          }
+        }
         if (shouldNotifyEntityListForComponent(this.world.registry, type)) {
           this.entityVersion++;
           this.notifyEntities();
@@ -100,6 +120,9 @@ export class EditorStore<
         this.hoverVersion++;
         this.notifyHover();
       }
+      if (this.inspectorFocusedComponent?.entity === entity) {
+        this.applyInspectorFocus(null);
+      }
       this.entityVersion++;
       this.notifyEntities();
       this.markDirty();
@@ -118,6 +141,19 @@ export class EditorStore<
 
   setHoveredEntity(entity: number | null): void {
     this.applyHover(entity);
+  }
+
+  getInspectorFocusedComponent(): EditorInspectorFocusTarget | null {
+    this.syncInspectorFocusFromWorld();
+    return this.inspectorFocusedComponent;
+  }
+
+  focusInspectorComponent(entity: number, componentType: string): void {
+    this.applyInspectorFocus({ entity, componentType });
+  }
+
+  clearInspectorFocusedComponent(): void {
+    this.applyInspectorFocus(null);
   }
 
   getSelectedEntity(): number | null {
@@ -210,6 +246,7 @@ export class EditorStore<
       return;
     }
     this.applySelection([entity], componentType);
+    this.applyInspectorFocus({ entity, componentType });
   }
 
   getSelectedComponentType(): string | null {
@@ -232,10 +269,21 @@ export class EditorStore<
     return this.hoverVersion;
   };
 
+  getInspectorFocusSnapshot = (): number => {
+    return this.inspectorFocusVersion;
+  };
+
   subscribeHover = (callback: () => void): (() => void) => {
     this.hoverListeners.add(callback);
     return () => {
       this.hoverListeners.delete(callback);
+    };
+  };
+
+  subscribeInspectorFocus = (callback: () => void): (() => void) => {
+    this.inspectorFocusListeners.add(callback);
+    return () => {
+      this.inspectorFocusListeners.delete(callback);
     };
   };
 
@@ -348,6 +396,7 @@ export class EditorStore<
     this.unsubComponentChanged();
     this.unsubEntityDestroyed();
     this.hoverListeners.clear();
+    this.inspectorFocusListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
     this.sceneListeners.clear();
@@ -355,6 +404,12 @@ export class EditorStore<
 
   private notifyHover(): void {
     for (const listener of this.hoverListeners) {
+      listener();
+    }
+  }
+
+  private notifyInspectorFocus(): void {
+    for (const listener of this.inspectorFocusListeners) {
       listener();
     }
   }
@@ -422,6 +477,22 @@ export class EditorStore<
     this.hoveredEntity = hoveredEntity;
   }
 
+  private syncInspectorFocusFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_INSPECTOR_FOCUS)) {
+      return;
+    }
+    const inspectorFocusedComponent = getEditorInspectorFocus(this.world);
+    if (
+      sameInspectorFocus(
+        this.inspectorFocusedComponent,
+        inspectorFocusedComponent
+      )
+    ) {
+      return;
+    }
+    this.inspectorFocusedComponent = inspectorFocusedComponent;
+  }
+
   private applyHover(entity: number | null): void {
     this.syncHoverFromWorld();
     const next =
@@ -463,6 +534,44 @@ export class EditorStore<
     this.hoveredEntity = next;
     this.hoverVersion++;
     this.notifyHover();
+  }
+
+  private applyInspectorFocus(
+    focus: EditorInspectorFocusTarget | null
+  ): void {
+    const currentState = getEditorInspectorFocusState(this.world);
+    const hasRawInspectorFocus =
+      currentState !== null &&
+      (currentState.entity !== undefined ||
+        currentState.componentType !== undefined);
+    this.syncInspectorFocusFromWorld();
+    const next = this.resolveInspectorFocus(focus);
+    if (
+      sameInspectorFocus(this.inspectorFocusedComponent, next) &&
+      !(next === null && hasRawInspectorFocus)
+    ) {
+      return;
+    }
+
+    setEditorInspectorFocusState(this.world, next ?? {});
+    this.inspectorFocusedComponent = next;
+    this.inspectorFocusVersion++;
+    this.notifyInspectorFocus();
+  }
+
+  private resolveInspectorFocus(
+    focus: EditorInspectorFocusTarget | null
+  ): EditorInspectorFocusTarget | null {
+    return focus !== null &&
+      this.world.isAlive(focus.entity) &&
+      isEditorInspectable(this.world, focus.entity) &&
+      hasEditorComponentType(this.world, focus.componentType) &&
+      this.world.hasComponent(
+        focus.entity,
+        focus.componentType as ComponentType<R>
+      )
+      ? focus
+      : null;
   }
 
   private applySelection(
@@ -543,5 +652,22 @@ export class EditorStore<
     this.selectedComponentType = nextFocusedComponentType;
     this.selectionVersion++;
     this.notifySelection();
+    this.syncInspectorFocusFromWorld();
+    if (
+      this.inspectorFocusedComponent !== null &&
+      this.inspectorFocusedComponent.entity !== nextPrimary
+    ) {
+      this.applyInspectorFocus(null);
+    }
   }
+}
+
+function sameInspectorFocus(
+  left: EditorInspectorFocusTarget | null,
+  right: EditorInspectorFocusTarget | null
+): boolean {
+  return (
+    left?.entity === right?.entity &&
+    left?.componentType === right?.componentType
+  );
 }

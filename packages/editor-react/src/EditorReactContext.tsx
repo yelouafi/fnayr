@@ -5,7 +5,11 @@ import {
   type ReactNode,
 } from "react";
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
-import type { EditorCommandStack, EditorStore } from "@fnayr/editor-core";
+import type {
+  EditorCommandStack,
+  EditorInspectorFocusTarget,
+  EditorStore,
+} from "@fnayr/editor-core";
 import type {
   AssetDiagnosticsStore,
   AssetManifestStore,
@@ -115,6 +119,15 @@ export function useHoveredEntity(): number | null {
   const { store } = useEditorReact();
   useSyncExternalStore(store.subscribeHover, store.getHoverSnapshot);
   return store.getHoveredEntity();
+}
+
+export function useInspectorFocusedComponent(): EditorInspectorFocusTarget | null {
+  const { store } = useEditorReact();
+  useSyncExternalStore(
+    store.subscribeInspectorFocus,
+    store.getInspectorFocusSnapshot
+  );
+  return store.getInspectorFocusedComponent();
 }
 
 export function useThumbnailCache(): ThumbnailCache {

@@ -14,6 +14,7 @@ export const EDITOR_SELECTABLE = "EditorSelectable";
 export const EDITOR_LOCKED = "EditorLocked";
 export const EDITOR_HIDDEN = "EditorHidden";
 export const EDITOR_SELECTION = "EditorSelection";
+export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
 
 const sessionMeta = {
   scope: "editor",
@@ -69,6 +70,16 @@ export const EditorSelection = defineSchema(
   )
 );
 
+export const EditorInspectorFocus = defineSchema(
+  s.object(
+    {
+      entity: s.optional(s.number({ integer: true })),
+      componentType: s.optional(s.string()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
 export const editorStateRegistry = {
   EditorSelected,
   EditorHovered,
@@ -79,12 +90,23 @@ export const editorStateRegistry = {
 
 export const editorStateResources = {
   EditorSelection,
+  EditorInspectorFocus,
 } as const;
 
 export type EditorSelectionState = {
   primary?: number;
   order: number[];
   focusedComponentType?: string;
+};
+
+export type EditorInspectorFocusState = {
+  entity?: number;
+  componentType?: string;
+};
+
+export type EditorInspectorFocusTarget = {
+  entity: number;
+  componentType: string;
 };
 
 type ComponentPresenceWorld<R extends ComponentRegistry> = Pick<
@@ -143,6 +165,38 @@ export function setEditorSelectionState(
   }
   (world as { setResource(type: string, data: unknown): void }).setResource(
     EDITOR_SELECTION,
+    next
+  );
+}
+
+export function getEditorInspectorFocusState(
+  world: unknown
+): EditorInspectorFocusState | null {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTOR_FOCUS)) {
+    return null;
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_INSPECTOR_FOCUS
+  ) as EditorInspectorFocusState | undefined;
+  return state ?? {};
+}
+
+export function setEditorInspectorFocusState(
+  world: unknown,
+  state: EditorInspectorFocusState
+): void {
+  if (!hasEditorResourceType(world, EDITOR_INSPECTOR_FOCUS)) {
+    return;
+  }
+  const next: EditorInspectorFocusState = {};
+  if (state.entity !== undefined) {
+    next.entity = state.entity;
+  }
+  if (state.componentType !== undefined) {
+    next.componentType = state.componentType;
+  }
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_INSPECTOR_FOCUS,
     next
   );
 }
@@ -208,6 +262,27 @@ export function getEditorPrimarySelectedEntity<R extends ComponentRegistry>(
 
 export function getEditorFocusedComponentType(world: unknown): string | null {
   return getEditorSelectionState(world)?.focusedComponentType ?? null;
+}
+
+export function getEditorInspectorFocus<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): EditorInspectorFocusTarget | null {
+  const state = getEditorInspectorFocusState(world);
+  if (
+    !state ||
+    state.entity === undefined ||
+    state.componentType === undefined ||
+    !world.isAlive(state.entity) ||
+    !isEditorInspectable(world, state.entity) ||
+    !hasOwn(world.registry, state.componentType) ||
+    !world.hasComponent(state.entity, state.componentType as ComponentType<R>)
+  ) {
+    return null;
+  }
+  return {
+    entity: state.entity,
+    componentType: state.componentType,
+  };
 }
 
 export function isEditorComponentSelected<R extends ComponentRegistry>(
