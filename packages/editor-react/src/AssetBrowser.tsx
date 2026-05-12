@@ -63,6 +63,10 @@ import {
   type EditorDragIntentValue,
 } from "@fnayr/editor-core";
 import {
+  assetPathInFolder,
+  resolveEditorDropAction,
+} from "./editorDropActions";
+import {
   AssetDiagnosticIcon,
   assetDiagnosticStatusClass,
   assetDiagnosticsTitle,
@@ -172,17 +176,14 @@ export type AssetBrowserDropIndicatorState = {
 export function getAssetBrowserDropIndicatorState(
   dragIntent: EditorDragIntentValue | null
 ): AssetBrowserDropIndicatorState {
-  const target = dragIntent?.target;
-  if (!target?.valid) {
-    return { importDropActive: false, moveDropTargetPath: null };
-  }
-  if (target.kind === "asset-browser-root") {
+  const action = resolveEditorDropAction(dragIntent);
+  if (action.kind === "import-assets") {
     return { importDropActive: true, moveDropTargetPath: null };
   }
-  if (target.kind === "asset-browser-folder") {
+  if (action.kind === "move-asset") {
     return {
       importDropActive: false,
-      moveDropTargetPath: target.path ?? "",
+      moveDropTargetPath: action.targetFolderPath,
     };
   }
   return { importDropActive: false, moveDropTargetPath: null };
@@ -279,10 +280,6 @@ function normalizeAssetMovePathCandidate(
   return trimmed.includes("/")
     ? trimmed
     : [folderPathForFile(currentPath), trimmed].filter(Boolean).join("/");
-}
-
-function assetPathInFolder(sourcePath: string, folderPath: string): string {
-  return [folderPath, fileNameForPath(sourcePath)].filter(Boolean).join("/");
 }
 
 function hasAssetFileDrag(dataTransfer: DataTransfer): boolean {
@@ -2202,7 +2199,13 @@ export function AssetBrowser({
     }
     event.preventDefault();
     event.stopPropagation();
+    const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
+
+    if (action.kind === "move-asset") {
+      void requestAssetMove(action.sourcePath, action.targetPath);
+      return;
+    }
 
     const sourcePath = getAssetFileDragPath(event.dataTransfer);
     if (!sourcePath) {
@@ -2240,8 +2243,12 @@ export function AssetBrowser({
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
-    if (e.dataTransfer.files.length > 0) {
+    if (
+      (action.kind === "import-assets" || e.dataTransfer.files.length > 0) &&
+      e.dataTransfer.files.length > 0
+    ) {
       importFiles(e.dataTransfer.files);
     }
   };

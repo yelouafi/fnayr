@@ -10,6 +10,7 @@
     "./AssetInspector": "./src/AssetInspector.tsx",
     "./AssetInspectorContext": "./src/AssetInspectorContext.tsx",
     "./assetDropOperations": "./src/assetDropOperations.ts",
+    "./editorDropActions": "./src/editorDropActions.ts",
     "./EditorReactContext": "./src/EditorReactContext.tsx",
     "./EditorToolbar": "./src/EditorToolbar.tsx",
     "./EntityInspector": "./src/EntityInspector.tsx",

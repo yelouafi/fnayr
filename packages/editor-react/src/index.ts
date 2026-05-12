@@ -6,6 +6,7 @@ export * from "./assetDropOperations";
 export * from "./componentAuthoringPolicy";
 export * from "./EditorReactContext";
 export * from "./EditorToolbar";
+export * from "./editorDropActions";
 export * from "./EntityInspector";
 export * from "./entityTemplates";
 export * from "./gltfEntityHierarchy";

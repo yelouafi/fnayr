@@ -92,6 +92,7 @@ import {
   type AssetDropPreview,
   type AssetDropTarget,
 } from "./assetDropOperations";
+import { resolveEditorDropAction } from "./editorDropActions";
 
 export type SceneEntityPreset = EntityTemplateSpec;
 
@@ -994,6 +995,14 @@ export function SceneHierarchy() {
       return;
     }
 
+    const action = resolveEditorDropAction(store.getDragIntent());
+    if (action.kind === "reparent-entity" && action.parent === undefined) {
+      e.preventDefault();
+      handleReparentEntities(action.entities, undefined);
+      clearDragState();
+      return;
+    }
+
     const entities = draggedEntitiesFromEvent(e);
     if (
       entities.length > 0 &&
@@ -1257,6 +1266,28 @@ export function SceneHierarchy() {
 
             const draggedEntities = draggedEntitiesFromEvent(e);
             e.stopPropagation();
+            const action = resolveEditorDropAction(store.getDragIntent());
+            if (
+              action.kind === "reparent-entity" &&
+              action.parent === entity &&
+              !action.entities.includes(entity)
+            ) {
+              e.preventDefault();
+              handleReparentEntities(action.entities, entity);
+              clearDragState();
+              return;
+            }
+            if (
+              action.kind === "reorder-entity" &&
+              action.targetEntity === entity &&
+              !action.entities.includes(entity)
+            ) {
+              e.preventDefault();
+              handleReorderEntities(action.entities, entity, action.position);
+              clearDragState();
+              return;
+            }
+
             const currentTarget = store.getDragIntent()?.target;
             const position =
               currentTarget?.kind === "hierarchy-entity" &&
