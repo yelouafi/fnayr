@@ -10,6 +10,11 @@ import {
   getTransformInspectorValue,
 } from "./EntityInspector";
 import {
+  EDITOR_LOCKED,
+  EDITOR_SELECTED,
+  editorStateRegistry,
+} from "@fnayr/editor-core";
+import {
   canAddComponentType,
   createAddComponentAuthoringCommand,
   createComponentAuthoringRepairCommand,
@@ -18,6 +23,7 @@ import {
   getComponentAuthoringDiagnostics,
   getComponentAuthoringPolicy,
   getEntityComponentAuthoringDiagnostics,
+  isComponentVisible,
   isComponentRemovable,
 } from "./componentAuthoringPolicy";
 
@@ -165,6 +171,7 @@ describe("EntityInspector helpers", () => {
 
 describe("component authoring policy", () => {
   const registry = {
+    ...editorStateRegistry,
     Meta: s.object({ name: s.string({ default: "" }) }),
     Transform3D: s.object({
       position: s.tuple([s.number(), s.number(), s.number()]),
@@ -222,6 +229,7 @@ describe("component authoring policy", () => {
       "MeshRenderer",
       "DirectionalLight",
       "PerspectiveCamera",
+      EDITOR_LOCKED,
     ]);
 
     expect(options).not.toContain("Meta");
@@ -230,8 +238,16 @@ describe("component authoring policy", () => {
     expect(options).not.toContain("ModelRenderer");
     expect(options).not.toContain("PointLight");
     expect(options).not.toContain("OrthographicCamera");
+    expect(options).not.toContain(EDITOR_LOCKED);
     expect(options).toContain("Spin");
     expect(options).toContain("CustomGameplay");
+  });
+
+  it("hides internal editor state components from normal authoring UI", () => {
+    expect(isComponentVisible(EDITOR_SELECTED)).toBe(false);
+    expect(isComponentVisible(EDITOR_LOCKED)).toBe(false);
+    expect(canAddComponentType(registry, [], EDITOR_LOCKED)).toBe(false);
+    expect(isComponentRemovable(EDITOR_LOCKED)).toBe(false);
   });
 
   it("groups add options by authoring category", () => {

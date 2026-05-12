@@ -5,7 +5,7 @@ import {
   serializeEditorScene,
 } from "./scene-persistence";
 import { testRegistry, testResources } from "./test-registry.test-utils";
-import { EDITOR_SELECTED, EDITOR_SELECTION } from "./editor-state";
+import { EDITOR_LOCKED, EDITOR_SELECTED, EDITOR_SELECTION } from "./editor-state";
 
 function findEntityByName(
   world: EcsWorld<typeof testRegistry>,
@@ -126,6 +126,38 @@ describe("scene persistence", () => {
     const restored = findEntityByName(restoredWorld, "Loaded");
     expect(restored).toBeDefined();
     expect(restoredWorld.hasComponent(restored!, EDITOR_SELECTED)).toBe(false);
+  });
+
+  it("persists authoring editor lock state", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const hierarchy = new Hierarchy(world);
+    const entity = world.createEntity();
+    world.setComponent(entity, "Meta", { name: "Locked" });
+    world.setComponent(entity, EDITOR_LOCKED);
+
+    const json = serializeEditorScene(testRegistry, world, hierarchy);
+    expect(json.entities[0]?.components).toEqual({
+      Meta: { name: "Locked" },
+      EditorLocked: true,
+    });
+
+    const restoredWorld = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const restoredHierarchy = new Hierarchy(restoredWorld);
+    const result = replaceEditorScene(
+      testRegistry,
+      restoredWorld,
+      restoredHierarchy,
+      json
+    );
+
+    expect(result.issues).toEqual([]);
+    const restored = findEntityByName(restoredWorld, "Locked");
+    expect(restored).toBeDefined();
+    expect(restoredWorld.hasComponent(restored!, EDITOR_LOCKED)).toBe(true);
   });
 
   it("replaces the scene generically and restores component data with fresh ids", () => {

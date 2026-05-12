@@ -7,6 +7,10 @@ import type {
 } from "@fnayr/ecs";
 import { getDefault } from "@fnayr/ecs";
 import {
+  EDITOR_HIDDEN,
+  EDITOR_LOCKED,
+  EDITOR_SELECTABLE,
+  EDITOR_SELECTED,
   createCompositeCommand,
   createRemoveComponentCommand,
   createSetComponentCommand,
@@ -18,6 +22,7 @@ export type ComponentAuthoringPolicy = {
   group: string;
   addable: boolean;
   removable: boolean;
+  visible: boolean;
   exclusiveGroup?: string;
   order: number;
 };
@@ -138,6 +143,26 @@ const componentPolicies: Record<string, Partial<ComponentAuthoringPolicy>> = {
     group: "Behavior",
     order: 50,
   },
+  [EDITOR_SELECTED]: {
+    addable: false,
+    removable: false,
+    visible: false,
+  },
+  [EDITOR_SELECTABLE]: {
+    addable: false,
+    removable: false,
+    visible: false,
+  },
+  [EDITOR_LOCKED]: {
+    addable: false,
+    removable: false,
+    visible: false,
+  },
+  [EDITOR_HIDDEN]: {
+    addable: false,
+    removable: false,
+    visible: false,
+  },
 };
 
 const activeCameraType = "ActiveCamera";
@@ -154,6 +179,7 @@ function defaultPolicy(type: string): ComponentAuthoringPolicy {
     group: "Other",
     addable: true,
     removable: true,
+    visible: true,
     order: 1_000,
   };
 }
@@ -169,6 +195,10 @@ export function getComponentAuthoringPolicy(
 
 export function isComponentRemovable(type: string): boolean {
   return getComponentAuthoringPolicy(type).removable;
+}
+
+export function isComponentVisible(type: string): boolean {
+  return getComponentAuthoringPolicy(type).visible;
 }
 
 export function canAddComponentType<R extends ComponentRegistry>(

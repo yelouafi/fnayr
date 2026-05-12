@@ -1,6 +1,8 @@
 import { type ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Lock,
+  Unlock,
   X,
   ChevronRight,
   ChevronDown,
@@ -52,6 +54,7 @@ import {
   getEntityComponentAuthoringDiagnostics,
   getComponentAddOptionGroups,
   getComponentAuthoringPolicy,
+  isComponentVisible,
   type ComponentAuthoringDiagnostic,
 } from "./componentAuthoringPolicy";
 import { SchemaField } from "./fields/SchemaField";
@@ -66,6 +69,10 @@ import {
   type Transform3DLike,
 } from "@fnayr/editor-core";
 import { getEditorMaterialGraph } from "@fnayr/editor-assets";
+import {
+  createSetEntitiesLockedCommand,
+  isEntityLocked,
+} from "./editorStateCommands";
 
 type ComponentKey = string;
 export type TransformInspectorSpace = "local" | "world";
@@ -428,8 +435,9 @@ export function EntityInspector() {
   }
 
   const allKeys = Object.keys(world.registry) as ComponentKey[];
-  const componentTypes = allKeys.filter((type) =>
-    world.hasComponent(selectedEntity, type)
+  const componentTypes = allKeys.filter(
+    (type) =>
+      world.hasComponent(selectedEntity, type) && isComponentVisible(type)
   );
   const componentAddOptionGroups = getComponentAddOptionGroups(
     world.registry,
@@ -439,6 +447,20 @@ export function EntityInspector() {
     world,
     selectedEntity
   );
+  const lockTargets = selectedEntities.filter((entity) =>
+    world.isAlive(entity)
+  );
+  const selectedLocked =
+    lockTargets.length > 0 &&
+    lockTargets.every((entity) => isEntityLocked(world, entity));
+  const lockActionLabel =
+    selectedEntities.length > 1
+      ? selectedLocked
+        ? "Unlock selected entities"
+        : "Lock selected entities"
+      : selectedLocked
+        ? "Unlock entity"
+        : "Lock entity";
 
   function handleAddComponent(e: ChangeEvent<HTMLSelectElement>) {
     const raw = e.target.value;
@@ -500,6 +522,12 @@ export function EntityInspector() {
   function handleRemoveComponent(type: ComponentKey) {
     commandStack.execute(
       createRemoveComponentAuthoringCommand(world, selectedEntity!, type)
+    );
+  }
+
+  function handleToggleLock() {
+    commandStack.execute(
+      createSetEntitiesLockedCommand(world, lockTargets, !selectedLocked)
     );
   }
 
@@ -572,11 +600,26 @@ export function EntityInspector() {
       <div className="px-3 py-2 text-muted font-medium uppercase tracking-widest text-header border-b border-subtle flex items-center gap-2">
         <span>Inspector</span>
         <span className="text-header font-mono text-muted/60 font-normal normal-case tracking-normal">#{selectedEntity}</span>
-        {selectedEntities.length > 1 && (
-          <span className="ml-auto text-header text-muted/60 font-normal normal-case tracking-normal">
-            {selectedEntities.length} selected
-          </span>
-        )}
+        <div className="ml-auto flex items-center gap-2">
+          {selectedEntities.length > 1 && (
+            <span className="text-header text-muted/60 font-normal normal-case tracking-normal">
+              {selectedEntities.length} selected
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={handleToggleLock}
+            className="rounded p-0.5 text-muted hover:bg-surface hover:text-primary"
+            title={lockActionLabel}
+            aria-label={lockActionLabel}
+          >
+            {selectedLocked ? (
+              <Lock size={13} strokeWidth={2} />
+            ) : (
+              <Unlock size={13} strokeWidth={2} />
+            )}
+          </button>
+        </div>
       </div>
 
       <ComponentAuthoringDiagnosticsPanel

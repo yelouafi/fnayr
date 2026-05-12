@@ -23,6 +23,8 @@ import {
   Lamp,
   Flashlight,
   Image,
+  Lock,
+  Unlock,
 } from "lucide-react";
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type { MaterialGraphData } from "@fnayr/three-engine";
@@ -48,6 +50,10 @@ import {
   createSetComponentCommand,
   type EntityReorderPlacement,
 } from "@fnayr/editor-core";
+import {
+  createSetEntitiesLockedCommand,
+  isEntityLocked,
+} from "./editorStateCommands";
 import { useAssetInspector } from "./AssetInspectorContext";
 import {
   FNAYR_ASSET_MIME,
@@ -446,6 +452,30 @@ export function SceneHierarchy() {
       hierarchy,
       orderEntitiesByHierarchy(hierarchy, entities)
     ).filter((selected) => world.isAlive(selected));
+  }
+
+  function selectedActionEntities(entity: number): number[] {
+    const entities =
+      selectedEntitySet.has(entity) && selectedEntities.length > 1
+        ? selectedEntities
+        : [entity];
+    return orderEntitiesByHierarchy(hierarchy, entities).filter((selected) =>
+      world.isAlive(selected)
+    );
+  }
+
+  function handleSetEntitiesLocked(
+    entities: readonly number[],
+    locked: boolean
+  ) {
+    if (
+      commandStack.execute(
+        createSetEntitiesLockedCommand(world, entities, locked)
+      )
+    ) {
+      store.selectEntities(entities);
+      closeAssetInspector();
+    }
   }
 
   async function handleDeleteEntities(entities: readonly number[]) {
@@ -916,6 +946,11 @@ export function SceneHierarchy() {
     const isSelected = selectedEntitySet.has(entity);
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
+    const isLocked = isEntityLocked(world, entity);
+    const lockTargets = selectedActionEntities(entity);
+    const targetsLocked =
+      lockTargets.length > 0 &&
+      lockTargets.every((target) => isEntityLocked(world, target));
     const activeDropPosition =
       dropTarget?.entity === entity ? dropTarget.position : null;
     const activeAssetDropPreview =
@@ -1105,6 +1140,43 @@ export function SceneHierarchy() {
               {activeAssetDropPreview.label}
             </span>
           )}
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              handleSetEntitiesLocked(lockTargets, !targetsLocked);
+            }}
+            className={`shrink-0 cursor-pointer ${
+              isLocked
+                ? "text-muted hover:text-primary"
+                : activeAssetDropPreview
+                  ? "hidden"
+                  : "text-muted hover:text-primary opacity-0 group-hover:opacity-100"
+            }`}
+            title={
+              selectedEntitySet.has(entity) && selectedEntities.length > 1
+                ? targetsLocked
+                  ? "Unlock selected entities"
+                  : "Lock selected entities"
+                : isLocked
+                  ? "Unlock entity"
+                  : "Lock entity"
+            }
+            aria-label={
+              selectedEntitySet.has(entity) && selectedEntities.length > 1
+                ? targetsLocked
+                  ? "Unlock selected entities"
+                  : "Lock selected entities"
+                : isLocked
+                  ? "Unlock entity"
+                  : "Lock entity"
+            }
+          >
+            {isLocked ? (
+              <Lock size={11} strokeWidth={1.75} />
+            ) : (
+              <Unlock size={11} strokeWidth={1.75} />
+            )}
+          </button>
           <div
             ref={isChildAddMenuOpen(entity) ? addMenuRef : undefined}
             className={`relative shrink-0 ${
