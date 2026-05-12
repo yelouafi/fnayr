@@ -30,6 +30,7 @@ import {
   useAllAssetDiagnostics,
   useEntities,
   useEditorWorld,
+  useInspectedAsset,
   useProjectFolder,
   useProjectFolderActions,
   useReloadAsset,
@@ -1599,8 +1600,8 @@ export function AssetBrowser({
   const assetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const entityVersion = useEntities();
+  const inspectedAsset = useInspectedAsset();
   const {
-    selectedAsset,
     inspectFileAsset,
     inspectFolderAsset,
     inspectSubAsset,
@@ -1647,11 +1648,11 @@ export function AssetBrowser({
     folderOptions.find((option) => option.path === selectedFolderPath) ??
     folderOptions[0]!;
   const selectedAssetPath =
-    selectedAsset?.kind === "file" ? selectedAsset.path : null;
+    inspectedAsset?.kind === "file" ? inspectedAsset.path : null;
   const selectedSubAssetPath =
-    selectedAsset?.kind === "subasset" ? selectedAsset.path : null;
+    inspectedAsset?.kind === "subasset" ? inspectedAsset.path : null;
   const inspectedFolderPath =
-    selectedAsset?.kind === "folder" ? selectedAsset.path : null;
+    inspectedAsset?.kind === "folder" ? inspectedAsset.path : null;
   const selectedFolderDisplayPath =
     (selectedFolder.sourcePath ?? selectedFolder.path) ||
     `${projectFolder.assetRootName}/`;

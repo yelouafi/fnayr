@@ -16,14 +16,14 @@ import {
 } from "@fnayr/three-engine";
 import {
   useAssetManifestStore,
-  useEditorInspectionTarget,
   useEditorStore,
+  useInspectedAsset,
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
 import type { AssetType } from "@fnayr/editor-assets";
 import type { GltfSubAssetKind } from "@fnayr/editor-assets";
-import type { EditorInspectionTargetValue } from "@fnayr/editor-core";
+import type { EditorAssetInspectionTarget } from "@fnayr/editor-core";
 
 export type SelectedAsset =
   | {
@@ -55,7 +55,6 @@ export type SelectedAsset =
     };
 
 export type AssetInspectorContextValue = {
-  selectedAsset: SelectedAsset | null;
   materialDraft: MaterialAsset | null;
   materialIssues: string[];
   materialDirty: boolean;
@@ -125,7 +124,7 @@ function toGltfSubAssetKind(value: string): GltfSubAssetKind | null {
 }
 
 function selectedAssetFromInspectionTarget(
-  target: EditorInspectionTargetValue | null
+  target: EditorAssetInspectionTarget | null
 ): SelectedAsset | null {
   if (target?.kind === "file") {
     return {
@@ -143,16 +142,20 @@ function selectedAssetFromInspectionTarget(
   return null;
 }
 
+export function useSelectedAsset(): SelectedAsset | null {
+  const inspectedAsset = useInspectedAsset();
+  return useMemo(
+    () => selectedAssetFromInspectionTarget(inspectedAsset),
+    [inspectedAsset]
+  );
+}
+
 export function AssetInspectorProvider({ children }: { children: ReactNode }) {
   const store = useEditorStore();
-  const inspectionTarget = useEditorInspectionTarget();
   const reloadAsset = useReloadAsset();
   const projectFolder = useProjectFolder();
   const assetManifestStore = useAssetManifestStore();
-  const selectedAsset = useMemo(
-    () => selectedAssetFromInspectionTarget(inspectionTarget),
-    [inspectionTarget]
-  );
+  const selectedAsset = useSelectedAsset();
   const [materialDraft, setMaterialDraft] = useState<MaterialAsset | null>(null);
   const [materialIssues, setMaterialIssues] = useState<string[]>([]);
   const [materialDirty, setMaterialDirty] = useState(false);
@@ -351,7 +354,6 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AssetInspectorContextValue>(
     () => ({
-      selectedAsset,
       materialDraft,
       materialIssues,
       materialDirty,
@@ -377,7 +379,6 @@ export function AssetInspectorProvider({ children }: { children: ReactNode }) {
       inspectSubAsset,
       openMaterialAsset,
       saveMaterialAsset,
-      selectedAsset,
       updateMaterialDraft,
     ]
   );

@@ -51,7 +51,7 @@ import {
   shouldShowAssetStatus,
 } from "./AssetDiagnosticsBadge";
 import { AssetInspector } from "./AssetInspector";
-import { useAssetInspector } from "./AssetInspectorContext";
+import { useSelectedAsset } from "./AssetInspectorContext";
 import { MeshRendererInspector } from "./MeshRendererInspector";
 import { ModelRendererInspector } from "./ModelRendererInspector";
 import {
@@ -426,7 +426,7 @@ export function EntityInspector() {
   const selectedEntities = useSelectedEntities();
   const inspectorFocusedComponent = useInspectorFocusedComponent();
   const toolState = useEditorToolState();
-  const { selectedAsset } = useAssetInspector();
+  const selectedAsset = useSelectedAsset();
   const diagnostics = useAssetDiagnostics(selectedEntity);
   const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
   const focusedComponentType =

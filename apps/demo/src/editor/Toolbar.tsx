@@ -30,6 +30,7 @@ import {
   ToolbarSeparator,
   TransformToolbarControls,
   useAssetInspector,
+  useInspectedAsset,
 } from "@fnayr/editor-react";
 import { getEditorActionShortcut } from "./editorShortcuts";
 import {
@@ -83,7 +84,8 @@ export function ToolbarLeftGroup() {
     assetManifestStore,
     thumbnailCache,
   } = useEditor();
-  const { closeAssetInspector, selectedAsset } = useAssetInspector();
+  const { closeAssetInspector } = useAssetInspector();
+  const selectedAsset = useInspectedAsset();
   const entityClipboardRef = useRef<EntityClipboard<typeof editorRegistry> | null>(
     null,
   );

@@ -7,6 +7,7 @@ import {
 import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type {
   EditorCommandStack,
+  EditorAssetInspectionTarget,
   EditorInspectionTargetValue,
   EditorInspectorFocusTarget,
   EditorToolStateValue,
@@ -139,6 +140,15 @@ export function useEditorInspectionTarget(): EditorInspectionTargetValue | null 
     store.getInspectionTargetSnapshot
   );
   return store.getInspectionTarget();
+}
+
+export function useInspectedAsset(): EditorAssetInspectionTarget | null {
+  const { store } = useEditorReact();
+  useSyncExternalStore(
+    store.subscribeInspectionTarget,
+    store.getInspectionTargetSnapshot
+  );
+  return store.getInspectedAsset();
 }
 
 export function useEditorToolState(): EditorToolStateValue {

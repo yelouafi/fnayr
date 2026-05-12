@@ -20,6 +20,7 @@ import {
 } from "@fnayr/three-engine";
 import {
   useAssetInspector,
+  useSelectedAsset,
   type SelectedAsset,
 } from "./AssetInspectorContext";
 import {
@@ -636,7 +637,6 @@ export function AssetInspector() {
   const entityVersion = useEntities();
   const assetDiagnostics = useAllAssetDiagnostics();
   const {
-    selectedAsset,
     materialDraft,
     materialIssues,
     materialDirty,
@@ -645,6 +645,7 @@ export function AssetInspector() {
     saveMaterialAsset,
     closeAssetInspector,
   } = useAssetInspector();
+  const selectedAsset = useSelectedAsset();
   const projectFolder = useProjectFolder();
   const thumbnailCache = useThumbnailCache();
   const assetManifestStore = useAssetManifestStore();
