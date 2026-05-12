@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState } from "react";
+import { useRef, useEffect, useCallback } from "react";
 import type { MaterialGraphData } from "@fnayr/three-engine";
 import type { EditorSession } from "./setup";
 import {
@@ -33,6 +33,7 @@ import {
   resolveAssetDropPreview,
   resolveAssetDropOperation,
   type AssetDropPreview,
+  useEditorDragIntent,
 } from "@fnayr/editor-react";
 
 type Props = {
@@ -52,8 +53,11 @@ export function Viewport({ session }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(
     session.renderer.domElement
   );
-  const [dropPreview, setDropPreview] =
-    useState<ViewportDropPreview | null>(null);
+  const dragIntent = useEditorDragIntent();
+  const viewportDropTarget =
+    dragIntent?.target?.kind === "viewport" && dragIntent.target.valid
+      ? dragIntent.target
+      : null;
 
   const resize = useCallback(() => {
     const container = containerRef.current;
@@ -263,7 +267,6 @@ export function Viewport({ session }: Props) {
   const handleViewportDragOver = (e: React.DragEvent) => {
     const preview = getViewportDropPreview(e);
     if (!preview) {
-      setDropPreview(null);
       clearViewportDragIntent();
       return;
     }
@@ -289,23 +292,14 @@ export function Viewport({ session }: Props) {
     } else {
       session.store.setDragIntentTarget(target);
     }
-    setDropPreview((current) =>
-      current?.kind === preview.kind &&
-      current.effect === preview.effect &&
-      current.label === preview.label
-        ? current
-        : preview
-    );
   };
 
   const handleViewportDragLeave = () => {
-    setDropPreview(null);
     clearViewportDragIntent();
   };
 
   const handleViewportDrop = async (e: React.DragEvent) => {
     e.preventDefault();
-    setDropPreview(null);
     session.store.clearDragIntent();
     const dropPosition = viewportPointOnGroundPlane({
       camera: session.camera,
@@ -550,17 +544,17 @@ export function Viewport({ session }: Props) {
       onDragLeave={handleViewportDragLeave}
       onDrop={handleViewportDrop}
     >
-      {dropPreview && (
+      {viewportDropTarget && (
         <div
           className={`absolute inset-2 border-2 border-dashed rounded-lg pointer-events-none z-10 flex items-center justify-center ${
-            dropPreview.effect === "assign"
+            viewportDropTarget.effect === "assign"
               ? "border-accent/70 bg-accent/5"
               : "border-accent/45"
           }`}
         >
           <div className="bg-panel/90 backdrop-blur-sm px-4 py-2 rounded-md border border-accent/30">
             <span className="text-accent text-xs font-medium">
-              {dropPreview.label}
+              {viewportDropTarget.label ?? "Drop asset"}
             </span>
           </div>
         </div>
