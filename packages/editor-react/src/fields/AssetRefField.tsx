@@ -40,6 +40,7 @@ import {
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
 } from "../AssetDiagnosticsBadge";
+import { resolveEditorDropAction } from "../editorDropActions";
 
 type Props = {
   value: Record<string, unknown>;
@@ -365,7 +366,41 @@ export function AssetRefField({ value, schema, onChange }: Props) {
     return checkTypeWarningForType(inferAssetType(filename));
   }
 
-  function droppedAssetRef(payload: NonNullable<ReturnType<typeof draggedAssetPayloadFromDataTransfer>>): {
+  function droppedAssetType(payload: {
+    path?: string;
+    uri?: string;
+    type?: string | null;
+    assetType?: string | null;
+  }): AssetType | string | null {
+    return (
+      payload.type ??
+      payload.assetType ??
+      inferAssetType(payload.path ?? payload.uri ?? "")
+    );
+  }
+
+  function isDroppedAssetCompatible(payload: {
+    path?: string;
+    uri?: string;
+    sub?: string;
+    type?: string | null;
+    assetType?: string | null;
+  }): boolean {
+    return assetType
+      ? isDraggedAssetPayloadCompatible(assetType, {
+          path: payload.path,
+          uri: payload.uri,
+          sub: payload.sub,
+          type: payload.type ?? payload.assetType,
+        })
+      : !checkTypeWarningForType(droppedAssetType(payload));
+  }
+
+  function droppedAssetRef(payload: {
+    path?: string;
+    uri?: string;
+    sub?: string;
+  }): {
     uri: string;
     sub: string;
   } {
@@ -459,8 +494,54 @@ export function AssetRefField({ value, schema, onChange }: Props) {
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
+    const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
     setDragOver(false);
+
+    if (action.kind === "assign-asset-ref") {
+      if (!isDroppedAssetCompatible(action.asset)) {
+        if (assetType) {
+          setTypeWarning(
+            `Expected ${assetType}, got ${droppedAssetType(action.asset)}`
+          );
+        }
+        return;
+      }
+      setTypeWarning(null);
+      const { uri, sub } = droppedAssetRef(action.asset);
+      if (!uri) {
+        setTypeWarning("Missing asset URI");
+        return;
+      }
+      manualUriEditRef.current = false;
+      onChange({
+        ...value,
+        uri,
+        sub,
+      });
+      return;
+    }
+
+    if (
+      action.kind === "import-external-file" &&
+      action.targetKind === "asset-ref"
+    ) {
+      const file = e.dataTransfer.files?.[0];
+      if (file) {
+        if (checkTypeWarning(file.name)) {
+          return;
+        }
+
+        try {
+          const uri = await importFileToCatalog(file);
+          manualUriEditRef.current = false;
+          onChange({ ...value, uri });
+        } catch (err) {
+          console.warn("Failed to import dropped file:", err);
+        }
+        return;
+      }
+    }
 
     // Internal asset browser drop
     if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {

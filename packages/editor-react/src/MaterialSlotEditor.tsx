@@ -32,6 +32,7 @@ import {
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
 } from "./AssetDiagnosticsBadge";
+import { resolveEditorDropAction } from "./editorDropActions";
 
 type MaterialSlotEditorProps = {
   testId: string;
@@ -333,8 +334,37 @@ export function MaterialSlotEditor({
   function handleDrop(e: React.DragEvent): void {
     e.preventDefault();
     e.stopPropagation();
+    const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
     setDragOver(false);
+
+    if (action.kind === "assign-material-slot") {
+      const inferred =
+        action.asset.assetType ??
+        draggedAssetPayloadType({
+          path: action.asset.path,
+          uri: action.asset.uri,
+        });
+      if (
+        !isDraggedAssetPayloadCompatible("material", {
+          path: action.asset.path,
+          uri: action.asset.uri,
+          sub: action.asset.sub,
+          type: action.asset.assetType,
+        })
+      ) {
+        setTypeWarning(`Expected material, got ${inferred}`);
+        return;
+      }
+      const material = materialAssetFromDragPayload(action.asset);
+      if (!material) {
+        setTypeWarning("Missing material URI");
+        return;
+      }
+      setTypeWarning(null);
+      onChange(material);
+      return;
+    }
 
     if (!e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
       return;

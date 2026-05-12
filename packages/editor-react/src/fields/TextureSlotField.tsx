@@ -36,6 +36,7 @@ import {
   getDiagnosticsForAssetReference,
   getWorstDiagnosticStatus,
 } from "../AssetDiagnosticsBadge";
+import { resolveEditorDropAction } from "../editorDropActions";
 
 export type TextureRef = {
   kind: "asset";
@@ -183,6 +184,14 @@ export function TextureSlotField({ value, onChange }: Props) {
     return false;
   }
 
+  function droppedAssetType(payload: {
+    path?: string;
+    uri?: string;
+    assetType?: string | null;
+  }): string | null {
+    return payload.assetType ?? inferAssetType(payload.path ?? payload.uri ?? "");
+  }
+
   function isFileDropCompatible(file: File | undefined): boolean {
     return file ? isTypeCompatible("texture", inferAssetType(file.name)) : true;
   }
@@ -271,8 +280,33 @@ export function TextureSlotField({ value, onChange }: Props) {
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
+    const action = resolveEditorDropAction(store.getDragIntent());
     store.clearDragIntent();
     setDragOver(false);
+
+    if (action.kind === "assign-texture-slot") {
+      if (checkTypeWarning(droppedAssetType(action.asset))) {
+        return;
+      }
+      const nextUri = action.asset.uri ?? action.asset.path ?? "";
+      if (nextUri) {
+        onChange(makeTextureRef(nextUri, action.asset.sub ?? ""));
+      } else {
+        setTypeWarning("Missing texture URI");
+      }
+      return;
+    }
+
+    if (
+      action.kind === "import-external-file" &&
+      action.targetKind === "texture-slot"
+    ) {
+      const file = e.dataTransfer.files?.[0];
+      if (file) {
+        await handleFile(file);
+        return;
+      }
+    }
 
     if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
       const payload = draggedAssetPayloadFromDataTransfer(e.dataTransfer);

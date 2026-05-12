@@ -124,6 +124,26 @@ describe("editor drop actions", () => {
       },
       effect: "assign",
     });
+
+    expect(
+      resolveEditorDropAction({
+        kind: "external-file",
+        source: "os",
+        label: "Assign texture",
+        effect: "copy",
+        target: {
+          kind: "texture-slot",
+          effect: "assign",
+          label: "Assign texture",
+          valid: true,
+        },
+      })
+    ).toEqual({
+      kind: "import-external-file",
+      targetKind: "texture-slot",
+      effect: "assign",
+      label: "Assign texture",
+    });
   });
 
   it("resolves viewport and hierarchy asset drops", () => {
