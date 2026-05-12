@@ -65,3 +65,9 @@ This package owns:
 - reusable asset diagnostic status badges
 
 The demo app still owns the dock layout, toolbar composition, scene/project toolbar commands, viewport canvas, scene lifecycle, asset browser dock sizing, and command-stack/session wiring.
+
+## State Boundary
+
+React editor surfaces read and write shared editor state through `EditorReactProvider` and the `EditorStore` hooks in `EditorReactContext`. Selection, inspector focus, inspector panel expansion, transform tool settings, asset-browser navigation, inspection targets, and drag/drop intent are ECS session resources owned by `@fnayr/editor-core`.
+
+Widget-local state stays in React. Picker open/query state, temporary form drafts, field-local warnings, and short-lived busy indicators should not become ECS state unless another editor surface needs to observe or command them. Helpers such as `useTransientPickerState` exist for this local-only state so reusable fields remain predictable without promoting every dialog detail into the editor world.
