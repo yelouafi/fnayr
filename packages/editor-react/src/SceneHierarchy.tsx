@@ -53,6 +53,7 @@ import {
   createReorderEntityCommand,
   createSetComponentCommand,
   isEditorEditable,
+  type EditorDragIntentValue,
   type EntityReorderPlacement,
 } from "@fnayr/editor-core";
 import {
@@ -65,12 +66,11 @@ import {
   FNAYR_ASSET_MIME,
   cleanupEditorGeneratedMaterialAsset,
   captureEntityEditorGeneratedMaterialAssets,
-  draggedAssetPayloadFromDataTransfer,
   restoreEditorGeneratedMaterialAsset,
   cleanupEditorGeneratedMaterialAssets,
   restoreEditorGeneratedMaterialAssets,
   getEditorMaterialGraph,
-  parseDraggedAssetPayload,
+  type DraggedAssetPayload,
   type EditorGeneratedMaterialAssetSnapshot,
 } from "@fnayr/editor-assets";
 import {
@@ -92,7 +92,11 @@ import {
   type AssetDropPreview,
   type AssetDropTarget,
 } from "./assetDropOperations";
-import { resolveEditorDropAction } from "./editorDropActions";
+import {
+  editorDragIntentFromDataTransfer,
+  resolveEditorDropAction,
+  type EditorDroppedAssetSource,
+} from "./editorDropActions";
 
 export type SceneEntityPreset = EntityTemplateSpec;
 
@@ -772,20 +776,42 @@ export function SceneHierarchy() {
     return e.dataTransfer.types.includes(FNAYR_ASSET_MIME);
   }
 
-  function assetDropPayloadFromEvent(
-    e: React.DragEvent
-  ): { path?: string; uri?: string; type?: string | null } | null {
-    return draggedAssetPayloadFromDataTransfer(e.dataTransfer);
+  function assetDropPayloadFromSource(
+    asset: EditorDroppedAssetSource
+  ): DraggedAssetPayload {
+    return {
+      ...(asset.path ? { path: asset.path } : {}),
+      ...(asset.uri ? { uri: asset.uri } : {}),
+      ...(asset.sub ? { sub: asset.sub } : {}),
+      ...(asset.label ? { label: asset.label } : {}),
+      ...(asset.assetType !== undefined ? { type: asset.assetType } : {}),
+    };
   }
 
-  function assetDropPreviewFromEvent(
-    e: React.DragEvent,
+  function assetDropPayloadFromIntent(
+    intent: EditorDragIntentValue | null
+  ): DraggedAssetPayload | null {
+    if (intent?.kind !== "asset") {
+      return null;
+    }
+    const payload = assetDropPayloadFromSource({
+      path: intent.path,
+      uri: intent.uri,
+      assetType: intent.assetType,
+      sub: intent.sub,
+      label: intent.label,
+    });
+    return payload.path || payload.uri || payload.type ? payload : null;
+  }
+
+  function assetDropPreviewFromIntent(
+    intent: EditorDragIntentValue | null,
     target: AssetDropTarget
   ): AssetDropPreview | null {
     if (target.kind === "entity" && !isEditorEditable(world, target.entity)) {
       return null;
     }
-    const payload = assetDropPayloadFromEvent(e);
+    const payload = assetDropPayloadFromIntent(intent);
     return payload ? resolveAssetDropPreview(world, payload, target) : null;
   }
 
@@ -853,18 +879,20 @@ export function SceneHierarchy() {
     return executed;
   }
 
-  async function handleAssetDrop(
-    e: React.DragEvent,
-    target: AssetDropTarget
-  ): Promise<boolean> {
-    const assetData = e.dataTransfer.getData(FNAYR_ASSET_MIME);
-    if (!assetData) {
+  async function handleAssetDrop(target: AssetDropTarget): Promise<boolean> {
+    const action = resolveEditorDropAction(store.getDragIntent());
+    if (
+      (action.kind !== "create-entity-from-asset" &&
+        action.kind !== "assign-asset-to-entity") ||
+      action.target !== "hierarchy"
+    ) {
       return false;
     }
-    const payload = parseDraggedAssetPayload(assetData);
-    const operation = payload
-      ? resolveAssetDropOperation(world, payload, target)
-      : null;
+    const operation = resolveAssetDropOperation(
+      world,
+      assetDropPayloadFromSource(action.asset),
+      target
+    );
     if (!operation || isAssetDropOperationReadOnly(operation)) {
       return false;
     }
@@ -948,18 +976,28 @@ export function SceneHierarchy() {
 
   function handleRootDragOver(e: React.DragEvent) {
     if (hasAssetDrag(e)) {
-      const preview = assetDropPreviewFromEvent(e, { kind: "root" });
+      const target = {
+        kind: "hierarchy-root" as const,
+        effect: "create" as const,
+        label: "Create model",
+        valid: true,
+      };
+      const intent = editorDragIntentFromDataTransfer(e.dataTransfer, target);
+      const preview = assetDropPreviewFromIntent(intent, { kind: "root" });
       if (!preview) {
         store.clearDragIntentTarget();
         return;
       }
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
-      store.setDragIntentTarget({
-        kind: "hierarchy-root",
+      store.beginDragIntent({
+        ...intent!,
         effect: preview.effect,
-        label: preview.label,
-        valid: true,
+        target: {
+          ...target,
+          effect: preview.effect,
+          label: preview.label,
+        },
       });
       return;
     }
@@ -987,7 +1025,7 @@ export function SceneHierarchy() {
   function handleRootDrop(e: React.DragEvent) {
     if (hasAssetDrag(e)) {
       e.preventDefault();
-      void handleAssetDrop(e, {
+      void handleAssetDrop({
         kind: "root",
         transform: getCreationTransform?.(),
       });
@@ -1177,7 +1215,19 @@ export function SceneHierarchy() {
           onDragEnd={clearDragState}
           onDragOver={(e) => {
             if (hasAssetDrag(e)) {
-              const preview = assetDropPreviewFromEvent(e, {
+              const target = {
+                kind: "hierarchy-entity" as const,
+                entity,
+                position: "inside" as const,
+                effect: "create" as const,
+                label: "Create child model",
+                valid: true,
+              };
+              const intent = editorDragIntentFromDataTransfer(
+                e.dataTransfer,
+                target
+              );
+              const preview = assetDropPreviewFromIntent(intent, {
                 kind: "entity",
                 entity,
                 fallbackParent: entity,
@@ -1189,13 +1239,14 @@ export function SceneHierarchy() {
               e.stopPropagation();
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
-              store.setDragIntentTarget({
-                kind: "hierarchy-entity",
-                entity,
-                position: "inside",
+              store.beginDragIntent({
+                ...intent!,
                 effect: preview.effect,
-                label: preview.label,
-                valid: true,
+                target: {
+                  ...target,
+                  effect: preview.effect,
+                  label: preview.label,
+                },
               });
               return;
             }
@@ -1255,7 +1306,7 @@ export function SceneHierarchy() {
             if (hasAssetDrag(e)) {
               e.stopPropagation();
               e.preventDefault();
-              void handleAssetDrop(e, {
+              void handleAssetDrop({
                 kind: "entity",
                 entity,
                 fallbackParent: entity,
