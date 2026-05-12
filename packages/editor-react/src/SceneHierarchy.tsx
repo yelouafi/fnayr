@@ -929,6 +929,7 @@ export function SceneHierarchy() {
     setDropTarget(null);
     setRootDropActive(false);
     setRootAssetDropPreview(null);
+    store.clearDragIntent();
   }
 
   function getEntityDropPosition(e: React.DragEvent): EntityDropPosition {
@@ -950,10 +951,17 @@ export function SceneHierarchy() {
         setDropTarget(null);
         setRootDropActive(false);
         setRootAssetDropPreview(null);
+        store.clearDragIntentTarget();
         return;
       }
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
+      store.setDragIntentTarget({
+        kind: "hierarchy-root",
+        effect: preview.effect,
+        label: preview.label,
+        valid: true,
+      });
       setDropTarget(null);
       setRootDropActive(true);
       setRootAssetDropPreview(preview);
@@ -971,6 +979,12 @@ export function SceneHierarchy() {
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
+    store.setDragIntentTarget({
+      kind: "hierarchy-root",
+      effect: "move",
+      label: "Move to root",
+      valid: true,
+    });
     setDropTarget(null);
     setRootDropActive(true);
     setRootAssetDropPreview(null);
@@ -1005,6 +1019,7 @@ export function SceneHierarchy() {
     if (related && e.currentTarget.contains(related)) {
       return;
     }
+    store.clearDragIntentTarget();
     setRootDropActive(false);
     setRootAssetDropPreview(null);
   }
@@ -1143,6 +1158,14 @@ export function SceneHierarchy() {
             }
             e.stopPropagation();
             setDraggedEntity(entity);
+            store.beginDragIntent({
+              kind: "entity",
+              source: "hierarchy",
+              entity,
+              entities: actionEntities(entity),
+              label,
+              effect: "move",
+            });
             e.dataTransfer.effectAllowed = "move";
             e.dataTransfer.setData("application/x-fnayr-entity", String(entity));
           }}
@@ -1156,11 +1179,20 @@ export function SceneHierarchy() {
               });
               if (!preview) {
                 setDropTarget(null);
+                store.clearDragIntentTarget();
                 return;
               }
               e.stopPropagation();
               e.preventDefault();
               e.dataTransfer.dropEffect = "copy";
+              store.setDragIntentTarget({
+                kind: "hierarchy-entity",
+                entity,
+                position: "inside",
+                effect: preview.effect,
+                label: preview.label,
+                valid: true,
+              });
               setDropTarget({ entity, position: "inside", assetPreview: preview });
               setRootDropActive(false);
               setRootAssetDropPreview(null);
@@ -1172,6 +1204,7 @@ export function SceneHierarchy() {
               draggedEntities.length === 0 ||
               draggedEntities.includes(entity)
             ) {
+              store.clearDragIntentTarget();
               return;
             }
             e.stopPropagation();
@@ -1186,10 +1219,24 @@ export function SceneHierarchy() {
                   );
             if (!canDrop) {
               setDropTarget(null);
+              store.clearDragIntentTarget();
               return;
             }
             e.preventDefault();
             e.dataTransfer.dropEffect = "move";
+            store.setDragIntentTarget({
+              kind: "hierarchy-entity",
+              entity,
+              position,
+              effect: "move",
+              label:
+                position === "inside"
+                  ? `Move inside ${label}`
+                  : position === "before"
+                    ? `Move before ${label}`
+                    : `Move after ${label}`,
+              valid: true,
+            });
             setDropTarget({ entity, position });
             setRootDropActive(false);
             setRootAssetDropPreview(null);
@@ -1200,6 +1247,7 @@ export function SceneHierarchy() {
               return;
             }
             if (dropTarget?.entity === entity) {
+              store.clearDragIntentTarget();
               setDropTarget(null);
             }
           }}

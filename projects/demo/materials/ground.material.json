@@ -1,0 +1,13 @@
+{
+  "material": {
+    "kind": "standard",
+    "color": [
+      0.2,
+      0.7,
+      0.2,
+      1
+    ],
+    "roughness": 0.5,
+    "metalness": 0
+  }
+}

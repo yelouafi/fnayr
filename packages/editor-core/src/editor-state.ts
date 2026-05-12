@@ -17,6 +17,7 @@ export const EDITOR_SELECTION = "EditorSelection";
 export const EDITOR_INSPECTOR_FOCUS = "EditorInspectorFocus";
 export const EDITOR_TOOL_STATE = "EditorToolState";
 export const EDITOR_INSPECTION_TARGET = "EditorInspectionTarget";
+export const EDITOR_DRAG_INTENT = "EditorDragIntent";
 
 const sessionMeta = {
   scope: "editor",
@@ -123,6 +124,52 @@ export const EditorInspectionTarget = defineSchema(
   )
 );
 
+export const EditorDragIntent = defineSchema(
+  s.object(
+    {
+      kind: s.optional(
+        s.enum(["asset", "entity", "external-file"] as const)
+      ),
+      source: s.optional(s.string()),
+      entity: s.optional(s.number({ integer: true })),
+      entities: s.optional(s.array(s.number({ integer: true }))),
+      path: s.optional(s.string()),
+      uri: s.optional(s.string()),
+      assetType: s.optional(s.string()),
+      sub: s.optional(s.string()),
+      label: s.optional(s.string()),
+      effect: s.optional(
+        s.enum(["copy", "move", "create", "assign"] as const)
+      ),
+      targetKind: s.optional(
+        s.enum(
+          [
+            "viewport",
+            "hierarchy-root",
+            "hierarchy-entity",
+            "asset-browser-root",
+            "asset-browser-folder",
+            "asset-ref",
+            "material-slot",
+            "texture-slot",
+          ] as const
+        )
+      ),
+      targetEntity: s.optional(s.number({ integer: true })),
+      targetPath: s.optional(s.string()),
+      targetPosition: s.optional(
+        s.enum(["before", "inside", "after"] as const)
+      ),
+      targetEffect: s.optional(
+        s.enum(["copy", "move", "create", "assign"] as const)
+      ),
+      targetLabel: s.optional(s.string()),
+      targetValid: s.optional(s.boolean()),
+    },
+    { meta: sessionMeta }
+  )
+);
+
 export const editorStateRegistry = {
   EditorSelected,
   EditorHovered,
@@ -136,6 +183,7 @@ export const editorStateResources = {
   EditorInspectorFocus,
   EditorToolState,
   EditorInspectionTarget,
+  EditorDragIntent,
 } as const;
 
 export type EditorSelectionState = {
@@ -231,6 +279,63 @@ export type EditorInspectionTargetValue =
   | EditorEntityInspectionTarget
   | EditorAssetInspectionTarget;
 
+export type EditorDragSourceKind = "asset" | "entity" | "external-file";
+export type EditorDragEffect = "copy" | "move" | "create" | "assign";
+export type EditorDragTargetKind =
+  | "viewport"
+  | "hierarchy-root"
+  | "hierarchy-entity"
+  | "asset-browser-root"
+  | "asset-browser-folder"
+  | "asset-ref"
+  | "material-slot"
+  | "texture-slot";
+export type EditorDragTargetPosition = "before" | "inside" | "after";
+
+export type EditorDragIntentResource = {
+  kind?: EditorDragSourceKind;
+  source?: string;
+  entity?: number;
+  entities?: number[];
+  path?: string;
+  uri?: string;
+  assetType?: string;
+  sub?: string;
+  label?: string;
+  effect?: EditorDragEffect;
+  targetKind?: EditorDragTargetKind;
+  targetEntity?: number;
+  targetPath?: string;
+  targetPosition?: EditorDragTargetPosition;
+  targetEffect?: EditorDragEffect;
+  targetLabel?: string;
+  targetValid?: boolean;
+};
+
+export type EditorDragIntentTarget = {
+  kind: EditorDragTargetKind;
+  entity?: number;
+  path?: string;
+  position?: EditorDragTargetPosition;
+  effect?: EditorDragEffect;
+  label?: string;
+  valid: boolean;
+};
+
+export type EditorDragIntentValue = {
+  kind: EditorDragSourceKind;
+  source?: string;
+  entity?: number;
+  entities?: number[];
+  path?: string;
+  uri?: string;
+  assetType?: string | null;
+  sub?: string;
+  label?: string;
+  effect?: EditorDragEffect;
+  target?: EditorDragIntentTarget;
+};
+
 type EditorToolStateInput = {
   mode?: unknown;
   space?: unknown;
@@ -253,6 +358,36 @@ const EDITOR_INSPECTION_KINDS: readonly EditorInspectionKind[] = [
   "file",
   "folder",
   "subasset",
+];
+
+const EDITOR_DRAG_SOURCE_KINDS: readonly EditorDragSourceKind[] = [
+  "asset",
+  "entity",
+  "external-file",
+];
+
+const EDITOR_DRAG_EFFECTS: readonly EditorDragEffect[] = [
+  "copy",
+  "move",
+  "create",
+  "assign",
+];
+
+const EDITOR_DRAG_TARGET_KINDS: readonly EditorDragTargetKind[] = [
+  "viewport",
+  "hierarchy-root",
+  "hierarchy-entity",
+  "asset-browser-root",
+  "asset-browser-folder",
+  "asset-ref",
+  "material-slot",
+  "texture-slot",
+];
+
+const EDITOR_DRAG_TARGET_POSITIONS: readonly EditorDragTargetPosition[] = [
+  "before",
+  "inside",
+  "after",
 ];
 
 const DEFAULT_EDITOR_TOOL_STATE: EditorToolStateValue = {
@@ -366,6 +501,30 @@ function isEditorInspectionKind(value: unknown): value is EditorInspectionKind {
   return EDITOR_INSPECTION_KINDS.includes(value as EditorInspectionKind);
 }
 
+function isEditorDragSourceKind(
+  value: unknown
+): value is EditorDragSourceKind {
+  return EDITOR_DRAG_SOURCE_KINDS.includes(value as EditorDragSourceKind);
+}
+
+function isEditorDragEffect(value: unknown): value is EditorDragEffect {
+  return EDITOR_DRAG_EFFECTS.includes(value as EditorDragEffect);
+}
+
+function isEditorDragTargetKind(
+  value: unknown
+): value is EditorDragTargetKind {
+  return EDITOR_DRAG_TARGET_KINDS.includes(value as EditorDragTargetKind);
+}
+
+function isEditorDragTargetPosition(
+  value: unknown
+): value is EditorDragTargetPosition {
+  return EDITOR_DRAG_TARGET_POSITIONS.includes(
+    value as EditorDragTargetPosition
+  );
+}
+
 function isInteger(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value);
 }
@@ -457,6 +616,18 @@ export function cloneEditorInspectionTarget(
   target: EditorInspectionTargetValue
 ): EditorInspectionTargetValue {
   return { ...target };
+}
+
+export function cloneEditorDragIntent(
+  intent: EditorDragIntentValue
+): EditorDragIntentValue {
+  return {
+    ...intent,
+    ...(intent.entities !== undefined
+      ? { entities: [...intent.entities] }
+      : {}),
+    ...(intent.target !== undefined ? { target: { ...intent.target } } : {}),
+  };
 }
 
 export function getEditorInspectionTargetState(
@@ -661,6 +832,312 @@ export function getEditorInspectedAsset<R extends ComponentRegistry>(
     target?.kind === "subasset"
     ? target
     : null;
+}
+
+export function getEditorDragIntentState(
+  world: unknown
+): EditorDragIntentResource | null {
+  if (!hasEditorResourceType(world, EDITOR_DRAG_INTENT)) {
+    return null;
+  }
+  const state = (world as { getResource(type: string): unknown }).getResource(
+    EDITOR_DRAG_INTENT
+  ) as EditorDragIntentResource | undefined;
+  return state ?? {};
+}
+
+export function setEditorDragIntentState(
+  world: unknown,
+  state: EditorDragIntentResource
+): void {
+  if (!hasEditorResourceType(world, EDITOR_DRAG_INTENT)) {
+    return;
+  }
+
+  const next: EditorDragIntentResource = {};
+  if (isEditorDragSourceKind(state.kind)) {
+    next.kind = state.kind;
+  }
+  if (isString(state.source)) {
+    next.source = state.source;
+  }
+  if (isInteger(state.entity)) {
+    next.entity = state.entity;
+  }
+  if (Array.isArray(state.entities)) {
+    const entities = Array.from(new Set(state.entities.filter(isInteger)));
+    if (entities.length > 0) {
+      next.entities = entities;
+    }
+  }
+  if (isString(state.path)) {
+    next.path = state.path;
+  }
+  if (isString(state.uri)) {
+    next.uri = state.uri;
+  }
+  if (isString(state.assetType)) {
+    next.assetType = state.assetType;
+  }
+  if (isString(state.sub)) {
+    next.sub = state.sub;
+  }
+  if (isString(state.label)) {
+    next.label = state.label;
+  }
+  if (isEditorDragEffect(state.effect)) {
+    next.effect = state.effect;
+  }
+  if (isEditorDragTargetKind(state.targetKind)) {
+    next.targetKind = state.targetKind;
+  }
+  if (isInteger(state.targetEntity)) {
+    next.targetEntity = state.targetEntity;
+  }
+  if (isString(state.targetPath)) {
+    next.targetPath = state.targetPath;
+  }
+  if (isEditorDragTargetPosition(state.targetPosition)) {
+    next.targetPosition = state.targetPosition;
+  }
+  if (isEditorDragEffect(state.targetEffect)) {
+    next.targetEffect = state.targetEffect;
+  }
+  if (isString(state.targetLabel)) {
+    next.targetLabel = state.targetLabel;
+  }
+  if (typeof state.targetValid === "boolean") {
+    next.targetValid = state.targetValid;
+  }
+
+  (world as { setResource(type: string, data: unknown): void }).setResource(
+    EDITOR_DRAG_INTENT,
+    next
+  );
+}
+
+function editorDragTargetFromState<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  state: EditorDragIntentResource
+): EditorDragIntentTarget | undefined {
+  if (!isEditorDragTargetKind(state.targetKind)) {
+    return undefined;
+  }
+
+  const target: EditorDragIntentTarget = {
+    kind: state.targetKind,
+    valid: state.targetValid === true,
+  };
+  if (isInteger(state.targetEntity)) {
+    if (!world.isAlive(state.targetEntity)) {
+      return state.targetKind === "hierarchy-entity" ? undefined : target;
+    }
+    target.entity = state.targetEntity;
+  } else if (state.targetKind === "hierarchy-entity") {
+    return undefined;
+  }
+  if (isString(state.targetPath)) {
+    target.path = state.targetPath;
+  }
+  if (isEditorDragTargetPosition(state.targetPosition)) {
+    target.position = state.targetPosition;
+  }
+  if (isEditorDragEffect(state.targetEffect)) {
+    target.effect = state.targetEffect;
+  }
+  if (isString(state.targetLabel)) {
+    target.label = state.targetLabel;
+  }
+  return target;
+}
+
+export function normalizeEditorDragIntent<R extends ComponentRegistry>(
+  world: EcsWorld<R>,
+  intent: EditorDragIntentValue | null
+): EditorDragIntentValue | null {
+  if (intent === null) {
+    return null;
+  }
+
+  const target = intent.target
+    ? editorDragTargetFromState(world, {
+        targetKind: intent.target.kind,
+        ...(intent.target.entity !== undefined
+          ? { targetEntity: intent.target.entity }
+          : {}),
+        ...(intent.target.path !== undefined
+          ? { targetPath: intent.target.path }
+          : {}),
+        ...(intent.target.position !== undefined
+          ? { targetPosition: intent.target.position }
+          : {}),
+        ...(intent.target.effect !== undefined
+          ? { targetEffect: intent.target.effect }
+          : {}),
+        ...(intent.target.label !== undefined
+          ? { targetLabel: intent.target.label }
+          : {}),
+        targetValid: intent.target.valid,
+      })
+    : undefined;
+
+  if (intent.kind === "entity") {
+    if (!isInteger(intent.entity) || !world.isAlive(intent.entity)) {
+      return null;
+    }
+    const entities = Array.from(
+      new Set(
+        (intent.entities ?? [intent.entity]).filter(
+          (entity) => isInteger(entity) && world.isAlive(entity)
+        )
+      )
+    );
+    return {
+      kind: "entity",
+      ...(intent.source !== undefined ? { source: intent.source } : {}),
+      entity: intent.entity,
+      entities: entities.length > 0 ? entities : [intent.entity],
+      ...(intent.label !== undefined ? { label: intent.label } : {}),
+      ...(intent.effect !== undefined ? { effect: intent.effect } : {}),
+      ...(target !== undefined ? { target } : {}),
+    };
+  }
+
+  if (intent.kind === "asset") {
+    if (
+      intent.path === undefined &&
+      intent.uri === undefined &&
+      intent.label === undefined
+    ) {
+      return null;
+    }
+    return {
+      kind: "asset",
+      ...(intent.source !== undefined ? { source: intent.source } : {}),
+      ...(intent.path !== undefined ? { path: intent.path } : {}),
+      ...(intent.uri !== undefined ? { uri: intent.uri } : {}),
+      assetType: intent.assetType ?? null,
+      ...(intent.sub !== undefined ? { sub: intent.sub } : {}),
+      ...(intent.label !== undefined ? { label: intent.label } : {}),
+      ...(intent.effect !== undefined ? { effect: intent.effect } : {}),
+      ...(target !== undefined ? { target } : {}),
+    };
+  }
+
+  return {
+    kind: "external-file",
+    ...(intent.source !== undefined ? { source: intent.source } : {}),
+    ...(intent.label !== undefined ? { label: intent.label } : {}),
+    ...(intent.effect !== undefined ? { effect: intent.effect } : {}),
+    ...(target !== undefined ? { target } : {}),
+  };
+}
+
+export function setEditorDragIntent(
+  world: unknown,
+  intent: EditorDragIntentValue | null
+): void {
+  if (intent === null) {
+    setEditorDragIntentState(world, {});
+    return;
+  }
+
+  setEditorDragIntentState(world, {
+    kind: intent.kind,
+    ...(intent.source !== undefined ? { source: intent.source } : {}),
+    ...(intent.entity !== undefined ? { entity: intent.entity } : {}),
+    ...(intent.entities !== undefined ? { entities: intent.entities } : {}),
+    ...(intent.path !== undefined ? { path: intent.path } : {}),
+    ...(intent.uri !== undefined ? { uri: intent.uri } : {}),
+    ...(intent.assetType !== undefined && intent.assetType !== null
+      ? { assetType: intent.assetType }
+      : {}),
+    ...(intent.sub !== undefined ? { sub: intent.sub } : {}),
+    ...(intent.label !== undefined ? { label: intent.label } : {}),
+    ...(intent.effect !== undefined ? { effect: intent.effect } : {}),
+    ...(intent.target !== undefined
+      ? {
+          targetKind: intent.target.kind,
+          ...(intent.target.entity !== undefined
+            ? { targetEntity: intent.target.entity }
+            : {}),
+          ...(intent.target.path !== undefined
+            ? { targetPath: intent.target.path }
+            : {}),
+          ...(intent.target.position !== undefined
+            ? { targetPosition: intent.target.position }
+            : {}),
+          ...(intent.target.effect !== undefined
+            ? { targetEffect: intent.target.effect }
+            : {}),
+          ...(intent.target.label !== undefined
+            ? { targetLabel: intent.target.label }
+            : {}),
+          targetValid: intent.target.valid,
+        }
+      : {}),
+  });
+}
+
+export function getEditorDragIntent<R extends ComponentRegistry>(
+  world: EcsWorld<R>
+): EditorDragIntentValue | null {
+  const state = getEditorDragIntentState(world);
+  if (!state || !isEditorDragSourceKind(state.kind)) {
+    return null;
+  }
+
+  const target = editorDragTargetFromState(world, state);
+  if (state.kind === "entity") {
+    if (!isInteger(state.entity) || !world.isAlive(state.entity)) {
+      return null;
+    }
+    const entities = Array.from(
+      new Set(
+        (state.entities ?? [state.entity]).filter(
+          (entity) => isInteger(entity) && world.isAlive(entity)
+        )
+      )
+    );
+    return {
+      kind: "entity",
+      ...(state.source !== undefined ? { source: state.source } : {}),
+      entity: state.entity,
+      entities: entities.length > 0 ? entities : [state.entity],
+      ...(state.label !== undefined ? { label: state.label } : {}),
+      ...(state.effect !== undefined ? { effect: state.effect } : {}),
+      ...(target !== undefined ? { target } : {}),
+    };
+  }
+
+  if (state.kind === "asset") {
+    if (
+      state.path === undefined &&
+      state.uri === undefined &&
+      state.label === undefined
+    ) {
+      return null;
+    }
+    return {
+      kind: "asset",
+      ...(state.source !== undefined ? { source: state.source } : {}),
+      ...(state.path !== undefined ? { path: state.path } : {}),
+      ...(state.uri !== undefined ? { uri: state.uri } : {}),
+      assetType: state.assetType ?? null,
+      ...(state.sub !== undefined ? { sub: state.sub } : {}),
+      ...(state.label !== undefined ? { label: state.label } : {}),
+      ...(state.effect !== undefined ? { effect: state.effect } : {}),
+      ...(target !== undefined ? { target } : {}),
+    };
+  }
+
+  return {
+    kind: "external-file",
+    ...(state.source !== undefined ? { source: state.source } : {}),
+    ...(state.label !== undefined ? { label: state.label } : {}),
+    ...(state.effect !== undefined ? { effect: state.effect } : {}),
+    ...(target !== undefined ? { target } : {}),
+  };
 }
 
 export function getEditorSelectedEntities<R extends ComponentRegistry>(

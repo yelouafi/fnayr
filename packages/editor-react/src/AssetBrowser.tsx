@@ -30,6 +30,7 @@ import {
   useAllAssetDiagnostics,
   useEntities,
   useEditorWorld,
+  useEditorStore,
   useInspectedAsset,
   useProjectFolder,
   useProjectFolderActions,
@@ -562,6 +563,7 @@ function FileEntry({
   onOpenContainer,
   selected,
 }: FileEntryProps) {
+  const store = useEditorStore();
   const thumb = thumbnailCache.getThumbnail(node.path);
   const catalogEntry = assetManifestStore.getEntryByUri(node.path);
   const subAssets = getGltfSubAssets(assetManifestStore, node.path);
@@ -646,6 +648,17 @@ function FileEntry({
       e.dataTransfer.setData(ASSET_BROWSER_FILE_DRAG_MIME, node.path);
     }
     e.dataTransfer.effectAllowed = subAsset ? "copy" : "copyMove";
+    store.beginDragIntent({
+      kind: "asset",
+      source: "asset-browser",
+      path: node.path,
+      uri: stableUri,
+      assetType: type,
+      ...(subAsset
+        ? { sub: subAsset.id, label: subAsset.label }
+        : { label: node.name }),
+      effect: "copy",
+    });
   };
 
   return (
@@ -654,6 +667,7 @@ function FileEntry({
         data-testid={`asset-entry-${testIdPart(node.path)}`}
         draggable={!renaming}
         onDragStart={(e) => setFileDragPayload(e)}
+        onDragEnd={() => store.clearDragIntent()}
         onClick={() => {
           if (!renaming) {
             onInspectFile(node.path, assetType);
@@ -847,6 +861,7 @@ function GltfSubAssetEntry({
   onInspectSubAsset,
   selected,
 }: GltfSubAssetEntryProps) {
+  const store = useEditorStore();
   const draggable = canDragGltfSubAsset(item.subAsset);
   const detail = gltfSubAssetDetail(item.subAsset);
   const diagnosticStatus = getWorstDiagnosticStatus(diagnostics);
@@ -865,6 +880,16 @@ function GltfSubAssetEntry({
       e.dataTransfer.setData(typeMime, "1");
     }
     e.dataTransfer.effectAllowed = "copy";
+    store.beginDragIntent({
+      kind: "asset",
+      source: "asset-browser",
+      path: item.parentPath,
+      uri: item.stableUri,
+      assetType: "glb",
+      sub: item.subAsset.id,
+      label: item.subAsset.label,
+      effect: "copy",
+    });
   };
 
   return (
@@ -872,6 +897,7 @@ function GltfSubAssetEntry({
       data-testid={`asset-subasset-${testIdPart(item.parentPath)}-${testIdPart(item.subAsset.id)}`}
       draggable={draggable}
       onDragStart={draggable ? setDragPayload : undefined}
+      onDragEnd={draggable ? () => store.clearDragIntent() : undefined}
       onClick={() =>
         onInspectSubAsset({
           path: item.path,
@@ -1591,6 +1617,7 @@ export function AssetBrowser({
   onCollapsedChange,
 }: AssetBrowserProps) {
   const world = useEditorWorld();
+  const store = useEditorStore();
   const commandStack = useEditorCommandStack();
   const projectFolder = useProjectFolder();
   const { openProjectFolder, reconnectProjectFolder } =
@@ -2112,6 +2139,15 @@ export function AssetBrowser({
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = "move";
+    store.setDragIntentTarget({
+      kind: "asset-browser-folder",
+      path: targetFolderPath,
+      effect: "move",
+      label: targetFolderPath
+        ? `Move to ${fileNameForPath(targetFolderPath)}`
+        : "Move to Assets",
+      valid: true,
+    });
     setMoveDropTargetPath(targetFolderPath);
   }
 
@@ -2120,6 +2156,7 @@ export function AssetBrowser({
     event: React.DragEvent
   ): void {
     if (!event.currentTarget.contains(event.relatedTarget as Node)) {
+      store.clearDragIntentTarget();
       setMoveDropTargetPath((current) =>
         current === targetFolderPath ? null : current
       );
@@ -2135,6 +2172,7 @@ export function AssetBrowser({
     }
     event.preventDefault();
     event.stopPropagation();
+    store.clearDragIntent();
     setMoveDropTargetPath(null);
 
     const sourcePath = getAssetFileDragPath(event.dataTransfer);
@@ -2150,18 +2188,32 @@ export function AssetBrowser({
     if (e.dataTransfer.types.includes("Files")) {
       e.preventDefault();
       e.dataTransfer.dropEffect = "copy";
+      store.beginDragIntent({
+        kind: "external-file",
+        source: "os",
+        label: "Import files",
+        effect: "copy",
+        target: {
+          kind: "asset-browser-root",
+          effect: "copy",
+          label: "Import files",
+          valid: true,
+        },
+      });
       setDragOver(true);
     }
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+      store.clearDragIntent();
       setDragOver(false);
     }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
+    store.clearDragIntent();
     setDragOver(false);
     if (e.dataTransfer.files.length > 0) {
       importFiles(e.dataTransfer.files);

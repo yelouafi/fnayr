@@ -4,6 +4,7 @@ import { EditorStore } from "./store";
 import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
+  EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_INSPECTION_TARGET,
   EDITOR_SELECTED,
@@ -395,6 +396,85 @@ describe("EditorStore scene dirty state", () => {
     world.destroyEntity(entity);
     expect(store.getInspectionTarget()).toBeNull();
     expect(listener).toHaveBeenCalledTimes(9);
+
+    unsubscribe();
+    store.dispose();
+  });
+
+  it("tracks drag intent as session state without dirtying the scene", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
+    const store = new EditorStore(world);
+    const entity = world.createEntity();
+    const target = world.createEntity();
+    store.markClean();
+
+    const listener = vi.fn();
+    const unsubscribe = store.subscribeDragIntent(listener);
+
+    store.beginDragIntent({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity],
+      label: "Box",
+      effect: "move",
+    });
+    expect(store.getDragIntent()).toEqual({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity],
+      label: "Box",
+      effect: "move",
+    });
+    expect(world.getResource(EDITOR_DRAG_INTENT)).toEqual({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity],
+      label: "Box",
+      effect: "move",
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+
+    store.setDragIntentTarget({
+      kind: "hierarchy-entity",
+      entity: target,
+      position: "inside",
+      effect: "move",
+      label: "Move inside Ground",
+      valid: true,
+    });
+    expect(store.getDragIntent()?.target).toEqual({
+      kind: "hierarchy-entity",
+      entity: target,
+      position: "inside",
+      effect: "move",
+      label: "Move inside Ground",
+      valid: true,
+    });
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    store.clearDragIntentTarget();
+    expect(store.getDragIntent()).toEqual({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity],
+      label: "Box",
+      effect: "move",
+    });
+    expect(listener).toHaveBeenCalledTimes(3);
+
+    store.clearDragIntent();
+    expect(store.getDragIntent()).toBeNull();
+    expect(world.getResource(EDITOR_DRAG_INTENT)).toEqual({});
+    expect(store.isSceneDirty()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(4);
 
     unsubscribe();
     store.dispose();

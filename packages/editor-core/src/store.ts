@@ -6,6 +6,8 @@ import type {
 } from "@fnayr/ecs";
 import {
   type EditorAssetInspectionTarget,
+  type EditorDragIntentTarget,
+  type EditorDragIntentValue,
   type EditorInspectionTargetValue,
   type EditorInspectorFocusTarget,
   type EditorToolStateValue,
@@ -13,11 +15,15 @@ import {
   type EditorTransformSpace,
   EDITOR_INSPECTION_TARGET,
   EDITOR_INSPECTOR_FOCUS,
+  EDITOR_DRAG_INTENT,
   EDITOR_HOVERED,
   EDITOR_SELECTED,
   EDITOR_TOOL_STATE,
+  cloneEditorDragIntent,
   cloneEditorInspectionTarget,
   cloneEditorToolState,
+  getEditorDragIntent,
+  getEditorDragIntentState,
   getDefaultEditorToolState,
   getEditorInspectionTarget,
   getEditorInspectionTargetState,
@@ -32,6 +38,8 @@ import {
   hasEditorResourceType,
   isEditorInspectable,
   isEditorSelectable,
+  normalizeEditorDragIntent,
+  setEditorDragIntent,
   setEditorInspectionTarget,
   setEditorInspectorFocusState,
   setEditorSelectionState,
@@ -51,11 +59,13 @@ export class EditorStore<
   private hoveredEntity: number | null = null;
   private inspectorFocusedComponent: EditorInspectorFocusTarget | null = null;
   private inspectionTarget: EditorInspectionTargetValue | null = null;
+  private dragIntent: EditorDragIntentValue | null = null;
   private toolState: EditorToolStateValue = getDefaultEditorToolState();
   private selectedEntities: number[] = [];
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
   private readonly inspectionTargetListeners = new Set<() => void>();
+  private readonly dragIntentListeners = new Set<() => void>();
   private readonly toolStateListeners = new Set<() => void>();
   private readonly selectionListeners = new Set<() => void>();
   private readonly entityListeners = new Set<() => void>();
@@ -64,6 +74,7 @@ export class EditorStore<
   private hoverVersion = 0;
   private inspectorFocusVersion = 0;
   private inspectionTargetVersion = 0;
+  private dragIntentVersion = 0;
   private toolStateVersion = 0;
   private selectionVersion = 0;
   private sceneVersion = 0;
@@ -159,6 +170,12 @@ export class EditorStore<
       ) {
         this.applyInspectionTarget(null);
       }
+      if (this.dragIntent !== null) {
+        const next = this.resolveDragIntent(this.dragIntent);
+        if (!sameDragIntent(this.dragIntent, next)) {
+          this.applyDragIntent(next);
+        }
+      }
       this.entityVersion++;
       this.notifyEntities();
       this.markDirty();
@@ -237,6 +254,37 @@ export class EditorStore<
         ? { kind: "entity", entity: this.selectedEntity }
         : null
     );
+  }
+
+  getDragIntent(): EditorDragIntentValue | null {
+    this.syncDragIntentFromWorld();
+    return this.dragIntent === null
+      ? null
+      : cloneEditorDragIntent(this.dragIntent);
+  }
+
+  beginDragIntent(intent: EditorDragIntentValue): void {
+    this.applyDragIntent(intent);
+  }
+
+  setDragIntentTarget(target: EditorDragIntentTarget | null): void {
+    const current = this.getDragIntent();
+    if (current === null) {
+      return;
+    }
+    this.applyDragIntent(
+      target === null
+        ? { ...current, target: undefined }
+        : { ...current, target }
+    );
+  }
+
+  clearDragIntentTarget(): void {
+    this.setDragIntentTarget(null);
+  }
+
+  clearDragIntent(): void {
+    this.applyDragIntent(null);
   }
 
   getToolState(): EditorToolStateValue {
@@ -397,6 +445,10 @@ export class EditorStore<
     return this.inspectionTargetVersion;
   };
 
+  getDragIntentSnapshot = (): number => {
+    return this.dragIntentVersion;
+  };
+
   getToolStateSnapshot = (): number => {
     return this.toolStateVersion;
   };
@@ -419,6 +471,13 @@ export class EditorStore<
     this.inspectionTargetListeners.add(callback);
     return () => {
       this.inspectionTargetListeners.delete(callback);
+    };
+  };
+
+  subscribeDragIntent = (callback: () => void): (() => void) => {
+    this.dragIntentListeners.add(callback);
+    return () => {
+      this.dragIntentListeners.delete(callback);
     };
   };
 
@@ -540,6 +599,7 @@ export class EditorStore<
     this.hoverListeners.clear();
     this.inspectorFocusListeners.clear();
     this.inspectionTargetListeners.clear();
+    this.dragIntentListeners.clear();
     this.toolStateListeners.clear();
     this.selectionListeners.clear();
     this.entityListeners.clear();
@@ -560,6 +620,12 @@ export class EditorStore<
 
   private notifyInspectionTarget(): void {
     for (const listener of this.inspectionTargetListeners) {
+      listener();
+    }
+  }
+
+  private notifyDragIntent(): void {
+    for (const listener of this.dragIntentListeners) {
       listener();
     }
   }
@@ -656,6 +722,18 @@ export class EditorStore<
       inspectionTarget === null
         ? null
         : cloneEditorInspectionTarget(inspectionTarget);
+  }
+
+  private syncDragIntentFromWorld(): void {
+    if (!hasEditorResourceType(this.world, EDITOR_DRAG_INTENT)) {
+      return;
+    }
+    const dragIntent = getEditorDragIntent(this.world);
+    if (sameDragIntent(this.dragIntent, dragIntent)) {
+      return;
+    }
+    this.dragIntent =
+      dragIntent === null ? null : cloneEditorDragIntent(dragIntent);
   }
 
   private syncToolStateFromWorld(): void {
@@ -757,6 +835,25 @@ export class EditorStore<
     this.notifyInspectionTarget();
   }
 
+  private applyDragIntent(intent: EditorDragIntentValue | null): void {
+    const currentState = getEditorDragIntentState(this.world);
+    const hasRawDragIntent =
+      currentState !== null && currentState.kind !== undefined;
+    this.syncDragIntentFromWorld();
+    const next = this.resolveDragIntent(intent);
+    if (
+      sameDragIntent(this.dragIntent, next) &&
+      !(next === null && hasRawDragIntent)
+    ) {
+      return;
+    }
+
+    setEditorDragIntent(this.world, next);
+    this.dragIntent = next === null ? null : cloneEditorDragIntent(next);
+    this.dragIntentVersion++;
+    this.notifyDragIntent();
+  }
+
   private applyToolState(next: EditorToolStateValue): void {
     this.syncToolStateFromWorld();
     if (sameToolState(this.toolState, next)) {
@@ -796,6 +893,12 @@ export class EditorStore<
       isEditorInspectable(this.world, target.entity)
       ? target
       : null;
+  }
+
+  private resolveDragIntent(
+    intent: EditorDragIntentValue | null
+  ): EditorDragIntentValue | null {
+    return normalizeEditorDragIntent(this.world, intent);
   }
 
   private applySelection(
@@ -956,4 +1059,57 @@ function sameInspectionTarget(
     );
   }
   return false;
+}
+
+function sameNumberArray(
+  left: readonly number[] | undefined,
+  right: readonly number[] | undefined
+): boolean {
+  if (left === undefined || right === undefined) {
+    return left === right;
+  }
+  return (
+    left.length === right.length &&
+    left.every((value, index) => value === right[index])
+  );
+}
+
+function sameDragIntentTarget(
+  left: EditorDragIntentTarget | undefined,
+  right: EditorDragIntentTarget | undefined
+): boolean {
+  if (left === undefined || right === undefined) {
+    return left === right;
+  }
+  return (
+    left.kind === right.kind &&
+    left.entity === right.entity &&
+    left.path === right.path &&
+    left.position === right.position &&
+    left.effect === right.effect &&
+    left.label === right.label &&
+    left.valid === right.valid
+  );
+}
+
+function sameDragIntent(
+  left: EditorDragIntentValue | null,
+  right: EditorDragIntentValue | null
+): boolean {
+  if (left === null || right === null) {
+    return left === right;
+  }
+  return (
+    left.kind === right.kind &&
+    left.source === right.source &&
+    left.entity === right.entity &&
+    sameNumberArray(left.entities, right.entities) &&
+    left.path === right.path &&
+    left.uri === right.uri &&
+    left.assetType === right.assetType &&
+    left.sub === right.sub &&
+    left.label === right.label &&
+    left.effect === right.effect &&
+    sameDragIntentTarget(left.target, right.target)
+  );
 }

@@ -10,6 +10,7 @@ import {
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
+  useEditorStore,
   useProjectFolder,
   useReloadAsset,
   useThumbnailCache,
@@ -117,6 +118,7 @@ export function TextureSlotField({ value, onChange }: Props) {
   const assetManifestStore = useAssetManifestStore();
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
+  const store = useEditorStore();
   const { inspectFileAsset } = useAssetInspectionActions();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
@@ -232,18 +234,44 @@ export function TextureSlotField({ value, onChange }: Props) {
 
   const handleDragOver = (e: React.DragEvent) => {
     if (!isDataTransferCompatible(e.dataTransfer)) {
+      store.clearDragIntentTarget();
       setDragOver(false);
       return;
     }
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
+    const target = {
+      kind: "texture-slot" as const,
+      effect: "assign" as const,
+      label: "Assign texture",
+      valid: true,
+    };
+    if (e.dataTransfer.types.includes("Files")) {
+      store.beginDragIntent({
+        kind: "external-file",
+        source: "os",
+        label: target.label,
+        effect: "copy",
+        target,
+      });
+    } else {
+      store.setDragIntentTarget(target);
+    }
     setDragOver(true);
   };
 
-  const handleDragLeave = () => setDragOver(false);
+  const handleDragLeave = () => {
+    if (store.getDragIntent()?.kind === "external-file") {
+      store.clearDragIntent();
+    } else {
+      store.clearDragIntentTarget();
+    }
+    setDragOver(false);
+  };
 
   const handleDrop = async (e: React.DragEvent) => {
     e.preventDefault();
+    store.clearDragIntent();
     setDragOver(false);
 
     if (e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {

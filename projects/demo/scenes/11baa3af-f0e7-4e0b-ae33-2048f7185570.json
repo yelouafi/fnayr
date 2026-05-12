@@ -1,0 +1,206 @@
+{
+  "id": "11baa3af-f0e7-4e0b-ae33-2048f7185570",
+  "name": "main",
+  "data": {
+    "version": 1,
+    "entities": [
+      {
+        "id": 0,
+        "components": {
+          "Meta": {
+            "name": "Main Camera"
+          },
+          "Transform3D": {
+            "position": [
+              0,
+              1.6,
+              5
+            ],
+            "rotation": [
+              -0.05967898086042503,
+              0,
+              0,
+              0.9982176211846099
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "PerspectiveCamera": {
+            "fov": 60,
+            "near": 0.1,
+            "far": 100,
+            "zoom": 1
+          },
+          "ActiveCamera": true
+        }
+      },
+      {
+        "id": 1,
+        "components": {
+          "Meta": {
+            "name": "Box"
+          },
+          "Transform3D": {
+            "position": [
+              0,
+              1,
+              0
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "MeshRenderer": {
+            "geometry": {
+              "kind": "box",
+              "width": 1,
+              "height": 1,
+              "depth": 1
+            },
+            "material": {
+              "kind": "standard",
+              "color": [
+                0.9,
+                0.15,
+                0.15,
+                1
+              ],
+              "roughness": 0.5,
+              "metalness": 0
+            },
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        }
+      },
+      {
+        "id": 2,
+        "components": {
+          "Meta": {
+            "name": "Ground"
+          },
+          "Transform3D": {
+            "position": [
+              0,
+              0,
+              0
+            ],
+            "rotation": [
+              -0.7071067811865476,
+              0,
+              0,
+              0.7071067811865476
+            ],
+            "scale": [
+              10,
+              10,
+              1
+            ]
+          },
+          "MeshRenderer": {
+            "geometry": {
+              "kind": "plane",
+              "width": 1,
+              "height": 1
+            },
+            "material": {
+              "kind": "standard",
+              "color": [
+                0.2,
+                0.7,
+                0.2,
+                1
+              ],
+              "roughness": 0.5,
+              "metalness": 0
+            },
+            "castShadow": false,
+            "receiveShadow": false
+          }
+        }
+      },
+      {
+        "id": 3,
+        "components": {
+          "Meta": {
+            "name": "Ambient Light"
+          },
+          "AmbientLight": {
+            "color": [
+              0.25,
+              0.25,
+              0.25,
+              1
+            ],
+            "intensity": 2
+          }
+        }
+      },
+      {
+        "id": 4,
+        "components": {
+          "Meta": {
+            "name": "Directional Light"
+          },
+          "Transform3D": {
+            "position": [
+              5,
+              10,
+              7
+            ],
+            "rotation": [
+              0,
+              0,
+              0,
+              1
+            ],
+            "scale": [
+              1,
+              1,
+              1
+            ]
+          },
+          "DirectionalLight": {
+            "color": [
+              1,
+              1,
+              1,
+              1
+            ],
+            "intensity": 1.5
+          }
+        }
+      },
+      {
+        "id": 5,
+        "components": {
+          "Meta": {
+            "name": "Background"
+          },
+          "Background": {
+            "color": [
+              0.53,
+              0.81,
+              0.92
+            ],
+            "intensity": 1,
+            "blurriness": 0
+          }
+        }
+      }
+    ]
+  },
+  "created_at": "2026-05-12T18:19:07.956Z",
+  "updated_at": "2026-05-12T18:19:07.956Z"
+}

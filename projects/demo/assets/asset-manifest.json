@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "assets": [
+    {
+      "id": "materials-box-material",
+      "type": "material",
+      "uri": "materials/box.material.json",
+      "label": "Box Material",
+      "tags": [],
+      "dependencies": [],
+      "meta": {
+        "editorGenerated": true,
+        "owner": "default-scene",
+        "protected": true
+      }
+    },
+    {
+      "id": "materials-ground-material",
+      "type": "material",
+      "uri": "materials/ground.material.json",
+      "label": "Ground Material",
+      "tags": [],
+      "dependencies": [],
+      "meta": {
+        "editorGenerated": true,
+        "owner": "default-scene",
+        "protected": true
+      }
+    },
+    {
+      "id": "materials-default-material",
+      "type": "material",
+      "uri": "materials/default.material.json",
+      "label": "Default Material",
+      "tags": [],
+      "dependencies": [],
+      "meta": {
+        "editorGenerated": true,
+        "owner": "default-scene",
+        "protected": true
+      }
+    }
+  ]
+}

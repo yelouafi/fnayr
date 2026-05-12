@@ -8,6 +8,7 @@ import type { EcsWorld, Hierarchy } from "@fnayr/ecs";
 import type {
   EditorCommandStack,
   EditorAssetInspectionTarget,
+  EditorDragIntentValue,
   EditorInspectionTargetValue,
   EditorInspectorFocusTarget,
   EditorToolStateValue,
@@ -149,6 +150,12 @@ export function useInspectedAsset(): EditorAssetInspectionTarget | null {
     store.getInspectionTargetSnapshot
   );
   return store.getInspectedAsset();
+}
+
+export function useEditorDragIntent(): EditorDragIntentValue | null {
+  const { store } = useEditorReact();
+  useSyncExternalStore(store.subscribeDragIntent, store.getDragIntentSnapshot);
+  return store.getDragIntent();
 }
 
 export function useEditorToolState(): EditorToolStateValue {

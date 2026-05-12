@@ -207,6 +207,19 @@ export function Viewport({ session }: Props) {
     return draggedAssetPayloadFromDataTransfer(e.dataTransfer);
   }
 
+  function viewportTargetEntityFromEvent(e: React.DragEvent): number | null {
+    const pickedEntity = pickEntity(
+      { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
+      canvasRef.current,
+      session.camera,
+      session.binding
+    );
+    return pickedEntity !== null &&
+      isEditorPickTarget(session.world, pickedEntity)
+      ? pickedEntity
+      : null;
+  }
+
   function getViewportDropPreview(e: React.DragEvent): ViewportDropPreview | null {
     const payload = assetDropPayloadFromEvent(e);
     if (!payload) {
@@ -215,16 +228,7 @@ export function Viewport({ session }: Props) {
         : null;
     }
 
-    const pickedEntity = pickEntity(
-      { clientX: e.clientX, clientY: e.clientY } as PointerEvent,
-      canvasRef.current,
-      session.camera,
-      session.binding
-    );
-    const targetEntity =
-      pickedEntity !== null && isEditorPickTarget(session.world, pickedEntity)
-        ? pickedEntity
-        : null;
+    const targetEntity = viewportTargetEntityFromEvent(e);
     const operationPreview = resolveAssetDropPreview(
       session.world,
       payload,
@@ -248,15 +252,43 @@ export function Viewport({ session }: Props) {
     return null;
   }
 
+  function clearViewportDragIntent() {
+    if (session.store.getDragIntent()?.kind === "external-file") {
+      session.store.clearDragIntent();
+      return;
+    }
+    session.store.clearDragIntentTarget();
+  }
+
   const handleViewportDragOver = (e: React.DragEvent) => {
     const preview = getViewportDropPreview(e);
     if (!preview) {
       setDropPreview(null);
+      clearViewportDragIntent();
       return;
     }
 
     e.preventDefault();
     e.dataTransfer.dropEffect = "copy";
+    const targetEntity = viewportTargetEntityFromEvent(e);
+    const target = {
+      kind: "viewport" as const,
+      ...(targetEntity !== null ? { entity: targetEntity } : {}),
+      effect: preview.effect,
+      label: preview.label,
+      valid: true,
+    };
+    if (e.dataTransfer.types.includes("Files")) {
+      session.store.beginDragIntent({
+        kind: "external-file",
+        source: "os",
+        label: preview.label,
+        effect: preview.effect,
+        target,
+      });
+    } else {
+      session.store.setDragIntentTarget(target);
+    }
     setDropPreview((current) =>
       current?.kind === preview.kind &&
       current.effect === preview.effect &&
@@ -266,11 +298,15 @@ export function Viewport({ session }: Props) {
     );
   };
 
-  const handleViewportDragLeave = () => setDropPreview(null);
+  const handleViewportDragLeave = () => {
+    setDropPreview(null);
+    clearViewportDragIntent();
+  };
 
   const handleViewportDrop = async (e: React.DragEvent) => {
     e.preventDefault();
     setDropPreview(null);
+    session.store.clearDragIntent();
     const dropPosition = viewportPointOnGroundPlane({
       camera: session.camera,
       bounds: canvasRef.current.getBoundingClientRect(),

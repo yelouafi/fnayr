@@ -4,12 +4,14 @@ import { testRegistry, testResources } from "./test-registry.test-utils";
 import {
   EDITOR_HOVERED,
   EDITOR_HIDDEN,
+  EDITOR_DRAG_INTENT,
   EDITOR_INSPECTOR_FOCUS,
   EDITOR_INSPECTION_TARGET,
   EDITOR_LOCKED,
   EDITOR_SELECTABLE,
   EDITOR_TOOL_STATE,
   getEditorInspectedAsset,
+  getEditorDragIntent,
   getEditorHoveredEntity,
   getEditorInspectionTarget,
   getEditorInspectorFocus,
@@ -23,6 +25,7 @@ import {
   isEditorSelectable,
   isEditorTransformTarget,
   setEditorInspectionTarget,
+  setEditorDragIntent,
   setEditorInspectorFocusState,
   setEditorToolState,
 } from "./editor-state";
@@ -228,6 +231,107 @@ describe("editor state semantics", () => {
     setEditorInspectionTarget(world, null);
     expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({});
     expect(getEditorInspectionTarget(world)).toBeNull();
+  });
+
+  it("reads drag intent from session resources", () => {
+    const world = createWorld(testRegistry, { resources: testResources });
+    const entity = world.createEntity();
+    const target = world.createEntity();
+
+    setEditorDragIntent(world, {
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity, target, entity],
+      label: "Box",
+      effect: "move",
+      target: {
+        kind: "hierarchy-entity",
+        entity: target,
+        position: "inside",
+        effect: "move",
+        label: "Move inside Ground",
+        valid: true,
+      },
+    });
+
+    expect(world.getResource(EDITOR_DRAG_INTENT)).toEqual({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity, target],
+      label: "Box",
+      effect: "move",
+      targetKind: "hierarchy-entity",
+      targetEntity: target,
+      targetPosition: "inside",
+      targetEffect: "move",
+      targetLabel: "Move inside Ground",
+      targetValid: true,
+    });
+    expect(getEditorDragIntent(world)).toEqual({
+      kind: "entity",
+      source: "hierarchy",
+      entity,
+      entities: [entity, target],
+      label: "Box",
+      effect: "move",
+      target: {
+        kind: "hierarchy-entity",
+        entity: target,
+        position: "inside",
+        effect: "move",
+        label: "Move inside Ground",
+        valid: true,
+      },
+    });
+
+    setEditorDragIntent(world, {
+      kind: "asset",
+      source: "asset-browser",
+      path: "textures/checker.png",
+      uri: "asset:textures-checker",
+      assetType: null,
+      label: "checker.png",
+      effect: "copy",
+      target: {
+        kind: "viewport",
+        effect: "create",
+        label: "Create texture plane",
+        valid: true,
+      },
+    });
+    expect(world.getResource(EDITOR_DRAG_INTENT)).toEqual({
+      kind: "asset",
+      source: "asset-browser",
+      path: "textures/checker.png",
+      uri: "asset:textures-checker",
+      label: "checker.png",
+      effect: "copy",
+      targetKind: "viewport",
+      targetEffect: "create",
+      targetLabel: "Create texture plane",
+      targetValid: true,
+    });
+    expect(getEditorDragIntent(world)).toEqual({
+      kind: "asset",
+      source: "asset-browser",
+      path: "textures/checker.png",
+      uri: "asset:textures-checker",
+      assetType: null,
+      label: "checker.png",
+      effect: "copy",
+      target: {
+        kind: "viewport",
+        effect: "create",
+        label: "Create texture plane",
+        valid: true,
+      },
+    });
+
+    setEditorDragIntent(world, null);
+    expect(world.getResource(EDITOR_DRAG_INTENT)).toEqual({});
+    expect(getEditorDragIntent(world)).toBeNull();
   });
 
   it("normalizes tool state from session resources", () => {

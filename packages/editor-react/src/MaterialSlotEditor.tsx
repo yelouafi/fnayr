@@ -18,6 +18,7 @@ import { useAssetInspectionActions } from "./AssetInspectorContext";
 import {
   useAllAssetDiagnostics,
   useAssetManifestStore,
+  useEditorStore,
   useProjectFolder,
   useReloadAsset,
 } from "./EditorReactContext";
@@ -202,6 +203,7 @@ export function MaterialSlotEditor({
   const projectFolder = useProjectFolder();
   const allAssetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
+  const store = useEditorStore();
   const { openMaterialAsset } = useAssetInspectionActions();
   const [dragOver, setDragOver] = useState(false);
   const [typeWarning, setTypeWarning] = useState<string | null>(null);
@@ -307,22 +309,31 @@ export function MaterialSlotEditor({
 
   function handleDragOver(e: React.DragEvent): void {
     if (!isDataTransferCompatible(e.dataTransfer)) {
+      store.clearDragIntentTarget();
       setDragOver(false);
       return;
     }
     e.preventDefault();
     e.stopPropagation();
     e.dataTransfer.dropEffect = "copy";
+    store.setDragIntentTarget({
+      kind: "material-slot",
+      effect: "assign",
+      label: dropLabel,
+      valid: true,
+    });
     setDragOver(true);
   }
 
   function handleDragLeave(): void {
+    store.clearDragIntentTarget();
     setDragOver(false);
   }
 
   function handleDrop(e: React.DragEvent): void {
     e.preventDefault();
     e.stopPropagation();
+    store.clearDragIntent();
     setDragOver(false);
 
     if (!e.dataTransfer.types.includes(FNAYR_ASSET_MIME)) {
