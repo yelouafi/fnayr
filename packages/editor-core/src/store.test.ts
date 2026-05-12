@@ -85,6 +85,7 @@ describe("EditorStore scene dirty state", () => {
     const first = world.createEntity();
     const second = world.createEntity();
     const third = world.createEntity();
+    world.setComponent(first, "Meta", { name: "First" });
     world.setComponent(third, "EditorSelectable", {
       enabled: false,
       priority: 0,
@@ -109,17 +110,14 @@ describe("EditorStore scene dirty state", () => {
       order: [first, second, third],
     });
 
-    store.focusEntityComponent(first, "Meta");
+    store.inspectEntityComponent(first, "Meta");
     expect(world.getResource(EDITOR_SELECTION)).toEqual({
       primary: first,
       order: [first],
-      focusedComponentType: "Meta",
     });
-
-    store.clearSelectedComponentType();
-    expect(world.getResource(EDITOR_SELECTION)).toEqual({
-      primary: first,
-      order: [first],
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({
+      entity: first,
+      componentType: "Meta",
     });
 
     store.selectEntity(null);
@@ -186,28 +184,81 @@ describe("EditorStore scene dirty state", () => {
     store.dispose();
   });
 
-  it("tracks focused components as selection state without dirtying the scene", () => {
-    const world = createWorld(testRegistry);
+  it("inspects entity components without storing component focus in selection", () => {
+    const world = createWorld(testRegistry, {
+      resources: testResources,
+    });
     const store = new EditorStore(world);
     const entity = world.createEntity();
     world.setComponent(entity, "Meta", { name: "Box" });
     store.markClean();
 
-    const listener = vi.fn();
-    const unsubscribe = store.subscribeSelection(listener);
-    store.focusEntityComponent(entity, "MeshRenderer");
+    const selectionListener = vi.fn();
+    const focusListener = vi.fn();
+    const inspectionListener = vi.fn();
+    const unsubscribeSelection = store.subscribeSelection(selectionListener);
+    const unsubscribeFocus = store.subscribeInspectorFocus(focusListener);
+    const unsubscribeInspection =
+      store.subscribeInspectionTarget(inspectionListener);
+    store.inspectEntityComponent(entity, "Meta");
 
     expect(store.getSelectedEntity()).toBe(entity);
-    expect(store.getSelectedComponentType()).toBe("MeshRenderer");
+    expect(store.getSelectedComponentType()).toBe("Meta");
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: entity,
+      order: [entity],
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(world.getResource(EDITOR_INSPECTION_TARGET)).toEqual({
+      kind: "entity",
+      entity,
+    });
     expect(store.isSceneDirty()).toBe(false);
-    expect(listener).toHaveBeenCalledTimes(1);
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+    expect(focusListener).toHaveBeenCalledTimes(1);
+    expect(inspectionListener).toHaveBeenCalledTimes(1);
 
     store.clearSelectedComponentType();
     expect(store.getSelectedComponentType()).toBeNull();
+    expect(world.getResource(EDITOR_SELECTION)).toEqual({
+      primary: entity,
+      order: [entity],
+    });
+    expect(world.getResource(EDITOR_INSPECTOR_FOCUS)).toEqual({});
     expect(store.isSceneDirty()).toBe(false);
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+    expect(focusListener).toHaveBeenCalledTimes(2);
 
-    unsubscribe();
+    store.inspectAsset({
+      kind: "folder",
+      path: "textures",
+      name: "textures",
+      fileCount: 2,
+      itemCount: 3,
+    });
+    expect(store.getInspectedAsset()?.kind).toBe("folder");
+    expect(inspectionListener).toHaveBeenCalledTimes(2);
+
+    store.inspectEntityComponent(entity, "Meta");
+    expect(store.getInspectionTarget()).toEqual({ kind: "entity", entity });
+    expect(store.getInspectorFocusedComponent()).toEqual({
+      entity,
+      componentType: "Meta",
+    });
+    expect(selectionListener).toHaveBeenCalledTimes(1);
+    expect(focusListener).toHaveBeenCalledTimes(3);
+    expect(inspectionListener).toHaveBeenCalledTimes(3);
+
+    unsubscribeInspection();
+    unsubscribeFocus();
+    unsubscribeSelection();
     store.dispose();
   });
 
@@ -225,7 +276,7 @@ describe("EditorStore scene dirty state", () => {
     const listener = vi.fn();
     const unsubscribe = store.subscribeInspectorFocus(listener);
 
-    store.focusEntityComponent(entity, "Meta");
+    store.inspectEntityComponent(entity, "Meta");
     expect(store.getInspectorFocusedComponent()).toEqual({
       entity,
       componentType: "Meta",
@@ -235,14 +286,6 @@ describe("EditorStore scene dirty state", () => {
       componentType: "Meta",
     });
     expect(store.isSceneDirty()).toBe(false);
-    expect(listener).toHaveBeenCalledTimes(1);
-
-    store.clearSelectedComponentType();
-    expect(store.getSelectedComponentType()).toBeNull();
-    expect(store.getInspectorFocusedComponent()).toEqual({
-      entity,
-      componentType: "Meta",
-    });
     expect(listener).toHaveBeenCalledTimes(1);
 
     store.selectEntity(other);

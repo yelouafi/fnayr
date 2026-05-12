@@ -429,8 +429,10 @@ export function EntityInspector() {
   const { selectedAsset } = useAssetInspector();
   const diagnostics = useAssetDiagnostics(selectedEntity);
   const componentDragEditRef = useRef<ComponentDragEdit | null>(null);
-  const selectedComponentType =
-    selectedEntity === null ? null : store.getSelectedComponentType();
+  const focusedComponentType =
+    inspectorFocusedComponent?.entity === selectedEntity
+      ? inspectorFocusedComponent.componentType
+      : null;
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(() =>
     getInitialCollapsedComponents(world.registry)
   );
@@ -445,17 +447,16 @@ export function EntityInspector() {
   );
 
   useEffect(() => {
-    if (selectedEntity === null || !selectedComponentType) {
+    if (selectedEntity === null || !focusedComponentType) {
       return;
     }
 
     setCollapsed((prev) =>
-      prev[selectedComponentType] === false
+      prev[focusedComponentType] === false
         ? prev
-        : { ...prev, [selectedComponentType]: false }
+        : { ...prev, [focusedComponentType]: false }
     );
-    store.clearSelectedComponentType();
-  }, [selectedComponentType, selectedEntity, store]);
+  }, [focusedComponentType, selectedEntity]);
 
   if (selectedAsset) {
     return <AssetInspector />;
@@ -534,7 +535,7 @@ export function EntityInspector() {
         `Add ${type}`
       );
       if (commandStack.execute(command)) {
-        store.focusEntityComponent(selectedEntity!, type);
+        store.inspectEntityComponent(selectedEntity!, type);
       }
     } else {
       const type = raw.slice(0, sepIdx) as ComponentKey;
@@ -559,7 +560,7 @@ export function EntityInspector() {
         `Add ${type}`
       );
       if (commandStack.execute(command)) {
-        store.focusEntityComponent(selectedEntity!, type);
+        store.inspectEntityComponent(selectedEntity!, type);
       }
     }
   }

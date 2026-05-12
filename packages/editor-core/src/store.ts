@@ -22,7 +22,6 @@ import {
   getEditorInspectionTarget,
   getEditorInspectionTargetState,
   getEditorHoveredEntity,
-  getEditorFocusedComponentType,
   getEditorInspectorFocus,
   getEditorInspectorFocusState,
   getEditorPrimarySelectedEntity,
@@ -54,7 +53,6 @@ export class EditorStore<
   private inspectionTarget: EditorInspectionTargetValue | null = null;
   private toolState: EditorToolStateValue = getDefaultEditorToolState();
   private selectedEntities: number[] = [];
-  private selectedComponentType: string | null = null;
   private readonly hoverListeners = new Set<() => void>();
   private readonly inspectorFocusListeners = new Set<() => void>();
   private readonly inspectionTargetListeners = new Set<() => void>();
@@ -144,7 +142,6 @@ export class EditorStore<
         const previousPrimary = this.selectedEntity;
         this.applySelection(
           this.selectedEntities.filter((selected) => selected !== entity),
-          previousPrimary === entity ? null : this.selectedComponentType,
           previousPrimary === entity ? undefined : previousPrimary
         );
       }
@@ -295,7 +292,7 @@ export class EditorStore<
       this.applyInspectionTargetForSelection(entity);
       return;
     }
-    this.applySelection(entity === null ? [] : [entity], null);
+    this.applySelection(entity === null ? [] : [entity]);
   }
 
   selectEntities(entities: readonly number[]): void {
@@ -323,7 +320,7 @@ export class EditorStore<
       return;
     }
 
-    this.applySelection(next, null);
+    this.applySelection(next);
   }
 
   addEntityToSelection(entity: number): void {
@@ -335,10 +332,10 @@ export class EditorStore<
         this.applyInspectionTargetForSelection(entity);
         return;
       }
-      this.applySelection(this.selectedEntities, null, entity);
+      this.applySelection(this.selectedEntities, entity);
       return;
     }
-    this.applySelection([...this.selectedEntities, entity], null);
+    this.applySelection([...this.selectedEntities, entity]);
   }
 
   removeEntityFromSelection(entity: number): void {
@@ -347,7 +344,6 @@ export class EditorStore<
     }
     this.applySelection(
       this.selectedEntities.filter((selected) => selected !== entity),
-      null,
       this.selectedEntity === entity ? undefined : this.selectedEntity
     );
   }
@@ -360,24 +356,29 @@ export class EditorStore<
     }
   }
 
-  focusEntityComponent(entity: number, componentType: string): void {
+  inspectEntityComponent(entity: number, componentType: string): void {
     if (!this.world.isAlive(entity)) {
       return;
     }
-    this.applySelection([entity], componentType);
+    this.applySelection([entity]);
+    this.applyInspectionTargetForSelection(entity);
     this.applyInspectorFocus({ entity, componentType });
+  }
+
+  focusEntityComponent(entity: number, componentType: string): void {
+    this.inspectEntityComponent(entity, componentType);
   }
 
   getSelectedComponentType(): string | null {
     this.syncSelectionFromWorld();
-    return this.selectedComponentType;
+    this.syncInspectorFocusFromWorld();
+    return this.inspectorFocusedComponent?.entity === this.selectedEntity
+      ? this.inspectorFocusedComponent.componentType
+      : null;
   }
 
   clearSelectedComponentType(): void {
-    if (this.selectedComponentType === null) {
-      return;
-    }
-    this.applySelection(this.selectedEntities, null, this.selectedEntity);
+    this.clearInspectorFocusedComponent();
   }
 
   getSelectionSnapshot = (): number => {
@@ -603,12 +604,8 @@ export class EditorStore<
           selectedEntities.includes(this.selectedEntity)
         ? this.selectedEntity
         : (selectedEntities[selectedEntities.length - 1] ?? null);
-    const selectedComponentType = selectionState
-      ? getEditorFocusedComponentType(this.world)
-      : this.selectedComponentType;
     const sameSelection =
       this.selectedEntity === selectedEntity &&
-      this.selectedComponentType === selectedComponentType &&
       this.selectedEntities.length === selectedEntities.length &&
       this.selectedEntities.every(
         (entity, index) => entity === selectedEntities[index]
@@ -618,7 +615,6 @@ export class EditorStore<
     }
     this.selectedEntities = selectedEntities;
     this.selectedEntity = selectedEntity;
-    this.selectedComponentType = selectedComponentType;
   }
 
   private syncHoverFromWorld(): void {
@@ -804,7 +800,6 @@ export class EditorStore<
 
   private applySelection(
     entities: readonly number[],
-    focusedComponentType: string | null,
     primaryOverride?: number | null
   ): void {
     const next: number[] = [];
@@ -829,10 +824,8 @@ export class EditorStore<
             this.world.isAlive(primaryOverride)
           ? primaryOverride
           : (next[next.length - 1] ?? null);
-    const nextFocusedComponentType = focusedComponentType;
     const unchanged =
       this.selectedEntity === nextPrimary &&
-      this.selectedComponentType === nextFocusedComponentType &&
       this.selectedEntities.length === next.length &&
       this.selectedEntities.every((entity, index) => entity === next[index]);
     if (unchanged) {
@@ -867,9 +860,6 @@ export class EditorStore<
       setEditorSelectionState(this.world, {
         order: next,
         ...(nextPrimary !== null ? { primary: nextPrimary } : {}),
-        ...(nextFocusedComponentType !== null
-          ? { focusedComponentType: nextFocusedComponentType }
-          : {}),
       });
     } finally {
       this.selectionMutationDepth--;
@@ -877,7 +867,6 @@ export class EditorStore<
 
     this.selectedEntity = nextPrimary;
     this.selectedEntities = next;
-    this.selectedComponentType = nextFocusedComponentType;
     this.selectionVersion++;
     this.notifySelection();
     this.syncInspectorFocusFromWorld();

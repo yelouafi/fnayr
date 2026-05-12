@@ -66,7 +66,6 @@ export const EditorSelection = defineSchema(
     {
       primary: s.optional(s.number({ integer: true })),
       order: s.array(s.number({ integer: true })),
-      focusedComponentType: s.optional(s.string()),
     },
     { meta: sessionMeta }
   )
@@ -142,7 +141,6 @@ export const editorStateResources = {
 export type EditorSelectionState = {
   primary?: number;
   order: number[];
-  focusedComponentType?: string;
 };
 
 export type EditorInspectorFocusState = {
@@ -317,9 +315,6 @@ export function setEditorSelectionState(
   };
   if (state.primary !== undefined) {
     next.primary = state.primary;
-  }
-  if (state.focusedComponentType !== undefined) {
-    next.focusedComponentType = state.focusedComponentType;
   }
   (world as { setResource(type: string, data: unknown): void }).setResource(
     EDITOR_SELECTION,
@@ -725,10 +720,6 @@ export function getEditorPrimarySelectedEntity<R extends ComponentRegistry>(
     return state.primary;
   }
   return selected[selected.length - 1] ?? null;
-}
-
-export function getEditorFocusedComponentType(world: unknown): string | null {
-  return getEditorSelectionState(world)?.focusedComponentType ?? null;
 }
 
 export function getEditorInspectorFocus<R extends ComponentRegistry>(

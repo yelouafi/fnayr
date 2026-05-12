@@ -678,7 +678,7 @@ export function AssetInspector() {
     [entityVersion, usageQuery, world]
   );
   const handleOpenUsage = (usage: EditorAssetUsage) => {
-    store.focusEntityComponent(usage.entity, usage.componentType);
+    store.inspectEntityComponent(usage.entity, usage.componentType);
     closeAssetInspector();
   };
   const texturePath =
