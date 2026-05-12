@@ -29,6 +29,7 @@ import {
   useAssetManifestStore,
   useAllAssetDiagnostics,
   useEntities,
+  useEditorDragIntent,
   useEditorWorld,
   useEditorStore,
   useInspectedAsset,
@@ -1627,6 +1628,7 @@ export function AssetBrowser({
   const assetDiagnostics = useAllAssetDiagnostics();
   const reloadAsset = useReloadAsset();
   const entityVersion = useEntities();
+  const dragIntent = useEditorDragIntent();
   const inspectedAsset = useInspectedAsset();
   const {
     inspectFileAsset,
@@ -1636,7 +1638,6 @@ export function AssetBrowser({
     closeAssetInspectorForPath,
   } = useAssetInspectionActions();
   const [tree, setTree] = useState<TreeNode[]>([]);
-  const [dragOver, setDragOver] = useState(false);
   const [selectedFolderPath, setSelectedFolderPath] = useState("");
   const [assetAction, setAssetAction] = useState<AssetActionState | null>(null);
   const [assetActionStatus, setAssetActionStatus] =
@@ -1645,11 +1646,20 @@ export function AssetBrowser({
     useState<CreateMaterialActionState | null>(null);
   const [moveConflictAction, setMoveConflictAction] =
     useState<AssetMoveConflictState | null>(null);
-  const [moveDropTargetPath, setMoveDropTargetPath] = useState<string | null>(
-    null
-  );
   const fileInputRef = useRef<HTMLInputElement>(null);
   const assetManifestVersion = assetManifestStore.getSnapshot();
+  const assetBrowserDropTarget =
+    dragIntent?.target?.valid &&
+    (dragIntent.target.kind === "asset-browser-root" ||
+      dragIntent.target.kind === "asset-browser-folder")
+      ? dragIntent.target
+      : null;
+  const importDropActive =
+    assetBrowserDropTarget?.kind === "asset-browser-root";
+  const moveDropTargetPath =
+    assetBrowserDropTarget?.kind === "asset-browser-folder"
+      ? (assetBrowserDropTarget.path ?? "")
+      : null;
 
   const refresh = useCallback(async () => {
     const nextTree = await projectFolder.listTree();
@@ -2148,7 +2158,6 @@ export function AssetBrowser({
         : "Move to Assets",
       valid: true,
     });
-    setMoveDropTargetPath(targetFolderPath);
   }
 
   function handleFolderMoveDragLeave(
@@ -2156,10 +2165,13 @@ export function AssetBrowser({
     event: React.DragEvent
   ): void {
     if (!event.currentTarget.contains(event.relatedTarget as Node)) {
-      store.clearDragIntentTarget();
-      setMoveDropTargetPath((current) =>
-        current === targetFolderPath ? null : current
-      );
+      const currentTarget = store.getDragIntent()?.target;
+      if (
+        currentTarget?.kind === "asset-browser-folder" &&
+        (currentTarget.path ?? "") === targetFolderPath
+      ) {
+        store.clearDragIntentTarget();
+      }
     }
   }
 
@@ -2173,7 +2185,6 @@ export function AssetBrowser({
     event.preventDefault();
     event.stopPropagation();
     store.clearDragIntent();
-    setMoveDropTargetPath(null);
 
     const sourcePath = getAssetFileDragPath(event.dataTransfer);
     if (!sourcePath) {
@@ -2200,21 +2211,18 @@ export function AssetBrowser({
           valid: true,
         },
       });
-      setDragOver(true);
     }
   };
 
   const handleDragLeave = (e: React.DragEvent) => {
     if (!e.currentTarget.contains(e.relatedTarget as Node)) {
       store.clearDragIntent();
-      setDragOver(false);
     }
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     store.clearDragIntent();
-    setDragOver(false);
     if (e.dataTransfer.files.length > 0) {
       importFiles(e.dataTransfer.files);
     }
@@ -2259,7 +2267,7 @@ export function AssetBrowser({
     <div
       data-testid="asset-browser-panel"
       className={`min-h-0 flex-1 flex flex-col overflow-hidden ${
-        dragOver ? "ring-1 ring-inset ring-accent/50" : ""
+        importDropActive ? "ring-1 ring-inset ring-accent/50" : ""
       }`}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
