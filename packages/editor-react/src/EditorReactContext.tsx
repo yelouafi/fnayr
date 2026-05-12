@@ -111,6 +111,12 @@ export function useSelectedEntities(): readonly number[] {
   return store.getSelectedEntities();
 }
 
+export function useHoveredEntity(): number | null {
+  const { store } = useEditorReact();
+  useSyncExternalStore(store.subscribeHover, store.getHoverSnapshot);
+  return store.getHoveredEntity();
+}
+
 export function useThumbnailCache(): ThumbnailCache {
   const { thumbnailCache } = useEditorReact();
   useSyncExternalStore(thumbnailCache.subscribe, thumbnailCache.getSnapshot);

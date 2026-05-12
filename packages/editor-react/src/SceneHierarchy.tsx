@@ -38,6 +38,7 @@ import {
   useEditorStore,
   useEditorWorld,
   useEntities,
+  useHoveredEntity,
   useProjectFolder,
   useSelectedEntities,
   useSelectedEntity,
@@ -428,6 +429,7 @@ export function SceneHierarchy() {
   const { closeAssetInspector } = useAssetInspector();
   const selectedEntity = useSelectedEntity();
   const selectedEntities = useSelectedEntities();
+  const hoveredEntity = useHoveredEntity();
   const selectedEntitySet = useMemo(
     () => new Set(selectedEntities),
     [selectedEntities]
@@ -1076,6 +1078,7 @@ export function SceneHierarchy() {
   function renderEntity(entity: number, depth: number) {
     const children = hierarchy.getChildren(entity);
     const isSelected = selectedEntitySet.has(entity);
+    const isHovered = hoveredEntity === entity;
     const label = getEntityDisplayName(world, entity);
     const isRenaming = renamingEntity === entity;
     const isLocked = isEntityLocked(world, entity);
@@ -1131,11 +1134,19 @@ export function SceneHierarchy() {
                   ? "text-primary"
                 : isSelected
                   ? "bg-selected text-primary"
+                  : isHovered
+                    ? "bg-surface/50 text-primary"
                   : "text-secondary"
             }
             ${isHidden ? "opacity-60" : ""}
           `}
           style={{ paddingLeft: `${8 + depth * 14}px`, paddingRight: 8, paddingTop: 3, paddingBottom: 3 }}
+          onPointerEnter={() => store.setHoveredEntity(entity)}
+          onPointerLeave={() => {
+            if (store.getHoveredEntity() === entity) {
+              store.setHoveredEntity(null);
+            }
+          }}
           draggable={!isRenaming && canEditEntity}
           onDragStart={(e) => {
             if (!canEditEntity) {
